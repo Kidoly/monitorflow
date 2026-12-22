@@ -2437,6 +2437,72 @@ fn application_checks_come_with_their_alerts() {
     assert_eq!(refused.note.as_ref().unwrap().code, "app_docker_agent");
 }
 
+/// A Veeam backup server is checked by its agent at 127.0.0.1, a device
+/// from a probe (ADR-0242): planned without the password, which is never
+/// imported and the person enters, with the check's alerts.
+#[test]
+fn veeam_checks_wait_for_their_password() {
+    use monitorflow_import::model::{App, AppKind};
+    let device = Host {
+        agentless: true,
+        addresses: vec!["10.0.0.80".into()],
+        ..host("3", "vbr-02", Os::Unknown)
+    };
+    let mut account = App::new(AppKind::Veeam);
+    account.user = Some("VBR01\\zabbix".into());
+    let inventory = Inventory {
+        hosts: vec![host("1", "vbr-01", Os::Windows), device],
+        checks: vec![
+            check("1", Watch::app(account), None),
+            check("3", Watch::app(App::new(AppKind::Veeam)), None),
+        ],
+        ..Inventory::default()
+    };
+    let planned = run(&inventory, &Existing::default());
+    let creates: Vec<(&Item, bool, Value)> = planned
+        .items
+        .iter()
+        .filter_map(|item| match &item.create {
+            Some(Create::Check {
+                kind,
+                probe,
+                params,
+                ..
+            }) if kind == "veeam" => Some((item, *probe, Value::Object(params.clone()))),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(creates.len(), 2, "{:#?}", planned.items);
+    let by = |probe: bool| creates.iter().find(|(_, p, _)| *p == probe).unwrap();
+    assert_eq!(by(false).2, json!({"user": "VBR01\\zabbix"}));
+    assert_eq!(by(true).2, json!({}));
+    for (item, _, _) in &creates {
+        assert_eq!(item.list, List::Approximated);
+        assert_eq!(item.note.as_ref().unwrap().code, "app_password");
+    }
+    // Every alert of the template, its no-data rule beside the value
+    // rule on the same metric.
+    let alerts: Vec<(&str, &str)> = planned
+        .items
+        .iter()
+        .filter_map(|i| match &i.create {
+            Some(Create::Threshold { metric, richer, .. })
+                if i.id.starts_with("threshold:vbr-02:monitorflow_veeam_") =>
+            {
+                Some((metric.as_str(), richer.kind()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        alerts.len(),
+        monitorflow_apps::templates::VEEAM_TEMPLATE.alerts.len(),
+        "{alerts:?}"
+    );
+    assert!(alerts.contains(&("monitorflow_veeam_job_status", "value")));
+    assert!(alerts.contains(&("monitorflow_veeam_job_status", "nodata")));
+}
+
 /// A Kubernetes cluster is read from a probe only (ADR-0183): at a
 /// device's address, at the address of a server with an agent, or where
 /// the source said; it waits for its token and brings its alerts.

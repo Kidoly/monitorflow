@@ -1,0 +1,34 @@
+# Ports 80 and 443 count only with the service, as for nginx.
+key = "caddy"
+name = { en = "Caddy", fr = "Caddy" }
+systems = ["linux"]
+
+[detect]
+units = ["caddy"]
+ports = [80, 443]
+
+# The site as the machine serves it, from its own agent. A virtual host
+# answers only to its name: change the address to the site's.
+[[check]]
+kind = "http"
+params = { url = "http://127.0.0.1/" }
+
+[[check.alert]]
+metric = "up"
+comparison = "<"
+critical = 1.0
+duration_s = 120
+
+[[example]]
+units = ["caddy.service"]
+ports = [80, 443]
+proposes = [
+    "systemd units=caddy.service",
+    "port host=127.0.0.1 port=80",
+    "port host=127.0.0.1 port=443",
+    "http url=http://127.0.0.1/",
+]
+
+[[example]]
+ports = [443]
+proposes = []

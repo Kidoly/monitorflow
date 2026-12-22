@@ -25,6 +25,7 @@ use monitorflow_agent::stream::{Agent, StreamSettings};
 use monitorflow_agent::upload::{Uplink, UploadSettings};
 use monitorflow_agent::{os, shutdown};
 use monitorflow_common::config::{self, AgentConfig};
+use monitorflow_common::remote_tools::Tool;
 use monitorflow_common::{logging, tls};
 use monitorflow_sensors::{metric_name, registry, Sample};
 
@@ -106,6 +107,13 @@ enum Command {
     #[cfg(unix)]
     #[command(hide = true)]
     RemoteFiles,
+    /// Apply a change of the Processes or Services tab, run as root
+    /// through sudo by the agent (ADR-0241): reads a signed
+    /// `process_change` or `service_change` command on stdin, checks it
+    /// and the host's consent, and prints the encoded answer.
+    #[cfg(unix)]
+    #[command(hide = true)]
+    RemoteChange,
     /// The worker of a files session (ADR-0198), started by the agent as
     /// its own user, or by `remote-files` as the chosen account: answers
     /// the session's requests on stdin, on stdout.
@@ -246,6 +254,47 @@ enum RemoteAccessWhat {
         #[arg(value_enum)]
         state: OnOff,
     },
+    /// The Processes tab (ADR-0241): `read` lets people of the roles the
+    /// central server allows see the processes here, their command lines
+    /// included, `change` also end them as root; `off` refuses both.
+    Processes {
+        #[arg(value_enum)]
+        access: Access,
+    },
+    /// The Services tab (ADR-0241): `read` shows the services, `change`
+    /// also starts, stops and restarts them and sets their start at boot,
+    /// never the agent's, Defender's or the firewall's; `off` refuses
+    /// both.
+    Services {
+        #[arg(value_enum)]
+        access: Access,
+    },
+    /// Windows: the Registry tab (ADR-0241): `read` lets people browse the
+    /// registry as the agent's account, `change` also write it as
+    /// LocalSystem; `off` refuses both.
+    #[cfg(windows)]
+    Registry {
+        #[arg(value_enum)]
+        access: Access,
+    },
+}
+
+/// How far a tool of the server's page reaches here (ADR-0241).
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Off,
+    Read,
+    Change,
+}
+
+impl From<Access> for config::ToolAccess {
+    fn from(access: Access) -> Self {
+        match access {
+            Access::Off => config::ToolAccess::Off,
+            Access::Read => config::ToolAccess::Read,
+            Access::Change => config::ToolAccess::Change,
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -453,6 +502,8 @@ async fn console(cli: Cli) -> anyhow::Result<()> {
             std::process::exit(1);
         }
         #[cfg(unix)]
+        Some(Command::RemoteChange) => return remote_change(cli.config.clone()).await,
+        #[cfg(unix)]
         Some(Command::PinCa) => {
             let config: AgentConfig = config::load(&cli.config)?;
             let place = monitorflow_agent::helper_trust::Place::agent(&config.tls_paths());
@@ -481,6 +532,22 @@ async fn console(cli: Cli) -> anyhow::Result<()> {
             what: RemoteAccessWhat::Files { state },
         }) => {
             return set_remote_files(&cli.config, state == OnOff::On).await;
+        }
+        Some(Command::RemoteAccess {
+            what: RemoteAccessWhat::Processes { access },
+        }) => {
+            return set_remote_tool(&cli.config, Tool::Processes, access.into()).await;
+        }
+        Some(Command::RemoteAccess {
+            what: RemoteAccessWhat::Services { access },
+        }) => {
+            return set_remote_tool(&cli.config, Tool::Services, access.into()).await;
+        }
+        #[cfg(windows)]
+        Some(Command::RemoteAccess {
+            what: RemoteAccessWhat::Registry { access },
+        }) => {
+            return set_remote_tool(&cli.config, Tool::Registry, access.into()).await;
         }
         Some(Command::RemoteAccess {
             what: RemoteAccessWhat::TerminalUser { account },
@@ -547,6 +614,34 @@ async fn console(cli: Cli) -> anyhow::Result<()> {
     let (trigger, stop) = shutdown::channel();
     shutdown::on_signals(trigger).context("cannot install signal handlers")?;
     run(config, stop).await
+}
+
+/// Where the tool sessions' changes run (ADR-0241), and whether it is
+/// there: on Linux the root helper, which sudo must know (asked once, and
+/// only when a tool may change); on Windows the update service.
+async fn tools_privileged(
+    allowed: &monitorflow_agent::remote::Allowed,
+) -> (Arc<dyn monitorflow_agent::remote::tools::Privileged>, bool) {
+    use monitorflow_agent::remote::tools;
+    #[cfg(unix)]
+    {
+        let sudo = tools::Sudo {
+            tools: monitorflow_agent::packages::Tools::default(),
+        };
+        let changes = allowed.processes.changes() || allowed.services.changes();
+        let there = changes && sudo.tools.sudo_allows(&tools::HELPER_ARGS).await;
+        if changes && !there {
+            tracing::warn!("{}", tools::OLD_SUDO_RULES);
+        }
+        (Arc::new(sudo), there)
+    }
+    #[cfg(windows)]
+    {
+        use monitorflow_agent::packages::windows_update::{pipe::PipeClient, PIPE_NAME};
+        let _ = allowed;
+        let service = Arc::new(PipeClient::new(PIPE_NAME));
+        (Arc::new(tools::UpdateServiceChange { service }), true)
+    }
 }
 
 /// What applies a change on this platform.
@@ -714,6 +809,31 @@ async fn root_action(config: PathBuf) -> anyhow::Result<()> {
     out.finish(outcome.error.as_ref(), 1)
 }
 
+/// The root side of the Processes and Services tabs' changes (ADR-0241),
+/// as root: checks the consent and the signed command, applies it, and
+/// prints the encoded answer on stdout, a refusal included.
+#[cfg(unix)]
+async fn remote_change(config: PathBuf) -> anyhow::Result<()> {
+    use monitorflow_agent::helper_trust::Place;
+    use monitorflow_agent::remote::tools::{self, helper};
+    use prost::Message;
+    use std::io::Write;
+
+    let answer = tokio::task::spawn_blocking(move || {
+        let now = monitorflow_agent::self_update::unix_ms();
+        let place = |config: &AgentConfig| Place::agent(&config.tls_paths());
+        match helper::authorized(&config, &mut std::io::stdin().lock(), place, now) {
+            Ok((tool, command)) => tools::apply(tool, &command.payload),
+            Err(refused) => refused,
+        }
+    })
+    .await?;
+    let mut out = std::io::stdout().lock();
+    out.write_all(&answer.encode_to_vec())?;
+    out.flush()?;
+    Ok(())
+}
+
 /// What a root helper prints: each run's command line and output, its
 /// notes, and its error last on stderr.
 #[cfg(unix)]
@@ -798,6 +918,28 @@ async fn set_remote_files(path: &Path, on: bool) -> anyhow::Result<()> {
     };
     let then = format!("restart the agent to apply it: {RESTART}");
     report(path, what, outcome == Outcome::Changed, &then);
+    Ok(())
+}
+
+/// `remote-access processes|services|registry off|read|change`: sets
+/// the tool's key of `[remote]` (ADR-0241).
+async fn set_remote_tool(
+    path: &Path,
+    tool: Tool,
+    access: config::ToolAccess,
+) -> anyhow::Result<()> {
+    use monitorflow_agent::remote_access::{self, Outcome};
+
+    let file = path.to_owned();
+    let (outcome, _) =
+        tokio::task::spawn_blocking(move || remote_access::set_tool(&file, tool, access)).await??;
+    let what = match access {
+        config::ToolAccess::Off => format!("the {} tab is refused", tool.name()),
+        config::ToolAccess::Read => format!("the {} tab may read but not change", tool.name()),
+        config::ToolAccess::Change => format!("the {} tab may read and change", tool.name()),
+    };
+    let then = format!("restart the agent to apply it: {RESTART}");
+    report(path, &what, outcome == Outcome::Changed, &then);
     Ok(())
 }
 
@@ -938,20 +1080,60 @@ async fn run(config: AgentConfig, stop: Shutdown) -> anyhow::Result<()> {
     // Remote terminals and desktops (ADR-0190), only where the host
     // allowed each.
     use monitorflow_agent::remote::{self, Allowed, RemoteSessionHandler, Spawners};
+    use monitorflow_common::remote_tools::Tool;
+    // The registry is Windows' only.
+    let tool = |tool: Tool| match tool.on_linux() || cfg!(windows) {
+        true => tool.access(&config.remote),
+        false => monitorflow_common::config::ToolAccess::Off,
+    };
+    let allowed = Allowed {
+        terminal: config.remote.terminal,
+        desktop: config.remote.desktop && cfg!(windows),
+        files: config.remote.files,
+        processes: tool(Tool::Processes),
+        services: tool(Tool::Services),
+        registry: tool(Tool::Registry),
+    };
+    let (privileged, privileged_there) = tools_privileged(&allowed).await;
     let (remote, remote_end) = remote::link(
-        Allowed {
-            terminal: config.remote.terminal,
-            desktop: config.remote.desktop && cfg!(windows),
-            files: config.remote.files,
-        },
+        allowed,
         Box::new(updates.clone()),
         Spawners {
             terminal: remote::platform_spawner(config.remote.terminal_user.clone()),
             desktop: remote::desktop::spawner(),
             files: remote::files::spawner(config.remote.terminal_user.clone()),
+            tools: remote::tools::spawner(privileged),
         },
         remote::platform_announce(),
     );
+    // The Processes, Services and Registry tabs (ADR-0241), each where
+    // the host allowed it; their changes run inside their sessions only.
+    for tool in Tool::ALL {
+        if !tool.on_linux() && cfg!(unix) {
+            for kind in [tool.session_kind(), tool.change_kind()] {
+                handlers.register(
+                    kind,
+                    Arc::new(monitorflow_agent::commands::unsupported::Unsupported::new(
+                        "the registry",
+                        "Linux",
+                    )),
+                );
+            }
+            continue;
+        }
+        handlers.register(
+            tool.session_kind(),
+            Arc::new(RemoteSessionHandler::tool(remote.clone(), tool)),
+        );
+        handlers.register(
+            tool.change_kind(),
+            Arc::new(remote::tools::ChangeHandler::new(
+                tool,
+                allowed.tool(tool).changes(),
+                privileged_there,
+            )),
+        );
+    }
     #[cfg(windows)]
     handlers.register(
         monitorflow_common::command::REMOTE_DESKTOP,
@@ -2129,6 +2311,31 @@ mod update_service {
         Ok(run)
     }
 
+    /// A change of the Processes, Services or Registry tab (ADR-0241),
+    /// from a command [`checked`] verified: refused unless the tool is
+    /// `change` in `agent.toml` now, which the agent's account cannot
+    /// write.
+    fn tool_change(kind: &str, payload: &str) -> Reply {
+        use base64::Engine;
+        use monitorflow_agent::remote::tools;
+        use monitorflow_common::remote_tools::{code, error, Tool};
+
+        let answer = (|| {
+            let tool = Tool::of_change(kind).ok_or_else(|| error(code::INVALID, "not a change"))?;
+            let config: monitorflow_common::config::AgentConfig =
+                config::load(&super::default_config())
+                    .map_err(|e| error(code::FAILED, format!("{e:#}")))?;
+            if !tool.access(&config.remote).changes() {
+                return Err(error(code::CHANGES_OFF, tools::changes_off(tool)));
+            }
+            let payload = base64::engine::general_purpose::STANDARD
+                .decode(payload)
+                .map_err(|_| error(code::INVALID, "the payload does not decode"))?;
+            Ok(tools::apply(tool, &payload))
+        })();
+        tools::reply(&answer.unwrap_or_else(|refused| refused))
+    }
+
     /// The helper's place, with the CA of the token in `agent.toml`
     /// pinned if nothing was pinned or adopted yet (ADR-0108). Run when
     /// the service starts too, before the agent's account can change its
@@ -2170,6 +2377,7 @@ mod update_service {
                     let handle = |request: &Request| match checked(request) {
                         Err(error) => Reply::Error(error),
                         Ok(Request::SelfUpdate(request)) => self_update(&request),
+                        Ok(Request::ToolChange { kind, payload }) => tool_change(&kind, &payload),
                         // MSI and winget requests first (ADR-0188, ADR-0139),
                         // then Windows Update.
                         Ok(other) => monitorflow_agent::packages::msi::run::handle(&other)

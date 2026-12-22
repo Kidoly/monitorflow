@@ -3,6 +3,7 @@
 //! restart. The key is written, never read back: views say `has_key`.
 //! `[ai] enabled = true` in the configuration wins and locks all of it.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::rejection::JsonRejection;
@@ -11,7 +12,7 @@ use axum::Json;
 use monitorflow_ai::claude::{Model, DEFAULT_BASE_URL, MODELS};
 use monitorflow_ai::openai::{self, DEFAULT_OPENAI_MODEL, OPENAI_BASE_URL};
 use monitorflow_ai::subscription::{SubscriptionStatus, LOGIN_COMMAND};
-use monitorflow_ai::Connection;
+use monitorflow_ai::{AiProvider, Connection};
 use monitorflow_common::config::{AiConfig, AiProviderKind, ServerConfig};
 use monitorflow_common::redact::Secret;
 use serde::{Deserialize, Serialize};
@@ -47,6 +48,9 @@ pub struct AiSettings {
     pub base_url: String,
     /// OpenAI's API; tests point this at a local server.
     pub openai_base_url: String,
+    /// The AI that suggests checks in place of the configured one: tests
+    /// put a scripted one here (ADR-0239).
+    pub suggestions_by: Option<Arc<dyn AiProvider>>,
 }
 
 impl AiSettings {
@@ -55,6 +59,7 @@ impl AiSettings {
             config: config.ai.clone(),
             base_url: DEFAULT_BASE_URL.into(),
             openai_base_url: OPENAI_BASE_URL.into(),
+            suggestions_by: None,
         }
     }
 

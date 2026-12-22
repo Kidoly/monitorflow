@@ -666,6 +666,9 @@ fn map_host(
             AppKind::Docker => "app_docker_template",
             AppKind::Jmx => "app_jmx_template",
             AppKind::Kubernetes => "app_kubernetes_template",
+            AppKind::Veeam if template.to_ascii_lowercase().contains("enterprise manager") => {
+                "app_veeam_manager_template"
+            }
             _ => "app_template",
         };
         out.checks.push(Check {
@@ -690,7 +693,10 @@ fn map_host(
 /// which reads Jolokia instead. Its Kubernetes templates read the cluster
 /// over HTTP from the Zabbix server or a proxy ("Kubernetes cluster state
 /// by HTTP", "Kubernetes nodes by HTTP" and their siblings): one
-/// Kubernetes check for all of them.
+/// Kubernetes check for all of them. "Veeam Backup and Replication by
+/// HTTP" reads the backup server's REST API, as the Veeam check does;
+/// "Veeam Backup Enterprise Manager by HTTP" reads Enterprise Manager's
+/// totals of job runs, and becomes the same check (ADR-0242).
 fn app_template(name: &str) -> Option<AppKind> {
     let name = name.to_ascii_lowercase();
     if name.contains("jmx") {
@@ -698,6 +704,9 @@ fn app_template(name: &str) -> Option<AppKind> {
     }
     if name.contains("kubernetes") {
         return Some(AppKind::Kubernetes);
+    }
+    if name.contains("veeam") {
+        return Some(AppKind::Veeam);
     }
     let agent = name.contains("zabbix agent")
         || name.starts_with("template db ")
@@ -749,6 +758,7 @@ fn app_item(key: &str, apps: &[(AppKind, String)]) -> bool {
             AppKind::Jmx => "jmx",
             AppKind::Docker => "docker",
             AppKind::Kubernetes => "kube",
+            AppKind::Veeam => "veeam",
         }
     })
 }
@@ -802,6 +812,16 @@ fn app_of(kind: AppKind, macros: &Macros) -> App {
             "",
             "",
         ),
+        // The backup server's API, `https://localhost:9419`; else only the
+        // address of Enterprise Manager's, whose port and account are its
+        // own, not the backup server's.
+        AppKind::Veeam => match get("{$VEEAM.API.URL}") {
+            Some(url) => (Some(url), "", "", "{$VEEAM.USER}"),
+            None => {
+                app.address = get("{$VEEAM.MANAGER.API.URL}").and_then(|url| url_host(&url));
+                (None, "", "", "")
+            }
+        },
     };
     // A URI with an address; a socket or a named session says none.
     if let Some(uri) = uri.filter(|u| u.contains("://") && !u.starts_with("unix")) {
@@ -828,6 +848,9 @@ fn app_of(kind: AppKind, macros: &Macros) -> App {
         app.database = first(&["{$PG.DATABASE}", "{$PG.DB}"]);
     }
     if kind == AppKind::Kubernetes && app.port == Some(crate::model::KUBERNETES_PORT) {
+        app.port = None;
+    }
+    if kind == AppKind::Veeam && app.port == Some(crate::model::VEEAM_PORT) {
         app.port = None;
     }
     app

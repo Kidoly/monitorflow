@@ -37,6 +37,7 @@ import { Sparkline } from "@/components/ui/Sparkline";
 import { Label, StatusLabel } from "@/components/ui/StatusLabel";
 import type { Tone } from "@/components/ui/tone";
 
+import { AiCheckSuggestions } from "./AiCheckSuggestions";
 import { CheckRecommendations } from "./CheckRecommendations";
 import { AddCheck, type Target, TurnBackOn, stopChecking, stringParams } from "./MonitoringSettings";
 import { type Pause, PauseButton } from "./PauseButton";
@@ -291,6 +292,8 @@ export function ServerSensorsTab({
           onAdded={onChanged}
         />
       )}
+      {/* What the AI suggests, only when a person asks it (ADR-0239). */}
+      {server.kind !== "device" && <AiCheckSuggestions serverId={server.id} canEdit={canEdit} onAdded={onChanged} />}
       {rows.length === 0 ? (
         <EmptyState actions={addButton || undefined}>{t("server.sensors.none")}</EmptyState>
       ) : (

@@ -724,7 +724,7 @@ impl RemoteHub {
         };
         self.to_agent(&attached.peer_id, frame).await;
         if let Err(error) = self
-            .finish_files(&attached, &reason, started.elapsed(), &totals)
+            .finish_unattended(&attached, &reason, started.elapsed(), &totals)
             .await
         {
             tracing::error!(session = %attached.id, %error, "cannot record the end of a files session");
@@ -832,7 +832,9 @@ impl RemoteHub {
         }
     }
 
-    async fn finish_files(
+    /// Records the end of a session without a browser: files, or a
+    /// tool's (ADR-0241).
+    pub(super) async fn finish_unattended(
         &self,
         attached: &Attached,
         reason: &str,
@@ -867,7 +869,7 @@ impl RemoteHub {
             .await?;
         }
         tx.commit().await?;
-        tracing::info!(session = %attached.id, agent_id = %attached.peer_id, %reason, seconds = lasted.as_secs(), "files session closed");
+        tracing::info!(session = %attached.id, agent_id = %attached.peer_id, kind = %attached.kind, %reason, seconds = lasted.as_secs(), "remote session closed");
         Ok(())
     }
 }

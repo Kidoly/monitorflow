@@ -9,6 +9,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // without it being read (ADR-0094).
         .boxed(".monitorflow.v1.PackageReport.storage")
         .boxed(".monitorflow.v1.PackageReport.major_upgrade")
+        // Keeps tool answers small, so a refusal is cheap to return
+        // (ADR-0241): what a change did is the largest of them.
+        .boxed(".monitorflow.v1.ToolAnswer.body.changed")
         .compile_protos(
             &[
                 format!("{proto_root}/monitorflow/v1/agent.proto"),

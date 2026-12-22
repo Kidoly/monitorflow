@@ -304,6 +304,22 @@ describe("AiSettingsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the language");
   });
 
+  it("switches check suggestions on alone, off by default even with AI on", async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubFetch({
+      [`GET ${AI}`]: ok(settings({ enabled: true, from_config: true, has_key: true, check_suggestions: false })),
+      [`PUT ${AI}/check-suggestions`]: ok(settings({ enabled: true, from_config: true, has_key: true, check_suggestions: true })),
+      "GET /api/servers": { status: 200, body: { servers: [] } },
+    });
+    page();
+    const toggle = await screen.findByRole("switch", { name: "Check suggestions" });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByText(/Each ask is one paid request to the provider/)).toBeInTheDocument();
+    await user.click(toggle);
+    expect(sent(fetchMock, "PUT")).toEqual({ enabled: true });
+    await vi.waitFor(() => expect(screen.getByRole("switch", { name: "Check suggestions" })).toBeChecked());
+  });
+
   it("says the configuration takes precedence and offers only the test", async () => {
     const user = userEvent.setup();
     stubFetch({

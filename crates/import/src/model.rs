@@ -301,6 +301,9 @@ impl Watch {
 /// The port of a Kubernetes API server, the check's default.
 pub const KUBERNETES_PORT: u16 = 6443;
 
+/// The port of a Veeam backup server's REST API, the check's default.
+pub const VEEAM_PORT: u16 = 9419;
+
 /// The kinds of ready-made application checks (ADR-0183).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -318,6 +321,9 @@ pub enum AppKind {
     Docker,
     /// A Kubernetes cluster through its API, read from a probe.
     Kubernetes,
+    /// The jobs of a Veeam Backup & Replication server, through its REST
+    /// API, from its agent or a probe (ADR-0242).
+    Veeam,
 }
 
 impl AppKind {
@@ -331,6 +337,7 @@ impl AppKind {
             Self::Jmx => "jmx",
             Self::Docker => "docker",
             Self::Kubernetes => "kubernetes",
+            Self::Veeam => "veeam",
         }
     }
 }

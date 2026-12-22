@@ -82,6 +82,14 @@ const PER: Record<string, () => PerWords> = {
     named: (instance) => t("sensors.noun.nodeNamed", { instance }),
     count: (count) => t("sensors.count.node", { count }),
   }),
+  // A backup job of a backup check (ADR-0242).
+  job: () => ({
+    noun: t("sensors.noun.job"),
+    any: t("sensors.noun.aJob"),
+    title: (instance) => t("sensors.title.job", { instance }),
+    named: (instance) => t("sensors.noun.jobNamed", { instance }),
+    count: (count) => t("sensors.count.job", { count }),
+  }),
 };
 
 /** The words for a template's `per`; another one as the template writes it. */

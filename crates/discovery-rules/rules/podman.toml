@@ -1,0 +1,30 @@
+# Podman's rootful socket, which podman.socket starts on demand; the
+# Docker containers check reads it with engine = "podman". A rootless
+# socket belongs to each user and is not read. The socket belongs to
+# root: letting the agent use it gives it root, as Docker's does.
+key = "podman"
+name = { en = "Podman", fr = "Podman" }
+systems = ["linux"]
+
+[detect]
+sockets = ["/run/podman/podman.sock"]
+
+[[check]]
+kind = "docker"
+params = { engine = "podman" }
+
+[note]
+if_unusable = ["/run/podman/podman.sock"]
+en = "The agent cannot use Podman's socket, which belongs to root. To allow it, run `sudo systemctl edit podman.socket`, add `SocketGroup=monitorflow` and `SocketMode=0660` under `[Socket]`, then run `sudo systemctl restart podman.socket`. Whoever can use this socket is root on this machine: grant it only if you accept that. MonitorFlow never does it for you."
+fr = "L’agent ne peut pas utiliser le socket de Podman, qui appartient à root. Pour le permettre, lancez `sudo systemctl edit podman.socket`, ajoutez `SocketGroup=monitorflow` et `SocketMode=0660` sous `[Socket]`, puis lancez `sudo systemctl restart podman.socket`. Qui peut utiliser ce socket est root sur cette machine : ne l’accordez que si vous l’acceptez. MonitorFlow ne le fait jamais à votre place."
+
+[[example]]
+sockets = ["/run/podman/podman.sock"]
+usable_sockets = ["/run/podman/podman.sock"]
+proposes = ["docker engine=podman"]
+note = false
+
+[[example]]
+sockets = ["/run/podman/podman.sock"]
+proposes = ["docker engine=podman"]
+note = true

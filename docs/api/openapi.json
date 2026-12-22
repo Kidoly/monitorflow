@@ -6146,7 +6146,7 @@
           "sensors"
         ],
         "summary": "List the ready-made application checks",
-        "description": "The templates of the ready-made application checks (ADR-0183): PostgreSQL (`postgresql`), MySQL and MariaDB (`mysql`), SQL Server (`mssql`), Redis (`redis`), Java virtual machines through Jolokia (`jmx`), Docker containers (`docker`), Kubernetes clusters (`kubernetes`) and Proxmox VE nodes and clusters (`proxmox`, ADR-0233). Each says who runs it (`agent_or_probe`: the server's agent against `127.0.0.1`, or the central server or a relay against the server's or device's address; `agent`: the server's agent only; `probe`: the central server or a relay only), its parameters with their defaults, the metrics it writes, the alerts that come with it, and its `primary`: the metric that stands for it in a server's sensor list, one row per container or node when that metric is `per` one (ADR-0235). Metrics are named after the check: `monitorflow_<check name>_<suffix>`, shown here for a check of the default name, its kind.\n\nA check is added with `POST /api/v1/servers/{id}/sensor_configs` (or a site's), with its `kind`, its `params` (the `password`, or a cluster's `token`, is kept sealed and never returned) and `\"default_alerts\": true` to add the template's alerts as ordinary thresholds where the server or site has none on that metric yet. The account should be read-only: the guides list the least privileges per application.\n\n**Who**: any role. **Area**: `alerts`.",
+        "description": "The templates of the ready-made application checks (ADR-0183): PostgreSQL (`postgresql`), MySQL and MariaDB (`mysql`), SQL Server (`mssql`), Redis (`redis`), Java virtual machines through Jolokia (`jmx`), Docker containers (`docker`), Kubernetes clusters (`kubernetes`), Proxmox VE nodes and clusters (`proxmox`, ADR-0233) and the backup jobs of a restic repository (`restic`), a Borg repository (`borg`), a Proxmox Backup Server (`pbs`), Windows Server Backup (`windows_backup`), a Veeam Backup & Replication server (`veeam`) or Veeam Agent for Linux (`veeam_agent`, ADR-0242). Each says who runs it (`agent_or_probe`: the server's agent against `127.0.0.1`, or the central server or a relay against the server's or device's address; `agent`: the server's agent only; `probe`: the central server or a relay only), its parameters with their defaults, the metrics it writes, the alerts that come with it (`kind` `value` on the metric's value, or `nodata` when an instance has written nothing for `warning` seconds, ADR-0153), how often it runs when not at the site's interval (`interval_ms` and `timeout_ms`, every 10 minutes for backups), and its `primary`: the metric that stands for it in a server's sensor list, one row per container, node or backup job when that metric is `per` one (ADR-0235). Metrics are named after the check: `monitorflow_<check name>_<suffix>`, shown here for a check of the default name, its kind.\n\nA check is added with `POST /api/v1/servers/{id}/sensor_configs` (or a site's), with its `kind`, its `params` (the `password`, or a cluster's `token`, is kept sealed and never returned) and `\"default_alerts\": true` to add the template's alerts as ordinary thresholds where the server or site has none on that metric yet. The account should be read-only: the guides list the least privileges per application.\n\n**Who**: any role. **Area**: `alerts`.",
         "operationId": "list_check_templates",
         "responses": {
           "200": {
@@ -6164,6 +6164,7 @@
                           "comparison": "<",
                           "critical": 1.0,
                           "duration_s": 120,
+                          "kind": "value",
                           "metric": "monitorflow_redis_up",
                           "warning": null
                         },
@@ -6171,11 +6172,13 @@
                           "comparison": ">",
                           "critical": 0.95,
                           "duration_s": 300,
+                          "kind": "value",
                           "metric": "monitorflow_redis_memory_usage_ratio",
                           "warning": 0.8
                         }
                       ],
                       "default_port": 6379,
+                      "interval_ms": null,
                       "kind": "redis",
                       "metrics": [
                         {
@@ -6214,6 +6217,7 @@
                       ],
                       "primary": "monitorflow_redis_memory_used_bytes",
                       "runs": "agent_or_probe",
+                      "timeout_ms": null,
                       "title": "Redis"
                     }
                   ]
@@ -41365,7 +41369,7 @@
           "sensors"
         ],
         "summary": "Replace a sensor row",
-        "description": "Replaces every field of a site's, a tag's or a server's row; fields left out take their defaults. The row stays where it is. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who manage the tag. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, required on a create; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Replaces every field of a site's, a tag's or a server's row; fields left out take their defaults. The row stays where it is. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who manage the tag. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, required on a create; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. `restic` (ADR-0242) reads the backup jobs of a restic repository with the `restic` program of the server's Linux agent, never from a probe: `repository` (a local path, `sftp:`, `rest:`, `s3:`, `b2:` or `azure:`), `password`, `storage_user` and `storage_key` (the storage's read-only credentials) and `group_by` (`host,paths`); `password` and `storage_key` are sealed together and never returned: an update without `password` keeps both while `repository` stays the same. `borg` (ADR-0242) reads a Borg repository, or the series of archives `glob` selects, as one backup job with the `borg` program of the server's Linux agent: `repository` (a local path, `ssh://user@host:port/path` or `user@host:path`) and `password` (the passphrase, empty for an unencrypted repository; sealed, never returned, kept by an update without it while `repository` stays the same). `pbs` (ADR-0242) reads the backup groups, sync jobs and verify jobs of a Proxmox Backup Server from a probe only: `host` (the device's address by default), `port` (8007), `token_id` (`monitorflow@pbs!monitorflow`), `token` (its secret, sealed, never returned, kept by an update without it while `host` and `port` stay the same) and `fingerprint` (the SHA-256 of a certificate the probe's roots do not trust). `windows_backup` (ADR-0242) reads the backup of Windows Server Backup with a script built into the server's Windows agent, and takes no parameter. `veeam` (ADR-0242) reads the jobs of a Veeam Backup & Replication server through its REST API, from the backup server's agent or a probe: `host` (`127.0.0.1` from the agent, the device's address from a probe), `port` (9419), `user` (an account with the Backup Viewer role), `password` (sealed, never returned, kept by an update without it while `host` and `port` stay the same) and `fingerprint` (the SHA-256 of a certificate the machine's roots do not trust); without `user` and `password`, as an import creates it, it says `login` until they are given. `veeam_agent` (ADR-0242) reads the jobs of Veeam Agent for Linux with its `veeamconfig` program, from the server's Linux agent only, and takes no parameter; the agent's user must be in the `veeam` group. Backup checks run every 10 minutes (`interval_ms` and `timeout_ms` of their template). On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric and kind.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "update_sensor_config",
         "parameters": [
           {
@@ -42842,6 +42846,626 @@
           },
           "409": {
             "description": "The agent would refuse it, and `error` says why and how to allow it: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/ai-suggestions": {
+      "get": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "List the checks the AI suggested for a server",
+        "description": "The checks the AI suggested for the server that wait for a person, from the latest ask: each a check, as `POST /api/v1/servers/{id}/sensor_configs` takes it, and the alert on one of its metrics, as `POST /api/v1/servers/{id}/thresholds` takes it. `justification` is the AI's words: untrusted text, to show as text only. `available` says whether people may ask now: AI is set up and a global administrator switched check suggestions on (`PUT /api/v1/settings/ai/check-suggestions`). `asking` says whether an ask for this server runs.\n\n**Who**: any role on the server's site. **Area**: `alerts`.",
+        "operationId": "list_ai_suggestions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The suggestions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCheckSuggestionList"
+                },
+                "example": {
+                  "asking": false,
+                  "available": true,
+                  "suggestions": [
+                    {
+                      "asked_at": "2027-01-13T09:30:00Z",
+                      "asked_by": "alice",
+                      "comparison": "<",
+                      "critical": 1,
+                      "duration_s": 120,
+                      "id": "0b6f1c6e-8d1a-4c35-9a52-3f1d2e7c4b10",
+                      "interval_ms": 60000,
+                      "justification": "nginx serves the web site and no check watches it.",
+                      "kind": "systemd",
+                      "metric": "monitorflow_service_nginx_active",
+                      "name": "service_nginx",
+                      "params": {
+                        "units": "nginx.service"
+                      },
+                      "source": "anthropic/claude-opus-5-5",
+                      "warning": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Ask the AI for the checks a server lacks",
+        "description": "Sends the AI what the server's agent found running, its checks and alerts, its incidents of the last 30 days, the checks recommended without AI and what the AI suggested before, redacted, and keeps the checks it suggests that are valid as if added by hand and that the server does not have. They replace the suggestions still waiting; nothing is added to the server. Each ask is one paid request to the AI provider, made only when asked: never on a schedule. One ask per server at a time; it can take a minute. Audited as `ai_check_suggestion.ask`, with the AI, the names kept and how many were left out. Not safe to repeat: each call asks again.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
+        "operationId": "ask_ai_suggestions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "What the AI suggested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCheckSuggestionsAsked"
+                },
+                "example": {
+                  "left_out": 1,
+                  "suggestions": [
+                    {
+                      "asked_at": "2027-01-13T09:30:00Z",
+                      "asked_by": "alice",
+                      "comparison": "<",
+                      "critical": 1,
+                      "duration_s": 120,
+                      "id": "0b6f1c6e-8d1a-4c35-9a52-3f1d2e7c4b10",
+                      "interval_ms": 60000,
+                      "justification": "nginx serves the web site and no check watches it.",
+                      "kind": "systemd",
+                      "metric": "monitorflow_service_nginx_active",
+                      "name": "service_nginx",
+                      "params": {
+                        "units": "nginx.service"
+                      },
+                      "source": "anthropic/claude-opus-5-5",
+                      "warning": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The AI failed or did not answer; the message says why in plain words: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may only read the server's site: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Check suggestions are switched off, AI is off, or an ask for this server runs: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/ai-suggestions/{suggestion}/accept": {
+      "post": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Add a check the AI suggested",
+        "description": "Adds a suggestion waiting for a person to the server, with its alert, as the AI wrote it (an empty body `{}`) or with what a person changed: its `params`, which replace all of them and may hold a password or a token, its `interval_ms`, or the `levels` of its alert. The kind, the metric, the comparison and the duration stay. The check is checked again as if added by hand (`POST /api/v1/servers/{id}/sensor_configs`), runs on the server's agent and is named after what it watches; a name the server or its site has already is 409. Its alert is the server's own, on `monitorflow_<name>_<metric>`; an alert the server had on that metric is replaced. Audited as `ai_check_suggestion.accept`, with whether a person changed it and what was added. Repeating it is 404: it no longer waits.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
+        "operationId": "accept_ai_suggestion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "suggestion",
+            "in": "path",
+            "description": "The suggestion",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptAiCheckSuggestion"
+              },
+              "example": {
+                "interval_ms": 300000,
+                "levels": {
+                  "critical": 1,
+                  "warning": null
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The check and alert added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCheckAdded"
+                },
+                "example": {
+                  "alerts": [
+                    {
+                      "comparison": "<",
+                      "conditions": [],
+                      "created_at": "2027-01-13T09:31:00Z",
+                      "critical": 1.0,
+                      "duration_s": 120,
+                      "enabled": true,
+                      "function": null,
+                      "hysteresis": 0.0,
+                      "id": "5d2e8a10-7c4b-4f3e-8d21-9b6a0c1e2f34",
+                      "instance": null,
+                      "kind": "value",
+                      "metric": "monitorflow_service_nginx_active",
+                      "offset_s": null,
+                      "server_id": "6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a01",
+                      "site_id": null,
+                      "target": null,
+                      "updated_at": "2027-01-13T09:31:00Z",
+                      "warning": null,
+                      "window_s": null
+                    }
+                  ],
+                  "check": {
+                    "created_at": "2027-01-13T09:31:00Z",
+                    "enabled": true,
+                    "id": "0b8f3c52-6a1e-4d9b-9a40-3f0d2c7e5b11",
+                    "instance": "",
+                    "interval_ms": 300000,
+                    "kind": "systemd",
+                    "name": "service_nginx",
+                    "params": {
+                      "units": "nginx.service"
+                    },
+                    "probe": null,
+                    "probe_relay_id": null,
+                    "secret_set": false,
+                    "server_id": "6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a01",
+                    "site_id": null,
+                    "timeout_ms": null,
+                    "updated_at": "2027-01-13T09:31:00Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not the expected JSON, or the check or its alert refused, with the reason: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may only read the server's site: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, outside the key's reach, or no suggestion waiting with this ID: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A check of that name exists already on the server or its site: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/ai-suggestions/{suggestion}/refuse": {
+      "post": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Refuse a check the AI suggested",
+        "description": "Refuses a suggestion waiting for a person: it leaves the list, and the AI sees it as refused at the next ask, so it does not suggest it again. Nothing is added to the server. Audited as `ai_check_suggestion.refuse`. Repeating it is 404: it no longer waits.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
+        "operationId": "refuse_ai_suggestion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "suggestion",
+            "in": "path",
+            "description": "The suggestion",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Refused"
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may only read the server's site: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, outside the key's reach, or no suggestion waiting with this ID: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
             "content": {
               "application/json": {
                 "schema": {
@@ -46487,6 +47111,329 @@
         }
       }
     },
+    "/api/v1/servers/{id}/processes": {
+      "get": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "List a server's processes",
+        "description": "Every process the agent's account sees, the busiest first, at most 5,000 (`truncated` beyond): name, ID, parent, user, processor, memory, command line (cut at 4 KiB) and start. On Linux the agent reads `/proc` and sees every process and its command line, unless `/proc` is mounted with `hidepid` (`hidden`); on Windows the user and the command line of other accounts' processes are `null`. `cpu_percent` is the share of all the machine's processors used since this person's previous list of the server; the first list measures over one second. `can_end` says whether processes can be ended there.\n\nThe server must allow the tab itself: `command_kinds.remote_processes` is `accepted` where its administrator ran the installer with `MF_REMOTE_PROCESSES=read` or `change`, or `monitorflow-agent remote-access processes read`; `processes_off` otherwise. Ending a process also needs `command_kinds.process_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's processes session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Not audited: the session's `remote_session.start` is.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The processes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Processes"
+                },
+                "example": {
+                  "account": "monitorflow",
+                  "can_end": true,
+                  "hidden": false,
+                  "memory_total_bytes": 8589934592,
+                  "processes": [
+                    {
+                      "command_line": "nginx: master process /usr/sbin/nginx -g daemon on;",
+                      "cpu_percent": 12.5,
+                      "memory_bytes": 18874368,
+                      "name": "nginx",
+                      "parent_pid": 1,
+                      "pid": 812,
+                      "started_at_ms": 1766300000000,
+                      "user": "root"
+                    }
+                  ],
+                  "processors": 4,
+                  "truncated": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role may not: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server does not allow the tab (`processes_off`), or its agent is not connected (`agent_offline`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The session ended, or the agent could not list: `tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/processes/end": {
+      "post": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "End a process and what it started",
+        "description": "Ends the process `pid` that started at `started_at_ms`, as the list gave them, and every process it started: `SIGTERM` then `SIGKILL` after 5 seconds on Linux, `TerminateProcess` on Windows. The central server signs the change for the server's agent, and the root helper (Linux) or the update service (Windows) checks it again before acting. Refused with `changed` when the ID now names a process started at another time, and with `protected` when the tree holds a process the system, the agent, Defender or the firewall needs (ADR-0241): nothing ends then.\n\nThe server must allow the tab itself: `command_kinds.remote_processes` is `accepted` where its administrator ran the installer with `MF_REMOTE_PROCESSES=read` or `change`, or `monitorflow-agent remote-access processes read`; `processes_off` otherwise. Ending a process also needs `command_kinds.process_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's processes session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Audited as `remote_processes.end` once the agent answers, with the process ID, its start, its name and user, how many processes ended, and the outcome (`done`, the error's code, or `unknown` when the session ended before an answer). Never its command line.",
+        "operationId": "end",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndRequest"
+              },
+              "example": {
+                "pid": 812,
+                "started_at_ms": 1766300000000
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ended"
+                },
+                "example": {
+                  "count": 5,
+                  "message": "Ended nginx (812) and 4 processes it started"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `permission_denied`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or the process ended already: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`processes_off`, `changes_off`, `unsupported` (an agent or sudo rules older than the tab), `agent_offline`, `changed` or `protected`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`, or the update service is busy with updates (`busy`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/servers/{id}/proxmox": {
       "get": {
         "tags": [
@@ -47046,7 +47993,7 @@
           "sensors"
         ],
         "summary": "List the checks recommended for a server",
-        "description": "What the server's agent saw running (services, listening ports, mounted shares) that none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its metrics by suffix. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is when the agent last reported; it is null before its first report and for agents that do not report (Windows, older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and `dismissed_at` until it is restored or no longer applies. `note`, in English and French, is a step a person takes by hand, from the rule: making the token of a proposed `proxmox` check, whose `params` leave it out.\n\nAdding one is accepting it (`POST /api/v1/servers/{id}/recommendations/accept`), which adds its checks and their alerts: MonitorFlow adds nothing by itself.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
+        "description": "What the server's agent saw running (services, listening ports, mounted shares) that none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its metrics by suffix, and the parameters a person gives before it works, which its `params` leave out (`asks`: a `password`, the `token` of a `proxmox` check). `note` is a step a person takes by hand, from the rule, in English and French, or null: making that Proxmox VE token, or letting the agent use Docker's socket, which MonitorFlow never does by itself. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is when the agent last reported; it is null before its first report and for agents that do not report (Windows, older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and `dismissed_at` until it is restored or no longer applies.\n\nAdding one is accepting it (`POST /api/v1/servers/{id}/recommendations/accept`), which adds its checks and their alerts: MonitorFlow adds nothing by itself.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
         "operationId": "recommendations",
         "parameters": [
           {
@@ -47082,6 +48029,7 @@
                               "warning": null
                             }
                           ],
+                          "asks": [],
                           "interval_ms": null,
                           "kind": "systemd",
                           "params": {
@@ -47098,6 +48046,7 @@
                               "warning": null
                             }
                           ],
+                          "asks": [],
                           "interval_ms": null,
                           "kind": "port",
                           "params": {
@@ -47113,6 +48062,7 @@
                         "port 5432 is listening"
                       ],
                       "key": "postgresql",
+                      "note": null,
                       "title": "PostgreSQL is running"
                     },
                     {
@@ -47127,6 +48077,7 @@
                               "warning": null
                             }
                           ],
+                          "asks": [],
                           "interval_ms": null,
                           "kind": "port",
                           "params": {
@@ -47141,6 +48092,7 @@
                         "/mnt/backup is mounted from nas.lan (nfs4)"
                       ],
                       "key": "share:/mnt/backup",
+                      "note": null,
                       "title": "/mnt/backup is a share on nas.lan"
                     }
                   ],
@@ -47226,7 +48178,7 @@
           "sensors"
         ],
         "summary": "Accept recommendations of a server",
-        "description": "Adds the checks of the recommendations named by `key`, with their alerts, in one transaction: all of them or none. The server works out again what it recommends now and adds only that: a request names recommendations and changes their checks, it never proposes a check. A key not recommended now (its checks were added meanwhile, or the agent no longer sees it) is 409, and so is a change naming a check or an alert the recommendation no longer proposes. A dismissed recommendation may be accepted.\n\nEach check runs on the server's agent, every `interval_ms` as proposed (the site's interval of built-in checks when null) unless changed, and is named after what it watches (`service_postgresql_16_main`, `port_5432`, `port_2049_nas_example_com` for a port of another host, the kind for other kinds). A name the server or its site has already is 409. Its alerts are the server's own, on `monitorflow_<name>_<metric>`, as proposed unless changed; both levels `null` adds no alert. An alert the server had on that metric is replaced.\n\nA change names its check as listed (`kind` and `params`, in any order; the check may be sent whole, its other fields are ignored) and replaces its `params`, checked as `POST /api/v1/servers/{id}/sensor_configs` checks them, its `interval_ms`, or the levels of some of its `alerts`, named by `metric`. A proposed `proxmox` check needs such a change, its `params` with `token`: a check is never created without it (400). Audited as `check_recommendation.accept`, one row per recommendation with the checks and alerts added.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
+        "description": "Adds the checks of the recommendations named by `key`, with their alerts, in one transaction: all of them or none. The server works out again what it recommends now and adds only that: a request names recommendations and changes their checks, it never proposes a check. A key not recommended now (its checks were added meanwhile, or the agent no longer sees it) is 409, and so is a change naming a check or an alert the recommendation no longer proposes. A dismissed recommendation may be accepted.\n\nEach check runs on the server's agent, every `interval_ms` as proposed (the site's interval of built-in checks when null) unless changed, and is named after what it watches (`service_postgresql_16_main`, `port_5432`, `port_2049_nas_example_com` for a port of another host, the kind for other kinds). A name the server or its site has already is 409. Its alerts are the server's own, on `monitorflow_<name>_<metric>`, as proposed unless changed; both levels `null` adds no alert. An alert the server had on that metric is replaced.\n\nA change names its check as listed (`kind` and `params`, in any order; the check may be sent whole, its other fields are ignored) and replaces its `params`, checked as `POST /api/v1/servers/{id}/sensor_configs` checks them, its `interval_ms`, or the levels of some of its `alerts`, named by `metric`. A check that `asks` for parameters (a `password`, the `token` of a `proxmox` check) needs a change whose `params` give them, or the request is 400: it is never created without them. Audited as `check_recommendation.accept`, one row per recommendation with the checks and alerts added.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
         "operationId": "accept_recommendations",
         "parameters": [
           {
@@ -47708,6 +48660,889 @@
           },
           "500": {
             "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/registry": {
+      "get": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Read a registry key of a Windows server",
+        "description": "The subkeys and values of `key`, read as the agent's account in the 64-bit view of the registry; without `key`, the two roots the tab shows, `HKLM` and `HKU` (the others are views of these). `key` takes `HKLM\\SOFTWARE\\Example`, `HKEY_LOCAL_MACHINE\\SOFTWARE\\Example` or what the Registry Editor's address bar copies. At most 10,000 subkeys and values together and 6 MiB of names and data (`truncated` beyond); each value's data shows from at most 64 KiB (`cut` beyond). `HKLM\\SAM` and `HKLM\\SECURITY` are refused with `protected`; a key the agent's account may not read is `permission_denied`. `protected` on the key, and on each subkey, says what the tab never changes: Defender's, the firewall's and the protected services' keys, a key that holds one of them, and first-level keys.\n\nWindows servers only. The server must allow the tab itself: `command_kinds.remote_registry` is `accepted` where its administrator installed with `REMOTE_REGISTRY=read` or `change`, or ran `monitorflow-agent remote-access registry read`; `registry_off` otherwise, and on Linux servers, which have no registry. Changing the registry also needs `command_kinds.registry_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's registry session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Not audited: the session's `remote_session.start` is.",
+        "operationId": "read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "`HKLM\\SOFTWARE\\Example` or `HKEY_USERS\\S-1-5-18`; empty or left\nout for the roots.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Key"
+                },
+                "example": {
+                  "account": "NT SERVICE\\MonitorFlowAgent",
+                  "can_change": true,
+                  "parent": "HKLM\\SOFTWARE",
+                  "path": "HKLM\\SOFTWARE\\Example",
+                  "protected": false,
+                  "subkeys": [
+                    {
+                      "name": "Settings",
+                      "path": "HKLM\\SOFTWARE\\Example\\Settings",
+                      "protected": false
+                    }
+                  ],
+                  "truncated": false,
+                  "values": [
+                    {
+                      "cut": false,
+                      "data": "Example",
+                      "name": "",
+                      "size": 16,
+                      "type": "REG_SZ"
+                    },
+                    {
+                      "cut": false,
+                      "data": "%ProgramFiles%\\Example",
+                      "name": "InstallDir",
+                      "size": 46,
+                      "type": "REG_EXPAND_SZ"
+                    },
+                    {
+                      "cut": false,
+                      "data": "3",
+                      "name": "Level",
+                      "size": 4,
+                      "type": "REG_DWORD"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`key` is not a key of `HKLM` or `HKU`: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role may not (`forbidden`), or the agent's account may not read the key (`permission_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, outside the key's reach, or no such registry key: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server does not allow the tab or is not a Windows server (`registry_off`), its agent is older than the tab (`unsupported`) or not connected (`agent_offline`), or the key is `HKLM\\SAM` or `HKLM\\SECURITY` (`protected`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The session ended, or the agent could not read: `tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/registry/keys": {
+      "post": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Create a registry key of a Windows server",
+        "description": "Creates `key`, whose parent exists; `invalid` when it exists already. The change runs in the update service as LocalSystem, from a command the central server signs for the server's agent, and the update service checks it again before acting. Refused with `protected` under Defender's keys (and their `Policies` counterparts), the firewall's, `HKLM\\SAM`, `HKLM\\SECURITY` and the key of the agent, its update service, Defender and the firewall, whatever the spelling (`ControlSet001`, `Wow6432Node`, case).\n\nWindows servers only. The server must allow the tab itself: `command_kinds.remote_registry` is `accepted` where its administrator installed with `REMOTE_REGISTRY=read` or `change`, or ran `monitorflow-agent remote-access registry read`; `registry_off` otherwise, and on Linux servers, which have no registry. Changing the registry also needs `command_kinds.registry_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's registry session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Audited as `remote_registry.create_key` with the key. The data is cut at 1 KiB and redacted as AI context is; a value whose name says it holds a secret (`password`, `secret`, `token`, `credential`, `passphrase`, or `key` as a word) is written `[redacted]`. The outcome is `done`, the error's code, or `unknown` when the session ended before an answer.",
+        "operationId": "create_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateKey"
+              },
+              "example": {
+                "key": "HKLM\\SOFTWARE\\Example\\Settings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryChanged"
+                },
+                "example": {
+                  "after": null,
+                  "before": null,
+                  "deleted": 0,
+                  "message": "Created HKLM\\SOFTWARE\\Example\\Settings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`: a key outside `HKLM` and `HKU`, a type the tab does not write, data that does not fit its type, or a key that holds something deleted without `recursive`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`, or Windows refused (`permission_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, key or value: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`registry_off`, `changes_off`, `unsupported` (an agent or update service older than the tab), `agent_offline` or `protected`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`, or the update service is busy with updates (`busy`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Delete a registry key of a Windows server",
+        "description": "Deletes `key`; with `recursive`, also every subkey and value it holds, whose number the answer gives, and without, a key that holds anything is refused with `invalid`. A key that holds a protected one and a first-level key (`HKLM\\SOFTWARE`) are never deleted. The change runs in the update service as LocalSystem, from a command the central server signs for the server's agent, and the update service checks it again before acting. Refused with `protected` under Defender's keys (and their `Policies` counterparts), the firewall's, `HKLM\\SAM`, `HKLM\\SECURITY` and the key of the agent, its update service, Defender and the firewall, whatever the spelling (`ControlSet001`, `Wow6432Node`, case).\n\nWindows servers only. The server must allow the tab itself: `command_kinds.remote_registry` is `accepted` where its administrator installed with `REMOTE_REGISTRY=read` or `change`, or ran `monitorflow-agent remote-access registry read`; `registry_off` otherwise, and on Linux servers, which have no registry. Changing the registry also needs `command_kinds.registry_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's registry session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Audited as `remote_registry.delete_key` with the key, `recursive` and, once done, how many subkeys and values went. The data is cut at 1 KiB and redacted as AI context is; a value whose name says it holds a secret (`password`, `secret`, `token`, `credential`, `passphrase`, or `key` as a word) is written `[redacted]`. The outcome is `done`, the error's code, or `unknown` when the session ended before an answer.",
+        "operationId": "delete_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "recursive",
+            "in": "path",
+            "description": "Also delete what it holds; without, a key that holds anything is\nrefused with `invalid`.",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryChanged"
+                },
+                "example": {
+                  "after": null,
+                  "before": null,
+                  "deleted": 4,
+                  "message": "Deleted HKLM\\SOFTWARE\\Example and the 1 subkeys and 3 values it held"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`: a key outside `HKLM` and `HKU`, a type the tab does not write, data that does not fit its type, or a key that holds something deleted without `recursive`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`, or Windows refused (`permission_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, key or value: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`registry_off`, `changes_off`, `unsupported` (an agent or update service older than the tab), `agent_offline` or `protected`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`, or the update service is busy with updates (`busy`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/registry/values": {
+      "put": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Set a registry value of a Windows server",
+        "description": "Creates or replaces the value `name` (`\"\"` for the default value) of `key`, which exists, with `type` one of `REG_SZ`, `REG_EXPAND_SZ`, `REG_MULTI_SZ`, `REG_DWORD`, `REG_QWORD` or `REG_BINARY`, and `data` written as the key's list shows it: strings as they are, one line per string of a `REG_MULTI_SZ`, numbers in decimal or `0x` hex, bytes as hex pairs. At most 64 KiB once stored. The answer says what was there before. The change runs in the update service as LocalSystem, from a command the central server signs for the server's agent, and the update service checks it again before acting. Refused with `protected` under Defender's keys (and their `Policies` counterparts), the firewall's, `HKLM\\SAM`, `HKLM\\SECURITY` and the key of the agent, its update service, Defender and the firewall, whatever the spelling (`ControlSet001`, `Wow6432Node`, case).\n\nWindows servers only. The server must allow the tab itself: `command_kinds.remote_registry` is `accepted` where its administrator installed with `REMOTE_REGISTRY=read` or `change`, or ran `monitorflow-agent remote-access registry read`; `registry_off` otherwise, and on Linux servers, which have no registry. Changing the registry also needs `command_kinds.registry_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's registry session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Audited as `remote_registry.set_value` with the key, the value's name, the type and data asked for, and once done what was there before and after. The data is cut at 1 KiB and redacted as AI context is; a value whose name says it holds a secret (`password`, `secret`, `token`, `credential`, `passphrase`, or `key` as a word) is written `[redacted]`. The outcome is `done`, the error's code, or `unknown` when the session ended before an answer.",
+        "operationId": "set_value",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetValue"
+              },
+              "example": {
+                "data": "3",
+                "key": "HKLM\\SOFTWARE\\Example",
+                "name": "Level",
+                "type": "REG_DWORD"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryChanged"
+                },
+                "example": {
+                  "after": {
+                    "data": "3",
+                    "type": "REG_DWORD"
+                  },
+                  "before": {
+                    "data": "2",
+                    "type": "REG_DWORD"
+                  },
+                  "deleted": 0,
+                  "message": "Set Level in HKLM\\SOFTWARE\\Example"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`: a key outside `HKLM` and `HKU`, a type the tab does not write, data that does not fit its type, or a key that holds something deleted without `recursive`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`, or Windows refused (`permission_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, key or value: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`registry_off`, `changes_off`, `unsupported` (an agent or update service older than the tab), `agent_offline` or `protected`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`, or the update service is busy with updates (`busy`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Delete a registry value of a Windows server",
+        "description": "Deletes the value `name` (`\"\"` or left out for the default value) of `key`. The answer says what it was. The change runs in the update service as LocalSystem, from a command the central server signs for the server's agent, and the update service checks it again before acting. Refused with `protected` under Defender's keys (and their `Policies` counterparts), the firewall's, `HKLM\\SAM`, `HKLM\\SECURITY` and the key of the agent, its update service, Defender and the firewall, whatever the spelling (`ControlSet001`, `Wow6432Node`, case).\n\nWindows servers only. The server must allow the tab itself: `command_kinds.remote_registry` is `accepted` where its administrator installed with `REMOTE_REGISTRY=read` or `change`, or ran `monitorflow-agent remote-access registry read`; `registry_off` otherwise, and on Linux servers, which have no registry. Changing the registry also needs `command_kinds.registry_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's registry session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Audited as `remote_registry.delete_value` with the key, the value's name and, once done, what it was. The data is cut at 1 KiB and redacted as AI context is; a value whose name says it holds a secret (`password`, `secret`, `token`, `credential`, `passphrase`, or `key` as a word) is written `[redacted]`. The outcome is `done`, the error's code, or `unknown` when the session ended before an answer.",
+        "operationId": "delete_value",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "`\"\"` or left out for the default value.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryChanged"
+                },
+                "example": {
+                  "after": null,
+                  "before": {
+                    "data": "3",
+                    "type": "REG_DWORD"
+                  },
+                  "deleted": 0,
+                  "message": "Deleted the value Level in HKLM\\SOFTWARE\\Example"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`: a key outside `HKLM` and `HKU`, a type the tab does not write, data that does not fit its type, or a key that holds something deleted without `recursive`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`, or Windows refused (`permission_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, key or value: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`registry_off`, `changes_off`, `unsupported` (an agent or update service older than the tab), `agent_offline` or `protected`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`, or the update service is busy with updates (`busy`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -48649,7 +50484,7 @@
           "sensors"
         ],
         "summary": "Add a sensor row to a server",
-        "description": "Adds a sensor to one server, or replaces for it the sensor of the same name and instance that its site, its tags or the built-in checks give; with `enabled: false`, removes that sensor from it.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, required on a create; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Adds a sensor to one server, or replaces for it the sensor of the same name and instance that its site, its tags or the built-in checks give; with `enabled: false`, removes that sensor from it.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, required on a create; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. `restic` (ADR-0242) reads the backup jobs of a restic repository with the `restic` program of the server's Linux agent, never from a probe: `repository` (a local path, `sftp:`, `rest:`, `s3:`, `b2:` or `azure:`), `password`, `storage_user` and `storage_key` (the storage's read-only credentials) and `group_by` (`host,paths`); `password` and `storage_key` are sealed together and never returned: an update without `password` keeps both while `repository` stays the same. `borg` (ADR-0242) reads a Borg repository, or the series of archives `glob` selects, as one backup job with the `borg` program of the server's Linux agent: `repository` (a local path, `ssh://user@host:port/path` or `user@host:path`) and `password` (the passphrase, empty for an unencrypted repository; sealed, never returned, kept by an update without it while `repository` stays the same). `pbs` (ADR-0242) reads the backup groups, sync jobs and verify jobs of a Proxmox Backup Server from a probe only: `host` (the device's address by default), `port` (8007), `token_id` (`monitorflow@pbs!monitorflow`), `token` (its secret, sealed, never returned, kept by an update without it while `host` and `port` stay the same) and `fingerprint` (the SHA-256 of a certificate the probe's roots do not trust). `windows_backup` (ADR-0242) reads the backup of Windows Server Backup with a script built into the server's Windows agent, and takes no parameter. `veeam` (ADR-0242) reads the jobs of a Veeam Backup & Replication server through its REST API, from the backup server's agent or a probe: `host` (`127.0.0.1` from the agent, the device's address from a probe), `port` (9419), `user` (an account with the Backup Viewer role), `password` (sealed, never returned, kept by an update without it while `host` and `port` stay the same) and `fingerprint` (the SHA-256 of a certificate the machine's roots do not trust); without `user` and `password`, as an import creates it, it says `login` until they are given. `veeam_agent` (ADR-0242) reads the jobs of Veeam Agent for Linux with its `veeamconfig` program, from the server's Linux agent only, and takes no parameter; the agent's user must be in the `veeam` group. Backup checks run every 10 minutes (`interval_ms` and `timeout_ms` of their template). On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric and kind.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "create_server_sensor_config",
         "parameters": [
           {
@@ -49081,6 +50916,328 @@
           },
           "500": {
             "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/services": {
+      "get": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "List a server's services",
+        "description": "Every service of the server, by name, at most 5,000 (`truncated` beyond): systemd's services on Linux, units that exist but never loaded included, templates left out; the Win32 services of the Service Control Manager on Windows, not drivers. `state` and `start` use the same words on both systems; `detail` and `start_detail` give systemd's own. `protected` marks the agent, its update service, Defender and the firewall, which can be started but not stopped, restarted or disabled. `can_change` says whether services can be changed there.\n\nThe server must allow the tab itself: `command_kinds.remote_services` is `accepted` where its administrator ran the installer with `MF_REMOTE_SERVICES=read` or `change`, or `monitorflow-agent remote-access services read`; `services_off` otherwise. Changing a service also needs `command_kinds.service_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's services session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Not audited: the session's `remote_session.start` is.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The services",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Services"
+                },
+                "example": {
+                  "account": "monitorflow",
+                  "can_change": true,
+                  "services": [
+                    {
+                      "account": null,
+                      "description": "A high performance web server and a reverse proxy server",
+                      "detail": "active (running)",
+                      "name": "nginx.service",
+                      "pid": null,
+                      "protected": false,
+                      "start": "automatic",
+                      "start_detail": "enabled",
+                      "state": "running"
+                    }
+                  ],
+                  "truncated": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role may not: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server does not allow the tab (`services_off`), it does not run systemd (`unsupported`), or its agent is not connected (`agent_offline`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The session ended, or the agent could not list: `tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/services/actions": {
+      "post": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Start, stop, restart a service or change whether it starts at boot",
+        "description": "`start`, `stop` or `restart` the service `name`, or `enable` (start at boot) or `disable` (not at boot) it. Linux: `systemctl <action> -- <unit>` as root, for a unit of systemd's grammar ending in `.service`, never a template. Windows: the Service Control Manager as LocalSystem; `restart` stops then starts, `enable` sets the start type to automatic and `disable` to manual. Each waits for the service at most 90 seconds. The central server signs the change for the server's agent, and the root helper (Linux) or the update service (Windows) checks it again before acting. Refused with `protected` for `stop`, `restart` and `disable` of the agent, its update service, Defender and the firewall.\n\nThe server must allow the tab itself: `command_kinds.remote_services` is `accepted` where its administrator ran the installer with `MF_REMOTE_SERVICES=read` or `change`, or `monitorflow-agent remote-access services read`; `services_off` otherwise. Changing a service also needs `command_kinds.service_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's services session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Audited as `remote_services.start`, `.stop`, `.restart`, `.enable` or `.disable` once the agent answers, with the service's name, what it was before and is after, and the outcome (`done`, the error's code, or `unknown` when the session ended before an answer).",
+        "operationId": "act",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionRequest"
+              },
+              "example": {
+                "action": "restart",
+                "name": "nginx.service"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceChanged"
+                },
+                "example": {
+                  "after": "active (running), enabled",
+                  "before": "active (running), enabled",
+                  "message": "nginx.service restarted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `permission_denied`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or no such service: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`services_off`, `changes_off`, `unsupported` (an agent, an update service or sudo rules older than the tab), `agent_offline` or `protected`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tool_session_closed` or `tool_failed` (the service did not start or stop, with systemd's or Windows' reason)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`, or the update service is busy with updates (`busy`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -56350,7 +58507,7 @@
           "sensors"
         ],
         "summary": "Add a sensor row to a site",
-        "description": "Adds a sensor to every server of the site, or replaces the built-in sensor of the same name and instance; with `enabled: false`, removes it. A server's tags and its own rows still win over the site's.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, required on a create; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Adds a sensor to every server of the site, or replaces the built-in sensor of the same name and instance; with `enabled: false`, removes it. A server's tags and its own rows still win over the site's.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, required on a create; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. `restic` (ADR-0242) reads the backup jobs of a restic repository with the `restic` program of the server's Linux agent, never from a probe: `repository` (a local path, `sftp:`, `rest:`, `s3:`, `b2:` or `azure:`), `password`, `storage_user` and `storage_key` (the storage's read-only credentials) and `group_by` (`host,paths`); `password` and `storage_key` are sealed together and never returned: an update without `password` keeps both while `repository` stays the same. `borg` (ADR-0242) reads a Borg repository, or the series of archives `glob` selects, as one backup job with the `borg` program of the server's Linux agent: `repository` (a local path, `ssh://user@host:port/path` or `user@host:path`) and `password` (the passphrase, empty for an unencrypted repository; sealed, never returned, kept by an update without it while `repository` stays the same). `pbs` (ADR-0242) reads the backup groups, sync jobs and verify jobs of a Proxmox Backup Server from a probe only: `host` (the device's address by default), `port` (8007), `token_id` (`monitorflow@pbs!monitorflow`), `token` (its secret, sealed, never returned, kept by an update without it while `host` and `port` stay the same) and `fingerprint` (the SHA-256 of a certificate the probe's roots do not trust). `windows_backup` (ADR-0242) reads the backup of Windows Server Backup with a script built into the server's Windows agent, and takes no parameter. `veeam` (ADR-0242) reads the jobs of a Veeam Backup & Replication server through its REST API, from the backup server's agent or a probe: `host` (`127.0.0.1` from the agent, the device's address from a probe), `port` (9419), `user` (an account with the Backup Viewer role), `password` (sealed, never returned, kept by an update without it while `host` and `port` stay the same) and `fingerprint` (the SHA-256 of a certificate the machine's roots do not trust); without `user` and `password`, as an import creates it, it says `login` until they are given. `veeam_agent` (ADR-0242) reads the jobs of Veeam Agent for Linux with its `veeamconfig` program, from the server's Linux agent only, and takes no parameter; the agent's user must be in the `veeam` group. Backup checks run every 10 minutes (`interval_ms` and `timeout_ms` of their template). On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric and kind.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "create_site_sensor_config",
         "parameters": [
           {
@@ -63917,6 +66074,46 @@
   },
   "components": {
     "schemas": {
+      "AcceptAiCheckSuggestion": {
+        "type": "object",
+        "description": "Body of `POST /api/servers/{id}/ai-suggestions/{suggestion}/accept`:\nwhat a person changed, nothing to add the check as suggested.",
+        "properties": {
+          "interval_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How often it runs, in milliseconds: 10000 to 86400000.",
+            "minimum": 0
+          },
+          "levels": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AiCheckSuggestionLevels",
+                "description": "New levels of its alert, in the metric's unit; at least one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "params": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Replace the parameters, checked as for any check of the kind; the\nkind stays. A person may give a password or a token here.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "AcceptRecommendations": {
         "type": "object",
         "description": "Body of `POST /api/servers/{id}/recommendations/accept`.",
@@ -64055,6 +66252,25 @@
             "description": "`null` from a notification link or a script that sent none."
           }
         }
+      },
+      "ActionRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/servers/{id}/services/actions`.",
+        "required": [
+          "name",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "`start`, `stop`, `restart`, `enable` (start at boot) or `disable`\n(not at boot)."
+          },
+          "name": {
+            "type": "string",
+            "description": "The service's `name`, as the list gave it."
+          }
+        },
+        "additionalProperties": false
       },
       "AddMirrorRequest": {
         "type": "object",
@@ -64238,6 +66454,175 @@
           "sum",
           "count"
         ]
+      },
+      "AiCheckAdded": {
+        "type": "object",
+        "description": "Body of the answer: the check added and its alert.",
+        "required": [
+          "check",
+          "alerts"
+        ],
+        "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Threshold"
+            },
+            "description": "The server's own thresholds on its metric."
+          },
+          "check": {
+            "$ref": "#/components/schemas/SensorConfig"
+          }
+        }
+      },
+      "AiCheckSuggestion": {
+        "type": "object",
+        "description": "A suggestion waiting for a person.",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "params",
+          "interval_ms",
+          "metric",
+          "comparison",
+          "duration_s",
+          "justification",
+          "source",
+          "asked_at"
+        ],
+        "properties": {
+          "asked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "asked_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked; null once the user is removed."
+          },
+          "comparison": {
+            "type": "string"
+          },
+          "critical": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "duration_s": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "interval_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "justification": {
+            "type": "string",
+            "description": "Why, in the AI's words: untrusted text, to show as text only."
+          },
+          "kind": {
+            "type": "string",
+            "description": "The check, as `POST /api/v1/servers/{id}/sensor_configs` takes it."
+          },
+          "metric": {
+            "type": "string",
+            "description": "The alert, as `POST /api/v1/servers/{id}/thresholds` takes it."
+          },
+          "name": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object"
+          },
+          "source": {
+            "type": "string",
+            "description": "The AI that suggested it, `provider/model`."
+          },
+          "warning": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "AiCheckSuggestionLevels": {
+        "type": "object",
+        "description": "Levels of an alert.",
+        "properties": {
+          "critical": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "warning": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AiCheckSuggestionList": {
+        "type": "object",
+        "description": "Body of `GET /api/servers/{id}/ai-suggestions`.",
+        "required": [
+          "available",
+          "asking",
+          "suggestions"
+        ],
+        "properties": {
+          "asking": {
+            "type": "boolean",
+            "description": "Whether an ask for this server is running."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether people may ask: AI is set up and a global administrator\nswitched check suggestions on."
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiCheckSuggestion"
+            },
+            "description": "What waits for a person, the latest ask's."
+          }
+        }
+      },
+      "AiCheckSuggestionsAsked": {
+        "type": "object",
+        "description": "Body of the answer to `POST /api/servers/{id}/ai-suggestions`.",
+        "required": [
+          "suggestions",
+          "left_out"
+        ],
+        "properties": {
+          "left_out": {
+            "type": "integer",
+            "description": "Suggestions left out: not the expected shape, not a valid check,\nor a check the server has.",
+            "minimum": 0
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiCheckSuggestion"
+            }
+          }
+        }
       },
       "AiCheckSuggestionsRequest": {
         "type": "object",
@@ -64627,7 +67012,8 @@
         "required": [
           "metric",
           "comparison",
-          "duration_s"
+          "duration_s",
+          "kind"
         ],
         "properties": {
           "comparison": {
@@ -64644,6 +67030,10 @@
             "type": "integer",
             "format": "int32",
             "description": "Seconds the condition must hold; 0 alerts at once."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`value`, on the metric's value, or `nodata`, when an instance has\nwritten nothing for `warning` seconds (ADR-0153)."
           },
           "metric": {
             "type": "string"
@@ -69207,6 +71597,20 @@
         },
         "additionalProperties": false
       },
+      "CreateKey": {
+        "type": "object",
+        "description": "Body of `POST /api/servers/{id}/registry/keys`.",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The new key, whose parent exists: `HKLM\\SOFTWARE\\Example\\New`."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateRepositoryRequest": {
         "type": "object",
         "description": "Body of `POST /api/repositories`.",
@@ -70973,6 +73377,47 @@
           }
         }
       },
+      "EndRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/servers/{id}/processes/end`.",
+        "required": [
+          "pid",
+          "started_at_ms"
+        ],
+        "properties": {
+          "pid": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "started_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "As the list gave it: refused with `changed` when the ID now names a\nprocess started at another time."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Ended": {
+        "type": "object",
+        "description": "What ending a process did.",
+        "required": [
+          "message",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Processes ended: the one asked for and what it started.",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string",
+            "description": "In a sentence: \"Ended nginx (812) and 4 processes it started\"."
+          }
+        }
+      },
       "EnrollmentToken": {
         "type": "object",
         "description": "One token, never with its secret.",
@@ -71245,7 +73690,17 @@
               "not_a_file",
               "not_a_folder",
               "not_empty",
-              "files_failed"
+              "files_failed",
+              "processes_off",
+              "services_off",
+              "registry_off",
+              "changes_off",
+              "unsupported",
+              "protected",
+              "changed",
+              "busy",
+              "tool_session_closed",
+              "tool_failed"
             ]
           },
           "error": {
@@ -74096,6 +76551,60 @@
               "null"
             ],
             "description": "The JVM's name and version, after a read."
+          }
+        }
+      },
+      "Key": {
+        "type": "object",
+        "description": "A key's subkeys and values.",
+        "required": [
+          "path",
+          "subkeys",
+          "values",
+          "truncated",
+          "account",
+          "can_change",
+          "protected"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account the key is read as, `NT SERVICE\\MonitorFlowAgent`."
+          },
+          "can_change": {
+            "type": "boolean",
+            "description": "Whether the registry can be changed there: the server allows the\ntab to change, and its agent and update service can."
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key above, `null` at the roots: what \"up\" opens."
+          },
+          "path": {
+            "type": "string",
+            "description": "The key as the server writes it, `HKLM\\SOFTWARE\\Example`; empty for\nthe roots, which are then its subkeys."
+          },
+          "protected": {
+            "type": "boolean",
+            "description": "This key is Defender's, the firewall's, a protected service's, or\nunder one: its values and subkeys are never changed."
+          },
+          "subkeys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Subkey"
+            },
+            "description": "By name, without case."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More than 10,000 subkeys and values, or more than 6 MiB of names\nand data: the last values, then the last subkeys, are left out."
+          },
+          "values": {
+            "type": "array",
+            "items": {},
+            "description": "By name, without case; the default value, named `\"\"`, first."
           }
         }
       },
@@ -79949,6 +82458,110 @@
           }
         }
       },
+      "Process": {
+        "type": "object",
+        "required": [
+          "pid",
+          "parent_pid",
+          "name",
+          "cpu_percent",
+          "memory_bytes",
+          "started_at_ms"
+        ],
+        "properties": {
+          "command_line": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cut at 4 KiB; `null` where the agent's account may not read it."
+          },
+          "cpu_percent": {
+            "type": "number",
+            "format": "float",
+            "description": "The share of all the machine's processors it used since this\nperson's previous list of the server, 0 to 100."
+          },
+          "memory_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Resident memory on Linux, the working set on Windows, in bytes.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_pid": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "pid": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "started_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it started, Unix milliseconds. With `pid`, names the process:\nan ID is used again once its process ends."
+          },
+          "user": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` where the agent's account may not see it."
+          }
+        }
+      },
+      "Processes": {
+        "type": "object",
+        "description": "A server's processes, the busiest first.",
+        "required": [
+          "processes",
+          "truncated",
+          "processors",
+          "memory_total_bytes",
+          "hidden",
+          "account",
+          "can_end"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account the list is read as: `monitorflow`, or\n`NT SERVICE\\MonitorFlowAgent`."
+          },
+          "can_end": {
+            "type": "boolean",
+            "description": "Whether processes can be ended there: the server allows the tab to\nchange, and its agent can."
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Linux: `/proc` is mounted with `hidepid`, so only the agent's own\nprocesses are listed."
+          },
+          "memory_total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "processes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Process"
+            }
+          },
+          "processors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The machine's processors and memory, in bytes.",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More than 5,000 processes: the least busy are left out."
+          }
+        }
+      },
       "ProxmoxGuest": {
         "type": "object",
         "description": "A guest of a cluster, as the last discovery pass saw it.",
@@ -81382,7 +83995,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/RecommendationNote",
-                "description": "A step a person takes by hand, from the rule: making the token a\nProxmox VE check needs. Null when there is none."
+                "description": "A step a person takes by hand, from the rule: making the token a\nProxmox VE check asks for, letting the agent use Docker's socket.\nNull when there is none."
               },
               {
                 "type": "null"
@@ -81498,7 +84111,8 @@
         "required": [
           "kind",
           "params",
-          "alerts"
+          "alerts",
+          "asks"
         ],
         "properties": {
           "alerts": {
@@ -81507,6 +84121,13 @@
               "$ref": "#/components/schemas/RecommendedAlert"
             },
             "description": "The alerts that come with it."
+          },
+          "asks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Parameters a person gives before it works, like `password` or the\n`token` of a Proxmox VE check; empty when it works as proposed."
           },
           "interval_ms": {
             "type": [
@@ -81619,6 +84240,47 @@
           "data": {
             "type": "string",
             "description": "What the terminal printed, base64: bytes as the shell wrote them,\nescape sequences included."
+          }
+        }
+      },
+      "RegistryChanged": {
+        "type": "object",
+        "description": "What a change of the registry did.",
+        "required": [
+          "message",
+          "deleted"
+        ],
+        "properties": {
+          "after": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ValueData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ValueData",
+                "description": "The value before (`null` when there was none) and after (`null`\nonce deleted); `null` for keys."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deleted": {
+            "type": "integer",
+            "format": "int32",
+            "description": "A key deleted with what it held: how many subkeys and values went.",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string",
+            "description": "In a sentence: \"Set Level in HKLM\\SOFTWARE\\Example\"."
           }
         }
       },
@@ -83064,7 +85726,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`terminal`, `desktop` or `files` (ADR-0198)."
+            "description": "`terminal`, `desktop`, `files` (ADR-0198), or `processes`,\n`services` or `registry` (ADR-0241)."
           },
           "opened_at": {
             "type": [
@@ -85044,7 +87706,7 @@
           },
           "params": {
             "type": "object",
-            "description": "The kind's settings: a flat object of strings, numbers and\nbooleans, at most 32, each value at most 1024 bytes. Unknown\nsettings are refused.\n\nA website check (`http`, ADR-0150) takes `url` (required),\n`method` (`GET` or `HEAD`), `status` (`200-299` by default, like\n`200,301-302`), `contains`, `not_contains`, `follow_redirects`\n(`true` by default), `headers` (`Name: value` lines), `username`,\n`password` and `ip` (`any`, `4` or `6`). `password` is accepted\nwith an `https://` URL only, kept sealed and never returned: absent\nfrom an update, the stored one is kept; `\"\"` removes it.\n\nThe ready-made application checks (ADR-0183) take `host`\n(`127.0.0.1` from the agent; the device's address from a probe),\n`port`, `user` and `password` (kept sealed as above), and `tls`\n(`prefer`, `verify` or `off`): `postgresql` also `database` and\n`slow_after`, `mysql` (MySQL and MariaDB) and `redis` nothing\nmore. `mssql` (SQL Server) also takes `instance` (a named\ninstance, its port from SQL Server Browser unless `port` is\ngiven), `auth` (`sql`, or `windows` for a Windows account through\nSSPI, on the server's Windows agent only: `user` then empty for\nthe agent's own account, or `DOMAIN\\name` with its `password`),\nand `tls` `strict` (TDS 8.0).\n`jmx` (a Java virtual machine through Jolokia) takes `tls` `off` or\n`verify` only, its password over HTTPS or to the loopback only, and\nalso `path` (`/jolokia/`), `groups` (`tomcat`, `kafka`, `none`) and,\nwith `verify`, `fingerprint`: the SHA-256 of a certificate the\nprobe's roots do not trust (often Jolokia's self-signed one), as\n`POST /api/servers/{id}/jmx/test` shows it.\n`docker`, run by the agent only, takes `engine` (`docker` or\n`podman`), `containers` (a regular expression on names) and\n`stats`. `kubernetes`, run from a probe only, takes `host` (the\ndevice's address by default), `port` (6443), `token` (a read-only\nservice account's) and `ca_certificate` (the cluster's CA in PEM,\nor a kubeconfig's `certificate-authority-data`), sealed together\nand never returned (an update without `token` keeps both; one\nwith it replaces both), and `namespaces` (a regular expression).\n`GET /api/check-templates` lists what each measures."
+            "description": "The kind's settings: a flat object of strings, numbers and\nbooleans, at most 32, each value at most 1024 bytes. Unknown\nsettings are refused.\n\nA website check (`http`, ADR-0150) takes `url` (required),\n`method` (`GET` or `HEAD`), `status` (`200-299` by default, like\n`200,301-302`), `contains`, `not_contains`, `follow_redirects`\n(`true` by default), `headers` (`Name: value` lines), `username`,\n`password` and `ip` (`any`, `4` or `6`). `password` is accepted\nwith an `https://` URL only, kept sealed and never returned: absent\nfrom an update, the stored one is kept; `\"\"` removes it.\n\nThe ready-made application checks (ADR-0183) take `host`\n(`127.0.0.1` from the agent; the device's address from a probe),\n`port`, `user` and `password` (kept sealed as above), and `tls`\n(`prefer`, `verify` or `off`): `postgresql` also `database` and\n`slow_after`, `mysql` (MySQL and MariaDB) and `redis` nothing\nmore. `mssql` (SQL Server) also takes `instance` (a named\ninstance, its port from SQL Server Browser unless `port` is\ngiven), `auth` (`sql`, or `windows` for a Windows account through\nSSPI, on the server's Windows agent only: `user` then empty for\nthe agent's own account, or `DOMAIN\\name` with its `password`),\nand `tls` `strict` (TDS 8.0).\n`jmx` (a Java virtual machine through Jolokia) takes `tls` `off` or\n`verify` only, its password over HTTPS or to the loopback only, and\nalso `path` (`/jolokia/`), `groups` (`tomcat`, `kafka`, `none`) and,\nwith `verify`, `fingerprint`: the SHA-256 of a certificate the\nprobe's roots do not trust (often Jolokia's self-signed one), as\n`POST /api/servers/{id}/jmx/test` shows it.\n`docker`, run by the agent only, takes `engine` (`docker` or\n`podman`), `containers` (a regular expression on names) and\n`stats`. `kubernetes`, run from a probe only, takes `host` (the\ndevice's address by default), `port` (6443), `token` (a read-only\nservice account's) and `ca_certificate` (the cluster's CA in PEM,\nor a kubeconfig's `certificate-authority-data`), sealed together\nand never returned (an update without `token` keeps both; one\nwith it replaces both), and `namespaces` (a regular expression).\n`restic` (ADR-0242), run by the server's Linux agent only, takes\n`repository` (a local path, `sftp:`, `rest:`, `s3:`, `b2:` or\n`azure:`), `password`, `storage_user` and `storage_key` (the\nstorage's read-only credentials, for `rest:`, `s3:`, `b2:` and\n`azure:`), sealed together like a cluster's (an update without\n`password` keeps both while `repository` stays the same), and\n`group_by` (`host,paths`). `borg` (ADR-0242), run by the server's\nLinux agent only, takes `repository` (a local path,\n`ssh://user@host:port/path` or `user@host:path`), `password` (the\npassphrase, empty for an unencrypted repository; kept by an update\nwithout it while `repository` stays the same) and `glob` (the\narchives that make the job, `--glob-archives`). `pbs`, run from a\nprobe only, takes `host` (the device's address by default), `port`\n(8007), `token_id` (`monitorflow@pbs!monitorflow`), `token` (its\nsecret, sealed like a password) and `fingerprint`.\n`windows_backup`, run by the server's Windows agent only, takes\nnone. `veeam`, run by the backup server's agent or a probe, takes\n`host`, `port` (9419), `user` (an account with the Backup Viewer\nrole), `password` and `fingerprint`. `veeam_agent`, run by the\nserver's Linux agent only, takes none. `GET /api/check-templates`\nlists what each measures."
           },
           "probe": {
             "type": [
@@ -86071,6 +88733,121 @@
           }
         }
       },
+      "Service": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "state",
+          "protected"
+        ],
+        "properties": {
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Windows: the account it runs as, and its process ID while it runs."
+          },
+          "description": {
+            "type": "string",
+            "description": "The unit's description, the Windows service's display name."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "systemd's own words, `active (exited)`; `null` on Windows."
+          },
+          "name": {
+            "type": "string",
+            "description": "The systemd unit (`nginx.service`) or the Windows service's name\n(`Spooler`): what an action names."
+          },
+          "pid": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "protected": {
+            "type": "boolean",
+            "description": "The agent, its update service, Defender or the firewall: `stop`,\n`restart` and `disable` are refused with `protected`."
+          },
+          "start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Whether it starts at boot: `automatic`, `delayed` (Windows),\n`manual`, `disabled`, or `static` (systemd units that another unit\nstarts, which `enable` and `disable` do not change); `null` where\nthe agent's account may not read it."
+          },
+          "start_detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The unit file's state, `enabled`, `indirect`; `null` on Windows."
+          },
+          "state": {
+            "type": "string",
+            "description": "`running`, `stopped`, `failed`, `starting`, `stopping`, `paused`\nor `other`."
+          }
+        }
+      },
+      "ServiceChanged": {
+        "type": "object",
+        "description": "What a change of a service did.",
+        "required": [
+          "message",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string",
+            "description": "What it was before and is after: `active (running), enabled`, or\n`running, automatic`."
+          },
+          "message": {
+            "type": "string",
+            "description": "In a sentence: \"nginx.service restarted\"."
+          }
+        }
+      },
+      "Services": {
+        "type": "object",
+        "description": "A server's services, by name.",
+        "required": [
+          "services",
+          "truncated",
+          "account",
+          "can_change"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account the list is read as: `monitorflow`, or\n`NT SERVICE\\MonitorFlowAgent`."
+          },
+          "can_change": {
+            "type": "boolean",
+            "description": "Whether services can be changed there: the server allows the tab\nto change, and its agent can."
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Service"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More than 5,000 services: the last by name are left out."
+          }
+        }
+      },
       "SetMirrorCacheRequest": {
         "type": "object",
         "description": "Body of `PUT /api/mirrors/cache`.",
@@ -86083,6 +88860,34 @@
             "format": "int64",
             "description": "At least 1 GiB, in bytes; `null` for the default.",
             "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetValue": {
+        "type": "object",
+        "description": "Body of `PUT /api/servers/{id}/registry/values`.",
+        "required": [
+          "key",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "string",
+            "description": "As the key's list shows it: strings as they are, one line per\nstring of a `REG_MULTI_SZ`, numbers in decimal or `0x` hex, bytes as\nhex pairs (`01 0a ff`); at most 64 KiB once stored."
+          },
+          "key": {
+            "type": "string",
+            "description": "The key, which exists: `HKLM\\SOFTWARE\\Example`."
+          },
+          "name": {
+            "type": "string",
+            "description": "The value's name; `\"\"` for the key's default value."
+          },
+          "type": {
+            "type": "string",
+            "description": "`REG_SZ`, `REG_EXPAND_SZ`, `REG_MULTI_SZ`, `REG_DWORD`, `REG_QWORD`\nor `REG_BINARY`."
           }
         },
         "additionalProperties": false
@@ -88835,6 +91640,27 @@
           }
         }
       },
+      "Subkey": {
+        "type": "object",
+        "required": [
+          "name",
+          "path",
+          "protected"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Its whole path, what opening it asks for."
+          },
+          "protected": {
+            "type": "boolean",
+            "description": "It is, or holds, a protected key, or it is a first-level key\n(`HKLM\\SOFTWARE`): it is never deleted."
+          }
+        }
+      },
       "TableRow": {
         "type": "object",
         "description": "One row of a table: a server and its value in each column.",
@@ -89230,6 +92056,15 @@
             "format": "int32",
             "minimum": 0
           },
+          "interval_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How often the kind's checks should run, in milliseconds, when not\nas often as others: every 10 minutes for backups (ADR-0242).\n`null`: the site's interval.",
+            "minimum": 0
+          },
           "kind": {
             "type": "string",
             "description": "The check's `kind`, and its name by default."
@@ -89253,6 +92088,15 @@
           "runs": {
             "type": "string",
             "description": "`agent_or_probe`: the server's agent, the central server or a\nrelay; `agent`: the server's agent only; `probe`: the central\nserver or a relay only."
+          },
+          "timeout_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long one run may take, in milliseconds, with `interval_ms`.",
+            "minimum": 0
           },
           "title": {
             "type": "string"
@@ -90633,6 +93477,22 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "ValueData": {
+        "type": "object",
+        "description": "A value's type and data.",
+        "required": [
+          "type",
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
           }
         }
       },

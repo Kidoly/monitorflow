@@ -24,8 +24,17 @@ impl Os {
     }
 }
 
-/// Parameters never taken from the AI: a person enters them.
-pub const SECRETS: [&str; 5] = ["password", "token", "ca_certificate", "username", "user"];
+/// Parameters never taken from the AI: a person enters them. restic's
+/// storage account and key are credentials like a user and password.
+pub const SECRETS: [&str; 7] = [
+    "password",
+    "token",
+    "ca_certificate",
+    "username",
+    "user",
+    "storage_user",
+    "storage_key",
+];
 
 /// A kind built into the agent.
 struct Base {

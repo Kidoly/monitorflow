@@ -21,7 +21,7 @@ use crate::recommend;
 #[openapi(
     paths(sensor_values, website_checks, recommendations, dismiss_recommendation, restore_recommendation,
         accept_recommendations, check_usage, list_check_templates, test_jmx),
-    components(schemas(recommend::Recommendation, recommend::Proposed, recommend::ProposedAlert,
+    components(schemas(recommend::Recommendation, recommend::Proposed, recommend::ProposedAlert, recommend::RecommendationNote,
         recommendation_accept::Accepted, recommendation_accept::CheckChange,
         recommendation_accept::ProposedRef, recommendation_accept::AlertChange,
         recommendation_accept::AddedView,
@@ -39,10 +39,13 @@ fn recommendation() -> serde_json::Value {
         "evidence": ["postgresql@16-main.service is running", "port 5432 is listening"],
         "checks": [
             {"kind": "systemd", "params": {"units": "postgresql@16-main.service"}, "interval_ms": null,
-             "alerts": [{"metric": "active", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60}]},
+             "alerts": [{"metric": "active", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60}],
+             "asks": []},
             {"kind": "port", "params": {"host": "127.0.0.1", "port": "5432"}, "interval_ms": null,
-             "alerts": [{"metric": "up", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60}]}
+             "alerts": [{"metric": "up", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60}],
+             "asks": []}
         ],
+        "note": null,
         "dismissed_by": null,
         "dismissed_at": null
     })
@@ -125,11 +128,13 @@ fn website_checks() {}
 none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would \
 cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs \
 (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its \
-metrics by suffix. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is \
+metrics by suffix, and the parameters a person gives before it works, which its `params` leave out (`asks`: a \
+`password`, the `token` of a `proxmox` check). `note` is a step a person takes by hand, from the rule, in English \
+and French, or null: making that Proxmox VE token, or letting the agent use Docker's socket, which MonitorFlow \
+never does by itself. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is \
 when the agent last reported; it is null before its first report and for agents that do not report (Windows, \
 older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and \
-`dismissed_at` until it is restored or no longer applies. `note`, in English and French, is a step a person \
-takes by hand, from the rule: making the token of a proposed `proxmox` check, whose `params` leave it out.\n\n\
+`dismissed_at` until it is restored or no longer applies.\n\n\
 Adding one is accepting it (`POST /api/v1/servers/{id}/recommendations/accept`), which adds its checks \
 and their alerts: MonitorFlow adds nothing by itself.\n\n\
 **Who**: any role on the server's site. **Area**: `servers`.",
@@ -142,7 +147,7 @@ and their alerts: MonitorFlow adds nothing by itself.\n\n\
                     "evidence": ["/mnt/backup is mounted from nas.lan (nfs4)"],
                     "checks": [{"kind": "port", "params": {"host": "nas.lan", "port": "2049"}, "interval_ms": null,
                         "alerts": [{"metric": "up", "comparison": "<", "warning": null, "critical": 1.0,
-                                    "duration_s": 60}]}]}),
+                                    "duration_s": 60}], "asks": []}], "note": null}),
                     json!({"dismissed_by": "alice", "dismissed_at": "2026-11-12T10:20:00Z"}))
             ]})),
         (status = 403, description = "Outside the key's areas: `api_key_scope`", body = ErrorBody),
@@ -201,8 +206,9 @@ as proposed unless changed; both levels `null` adds no alert. An alert the serve
 replaced.\n\n\
 A change names its check as listed (`kind` and `params`, in any order; the check may be sent whole, its other \
 fields are ignored) and replaces its `params`, checked as `POST /api/v1/servers/{id}/sensor_configs` checks \
-them, its `interval_ms`, or the levels of some of its `alerts`, named by `metric`. A proposed `proxmox` check \
-needs such a change, its `params` with `token`: a check is never created without it (400). Audited as \
+them, its `interval_ms`, or the levels of some of its `alerts`, named by `metric`. A check that `asks` for \
+parameters (a `password`, the `token` of a `proxmox` check) needs a change whose `params` give them, or the \
+request is 400: it is never created without them. Audited as \
 `check_recommendation.accept`, one row per recommendation with the checks and alerts added.\n\n\
 **Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
     params(("id" = uuid::Uuid, Path, description = "The server")),
@@ -266,13 +272,19 @@ fn check_usage() {}
     summary = "List the ready-made application checks",
     description = "The templates of the ready-made application checks (ADR-0183): PostgreSQL \
 (`postgresql`), MySQL and MariaDB (`mysql`), SQL Server (`mssql`), Redis (`redis`), Java virtual machines \
-through Jolokia (`jmx`), Docker containers (`docker`), Kubernetes clusters (`kubernetes`) and Proxmox VE \
-nodes and clusters (`proxmox`, ADR-0233). Each says who \
+through Jolokia (`jmx`), Docker containers (`docker`), Kubernetes clusters (`kubernetes`), Proxmox VE \
+nodes and clusters (`proxmox`, ADR-0233) and the backup \
+jobs of a restic repository (`restic`), a Borg repository (`borg`), a Proxmox Backup Server (`pbs`), \
+Windows Server Backup (`windows_backup`), a Veeam Backup & Replication server (`veeam`) or Veeam Agent for \
+Linux (`veeam_agent`, ADR-0242). Each says who \
 runs it (`agent_or_probe`: the server's agent against `127.0.0.1`, or the central server or a relay against \
 the server's or device's address; `agent`: the server's agent only; `probe`: the central server or a relay \
 only), its parameters with their defaults, the \
-metrics it writes, the alerts that come with it, and its `primary`: the metric that stands for it in a \
-server's sensor list, one row per container or node when that metric is `per` one (ADR-0235). Metrics are named \
+metrics it writes, the alerts that come with it (`kind` `value` on the metric's value, or `nodata` when an \
+instance has written nothing for `warning` seconds, ADR-0153), how often it runs when not at the site's \
+interval (`interval_ms` and `timeout_ms`, every 10 minutes for backups), and its `primary`: the metric that \
+stands for it in a server's sensor list, one row per container, node or backup job when that metric is `per` \
+one (ADR-0235). Metrics are named \
 after the check: \
 `monitorflow_<check name>_<suffix>`, shown here for a check of the default name, its kind.\n\n\
 A check is added with `POST /api/v1/servers/{id}/sensor_configs` (or a site's), with its `kind`, its \
@@ -300,11 +312,12 @@ should be read-only: the guides list the least privileges per application.\n\n\
                 ],
                 "alerts": [
                     {"metric": "monitorflow_redis_up", "comparison": "<", "warning": null, "critical": 1.0,
-                     "duration_s": 120},
+                     "duration_s": 120, "kind": "value"},
                     {"metric": "monitorflow_redis_memory_usage_ratio", "comparison": ">", "warning": 0.8,
-                     "critical": 0.95, "duration_s": 300}
+                     "critical": 0.95, "duration_s": 300, "kind": "value"}
                 ],
-                "primary": "monitorflow_redis_memory_used_bytes"
+                "primary": "monitorflow_redis_memory_used_bytes",
+                "interval_ms": null, "timeout_ms": null
             }]})),
         (status = 403, description = "Outside the key's areas: `api_key_scope`", body = ErrorBody),
     ))]

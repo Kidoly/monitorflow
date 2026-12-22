@@ -1,10 +1,47 @@
+# The socket finds Docker before socket activation starts it. The agent's
+# user may not use it unless someone added it to the docker group by
+# hand, which gives it root (owner's decision): the note says how and
+# what it means, and nothing does it for them.
 key = "docker"
 name = { en = "Docker", fr = "Docker" }
 systems = ["linux"]
 
 [detect]
 units = ["docker"]
+sockets = ["/var/run/docker.sock"]
+
+# Its containers, with the kind's recommended alerts.
+[[check]]
+kind = "docker"
+
+[note]
+if_unusable = ["/var/run/docker.sock"]
+en = "The agent cannot use Docker's socket, so the Docker containers check cannot read them. To allow it, run `sudo usermod -aG docker monitorflow`, then `sudo systemctl restart monitorflow-agent`. Whoever can use this socket is root on this machine: grant it only if you accept that. MonitorFlow never does it for you."
+fr = "L’agent ne peut pas utiliser le socket de Docker, donc le contrôle des conteneurs Docker ne peut pas les lire. Pour le permettre, lancez `sudo usermod -aG docker monitorflow`, puis `sudo systemctl restart monitorflow-agent`. Qui peut utiliser ce socket est root sur cette machine : ne l’accordez que si vous l’acceptez. MonitorFlow ne le fait jamais à votre place."
 
 [[example]]
 units = ["docker.service", "containerd.service"]
-proposes = ["systemd units=docker.service"]
+sockets = ["/var/run/docker.sock"]
+usable_sockets = ["/var/run/docker.sock"]
+proposes = ["systemd units=docker.service", "docker"]
+note = false
+
+# The agent is not in the docker group.
+[[example]]
+units = ["docker.service"]
+sockets = ["/var/run/docker.sock"]
+proposes = ["systemd units=docker.service", "docker"]
+note = true
+
+# Started on demand by docker.socket, not running yet.
+[[example]]
+sockets = ["/var/run/docker.sock"]
+usable_sockets = ["/var/run/docker.sock"]
+proposes = ["docker"]
+note = false
+
+# An older agent, which looks at no socket.
+[[example]]
+units = ["docker.service"]
+proposes = ["systemd units=docker.service", "docker"]
+note = false

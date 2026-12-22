@@ -1165,6 +1165,27 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             assert_eq!(status, StatusCode::OK, "{body}");
             assert_eq!(body["servers"], json!([]), "{body}");
         }
+        // Check suggestions by the AI (ADR-0239): B's server does not
+        // exist for A, and nothing is asked for it.
+        ("GET", "/api/servers/{id}/ai-suggestions") => {
+            let uri = path.replace("{id}", &b.server.to_string());
+            assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+            let uri = path.replace("{id}", &a.server.to_string());
+            let (status, body) = ctx.call(method, &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["suggestions"], json!([]), "{body}");
+        }
+        ("POST", "/api/servers/{id}/ai-suggestions") => {
+            let uri = path.replace("{id}", &b.server.to_string());
+            assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+        }
+        ("POST", "/api/servers/{id}/ai-suggestions/{suggestion}/accept")
+        | ("POST", "/api/servers/{id}/ai-suggestions/{suggestion}/refuse") => {
+            let uri = path
+                .replace("{id}", &b.server.to_string())
+                .replace("{suggestion}", &Uuid::new_v4().to_string());
+            assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+        }
         // Recommendations: B's server does not exist for A.
         ("GET", "/api/servers/{id}/recommendations") => {
             let uri = path.replace("{id}", &b.server.to_string());
@@ -1349,6 +1370,62 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             assert_eq!(ctx.status(method, &uri, body).await, not_found, "{uri}");
             let started: i64 =
                 sqlx::query_scalar("SELECT count(*) FROM remote_sessions WHERE kind = 'files'")
+                    .fetch_one(&ctx.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(started, 0);
+        }
+        // Processes (ADR-0241): B's server does not exist for A, no
+        // processes session starts and nothing is ended.
+        ("GET", "/api/servers/{id}/processes") | ("POST", "/api/servers/{id}/processes/end") => {
+            let uri = path.replace("{id}", &b.server.to_string());
+            let body = (method == "POST").then(|| json!({ "pid": 812, "started_at_ms": 0 }));
+            assert_eq!(ctx.status(method, &uri, body).await, not_found, "{uri}");
+            let started: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM remote_sessions WHERE kind = 'processes'")
+                    .fetch_one(&ctx.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(started, 0);
+        }
+        // Services (ADR-0241): B's server does not exist for A, no
+        // services session starts and nothing changes.
+        ("GET", "/api/servers/{id}/services") | ("POST", "/api/servers/{id}/services/actions") => {
+            let uri = path.replace("{id}", &b.server.to_string());
+            let body =
+                (method == "POST").then(|| json!({ "name": "nginx.service", "action": "stop" }));
+            assert_eq!(ctx.status(method, &uri, body).await, not_found, "{uri}");
+            let started: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM remote_sessions WHERE kind = 'services'")
+                    .fetch_one(&ctx.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(started, 0);
+        }
+        // Registry (ADR-0241): the same for B's server's keys, read or
+        // changed.
+        ("GET", "/api/servers/{id}/registry")
+        | ("PUT" | "DELETE", "/api/servers/{id}/registry/values")
+        | ("POST" | "DELETE", "/api/servers/{id}/registry/keys") => {
+            let key = r"HKLM%5CSOFTWARE%5CExample";
+            let base = path.replace("{id}", &b.server.to_string());
+            let (uri, body) = match method {
+                "GET" | "DELETE" => (format!("{base}?key={key}"), None),
+                "PUT" => (
+                    base,
+                    Some(
+                        json!({"key": r"HKLM\SOFTWARE\Example", "name": "Level", "type": "REG_DWORD", "data": "3"}),
+                    ),
+                ),
+                _ => (base, Some(json!({"key": r"HKLM\SOFTWARE\Example"}))),
+            };
+            assert_eq!(
+                ctx.status(method, &uri, body).await,
+                not_found,
+                "{method} {uri}"
+            );
+            let started: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM remote_sessions WHERE kind = 'registry'")
                     .fetch_one(&ctx.pool)
                     .await
                     .unwrap();
@@ -1985,7 +2062,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             assert_eq!(status, StatusCode::OK);
             assert_eq!(
                 body["templates"].as_array().map(Vec::len),
-                Some(8),
+                Some(14),
                 "{body}"
             );
         }
