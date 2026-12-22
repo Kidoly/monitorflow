@@ -20,6 +20,10 @@ use crate::enroll::limiter::{bucket, Attempts, FailureLimiter, MAX_FAILURES, MAX
 pub const MAX_ACCOUNT_FAILURES: u32 = 20;
 /// Sources remembered per account as having signed in to it.
 const KNOWN_SOURCES: usize = 4;
+/// Starts of a sign-in through a provider allowed per source and
+/// [`WINDOW`]: a person starts a few at most, a page that reloads itself
+/// more. Counted apart from the returns and never given back.
+pub const MAX_STARTS: u32 = 60;
 
 /// An account as typed, known or not: the hash of its lowercase name, so
 /// a long name costs no memory.
@@ -54,11 +58,16 @@ pub struct Attempt {
 #[derive(Debug)]
 pub struct LoginLimits {
     sources: FailureLimiter,
+    /// Starts of a sign-in through a provider, apart from `sources`: each
+    /// sign-in makes one, and it is not a failure to give back.
+    starts: FailureLimiter,
     accounts: Attempts<AccountKey>,
     /// Sources that signed in to an account, most recent last. Only a
     /// right password adds one, so this holds at most [`KNOWN_SOURCES`]
     /// per user.
     known: Mutex<HashMap<AccountKey, Vec<IpAddr>>>,
+    /// Accounts remembered in `known`; the table is bounded.
+    max_known: usize,
 }
 
 impl Default for LoginLimits {
@@ -71,8 +80,10 @@ impl LoginLimits {
     pub fn new(per_source: u32, per_account: u32, window: Duration) -> Self {
         Self {
             sources: FailureLimiter::new(per_source, window, MAX_SOURCES),
+            starts: FailureLimiter::new(MAX_STARTS, window, MAX_SOURCES),
             accounts: Attempts::new(per_account, window, MAX_SOURCES, [0; 32]),
             known: Mutex::default(),
+            max_known: MAX_SOURCES,
         }
     }
 
@@ -111,6 +122,13 @@ impl LoginLimits {
         }
         let source = bucket(attempt.source);
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        // Forgetting where an account signed in from only makes it a little
+        // more exposed to the account limit, so a full table drops one.
+        if known.len() >= self.max_known && !known.contains_key(&attempt.account) {
+            if let Some(dropped) = known.keys().next().copied() {
+                known.remove(&dropped);
+            }
+        }
         let sources = known.entry(attempt.account).or_default();
         sources.retain(|s| *s != source);
         if sources.len() >= KNOWN_SOURCES {
@@ -137,6 +155,13 @@ impl LoginLimits {
     /// return that signed someone in back with [`Self::provider_succeeded`].
     pub fn begin_provider(&self, source: IpAddr) -> bool {
         self.sources.attempt(source)
+    }
+
+    /// Counts the start of a sign-in through a provider from `source`:
+    /// false when the source started too many in the window. Not given
+    /// back, whatever comes of it.
+    pub fn begin_start(&self, source: IpAddr) -> bool {
+        self.starts.attempt(source)
     }
 
     /// The provider's return signed someone in: it no longer counts.
@@ -198,6 +223,44 @@ mod tests {
         assert!(!limits.begin_provider(ip(1)));
         assert!(limits.begin(ip(1), "a").is_none());
         assert!(limits.begin_provider(ip(2)));
+    }
+
+    #[test]
+    fn starts_are_counted_apart_from_returns_and_passwords() {
+        let limits = LoginLimits::new(3, 100, WINDOW);
+        for _ in 0..MAX_STARTS {
+            assert!(limits.begin_start(ip(1)));
+        }
+        assert!(!limits.begin_start(ip(1)));
+        assert!(limits.begin_start(ip(2)));
+        // The starts used nothing of what returns and passwords may do.
+        assert_eq!(fail(&limits, ip(1), "a"), Some(None));
+        assert!(limits.begin_provider(ip(1)));
+    }
+
+    #[test]
+    fn a_sign_in_through_a_provider_is_a_start_then_a_return_that_is_given_back() {
+        let limits = LoginLimits::new(3, 100, WINDOW);
+        for _ in 0..20 {
+            assert!(limits.begin_start(ip(1)));
+            assert!(limits.begin_provider(ip(1)));
+            limits.provider_succeeded(ip(1));
+        }
+        assert!(limits.begin_provider(ip(1)));
+    }
+
+    #[test]
+    fn the_known_sources_are_bounded() {
+        let mut limits = LoginLimits::new(100, 100, WINDOW);
+        limits.max_known = 3;
+        for name in ["a", "b", "c", "d", "e"] {
+            let attempt = limits.begin(ip(1), name).unwrap();
+            limits.succeeded(attempt);
+        }
+        let known = limits.known.lock().unwrap();
+        assert_eq!(known.len(), 3);
+        // The newest is kept.
+        assert!(known.contains_key(&account_key("e")));
     }
 
     #[test]

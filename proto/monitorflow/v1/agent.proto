@@ -59,6 +59,9 @@ message Envelope {
     InventoryReport inventory = 28;
     // Server to agent: send the inventory again (ADR-0187).
     InventoryRequest inventory_request = 29;
+    // Server to agent: how often to look at what runs on the machine, and
+    // a look to take now (ADR-0232).
+    DiscoverySettings discovery_settings = 30;
     Command command = 20;
     CommandResult command_result = 21;
   }
@@ -85,6 +88,9 @@ message Hello {
   // a relay before it on the way, which drops this field. It says nothing
   // about whether the agent would accept a command.
   repeated CommandKindState command_kinds = 8;
+  // The agent applies DiscoverySettings (ADR-0232). Older agents, and a
+  // relay before them on the way, leave it false.
+  bool discovery_settings = 11;
   // The SMBIOS system UUID, lowercase, which Proxmox calls a VM's
   // `smbios1` uuid. Empty when unreadable, and inside containers, which
   // see their host's (ADR-0093).
@@ -92,6 +98,11 @@ message Hello {
   // MAC addresses of the network interfaces, lowercase `aa:bb:cc:dd:ee:ff`,
   // loopback and all-zero ones left out. Empty when not reported.
   repeated string mac_addresses = 10;
+  // The agent applies `ApplyUpdates.exclude` (ADR-0237). False from
+  // agents before it, and through a relay before it, which drops the
+  // field: the server then sends such an agent no update that excludes
+  // anything.
+  bool applies_exclusions = 12;
 }
 
 message Heartbeat {
@@ -135,6 +146,18 @@ message LogEntry {
   string source = 8;
 }
 
+// Server to agent: how discovery runs (ADR-0232). Sent after a Hello that
+// sets `discovery_settings`, and again whenever it changes. Each one
+// replaces the previous one. Agents bound what they take: a relay could
+// forge it, and a look changes nothing on the machine.
+message DiscoverySettings {
+  // Seconds between two looks, 60 to 86400. 0 keeps the agent's own, 300.
+  uint32 interval_seconds = 1;
+  // Set to look now and send a full report that carries it back, even
+  // when nothing changed. The agent answers each ID once. Empty for none.
+  string scan_id = 2;
+}
+
 // What an agent sees running on its machine, for the server to recommend
 // checks (ADR-0134). Sent when it changes and at least every hour; each
 // report replaces the previous one. Untrusted: the server bounds and
@@ -142,13 +165,28 @@ message LogEntry {
 // do not know.
 message DiscoveryReport {
   int64 collected_at_unix_ms = 1;
+  // The DiscoverySettings.scan_id this report answers: the agent looked
+  // because the server asked. Empty when it looked on its own (ADR-0232).
+  string scan_id = 141;
   // Running systemd services, like "nginx.service" or
   // "postgresql@16-main.service". At most 256.
   repeated string services = 2;
   // Listening TCP ports. At most 128.
   repeated DiscoveredPort ports = 3;
-  // Mounted file systems that hold data. At most 64.
+  // Mounted file systems that hold data; on Windows, the fixed and
+  // network drives, like "C:\". At most 64.
   repeated DiscoveredMount mounts = 4;
+  // Running Windows services, from a Windows agent, which leaves
+  // `services` empty (ADR-0231). At most 256.
+  repeated DiscoveredWindowsService windows_services = 6;
+}
+
+message DiscoveredWindowsService {
+  // The key name the windows_service check takes, like "W3SVC" or
+  // "MSSQL$SQLEXPRESS".
+  string name = 1;
+  // Like "World Wide Web Publishing Service". At most 256 bytes.
+  string display_name = 2;
 }
 
 message DiscoveredPort {
@@ -162,7 +200,8 @@ message DiscoveredPort {
 
 message DiscoveredMount {
   string path = 1;
-  // Like "ext4", "nfs4" or "cifs".
+  // Like "ext4", "nfs4" or "cifs"; "ntfs", "refs" or "smb" (a network
+  // drive) on Windows.
   string fs_type = 2;
   // The file server of a network share, like "nas.lan"; empty otherwise.
   string source_host = 3;

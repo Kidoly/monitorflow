@@ -15,7 +15,7 @@ use crate::auto_update::policy;
 #[openapi(
     paths(
         get_agent_install, set_agent_install, get_public_address, set_public_address, get_ai,
-        set_ai, remove_ai_key, set_ai_language, test_ai, list_ai_models, get_ai_subscription,
+        set_ai, remove_ai_key, set_ai_language, set_ai_check_suggestions, test_ai, list_ai_models, get_ai_subscription,
         get_server_settings,
         set_server_settings, set_retention, get_auto_update, set_auto_update,
     ),
@@ -150,7 +150,8 @@ fn ai_example() -> serde_json::Value {
         "model": "local-model",
         "models": [{ "id": "model-large", "name": "Model Large", "note": "Recommended: the best diagnoses", "fit": "recommended" }],
         "language": null,
-        "effective_language": "fr"
+        "effective_language": "fr",
+        "check_suggestions": false
     })
 }
 
@@ -218,6 +219,19 @@ fn remove_ai_key() {}
     request_body(content = ai::LanguageRequest, example = json!({ "language": "fr" })),
     responses((status = 200, description = "The AI settings as they now stand", body = ai::AiView, example = ai_example)))]
 fn set_ai_language() {}
+
+/// Let people ask the AI for check suggestions
+///
+/// Whether people may ask the AI for the checks a server lacks
+/// (ADR-0239), with `POST /api/v1/servers/{id}/ai-suggestions`. Off by
+/// default, also while AI is on: each ask is one paid request to the
+/// provider, made only when a person asks. Allowed when the
+/// configuration sets AI too. Audited as `settings.ai_check_suggestions`.
+/// Safe to repeat.
+#[utoipa::path(put, path = "/api/v1/settings/ai/check-suggestions", tag = "settings",
+    request_body(content = ai::CheckSuggestionsRequest, example = json!({ "enabled": true })),
+    responses((status = 200, description = "The AI settings as they now stand", body = ai::AiView, example = ai_example)))]
+fn set_ai_check_suggestions() {}
 
 /// Test AI settings
 ///

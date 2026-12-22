@@ -190,3 +190,16 @@ fn windows_services_match_regardless_of_case() {
     );
     assert_eq!(found.proposals()[0].alerts, [down_alert("active")]);
 }
+
+#[test]
+fn a_windows_service_ending_in_a_dollar_matches_its_instances() {
+    let pattern = "MSSQL$";
+    assert!(windows_service_matches("MSSQL$SQLEXPRESS", pattern));
+    assert!(windows_service_matches("mssql$reports", pattern));
+    assert!(!windows_service_matches("MSSQL$", pattern));
+    assert!(!windows_service_matches("MSSQLSERVER", pattern));
+    assert!(!windows_service_matches("SQLAgent$SQLEXPRESS", pattern));
+    // Without the `$`, the name alone.
+    assert!(windows_service_matches("w3svc", "W3SVC"));
+    assert!(!windows_service_matches("W3SVC2", "W3SVC"));
+}

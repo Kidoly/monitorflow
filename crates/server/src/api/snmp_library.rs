@@ -936,6 +936,19 @@ const OBJECT_SELECT: &str =
     "SELECT o.name, m.module, o.oid, o.kind, o.syntax, o.enumeration, o.units, o.description
     FROM snmp_mib_objects o JOIN snmp_mibs m ON m.id = o.mib_id";
 
+/// `text` as a literal in a `LIKE` pattern with `ESCAPE '\'`: `%`, `_` and
+/// the escape itself match only themselves.
+fn escape_like(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// `GET /api/snmp-objects`: the names the library and the customers' MIBs
 /// give to OIDs.
 pub async fn objects(
@@ -968,17 +981,17 @@ pub async fn objects(
                 })
                 .map(library_view)
                 .collect();
-            let like = format!("%{}%", lower.replace(['%', '_', '\\'], ""));
+            let like = format!("%{}%", escape_like(&lower));
             // SQL-safe: interpolates only the constant OBJECT_SELECT.
             let rows: Vec<ObjectRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "{OBJECT_SELECT} WHERE ($1 OR m.customer_id = ANY($2))
-                   AND (lower(o.name) LIKE $3 OR o.oid LIKE $4 || '%')
+                   AND (lower(o.name) LIKE $3 ESCAPE '\\' OR o.oid LIKE $4 ESCAPE '\\')
                  ORDER BY length(o.name), o.name LIMIT {MAX_FOUND}"
             )))
             .bind(all)
             .bind(&ids)
             .bind(&like)
-            .bind(q.trim_start_matches('.'))
+            .bind(format!("{}%", escape_like(q.trim_start_matches('.'))))
             .fetch_all(&mut *conn)
             .await?;
             let columns = table_of_columns(&mut conn, &scope, &rows).await?;
@@ -1077,6 +1090,13 @@ pub async fn name_oids(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn like_wildcards_in_a_search_match_themselves() {
+        assert_eq!(escape_like("1.3.6.1"), "1.3.6.1");
+        assert_eq!(escape_like("a%b_c\\d"), "a\\%b\\_c\\\\d");
+        assert_eq!(escape_like("%"), "\\%");
+    }
 
     #[test]
     fn file_names_lose_their_folders() {

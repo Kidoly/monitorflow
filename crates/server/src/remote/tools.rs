@@ -267,16 +267,27 @@ impl RemoteHub {
     /// opened if there is none on this instance.
     pub async fn tool(&self, opener: Opener) -> Result<Arc<ToolSession>, ToolsError> {
         let key = (opener.server_id, opener.user_id, opener.tool);
-        let mut sessions = self.inner.tools.lock().await;
-        if let Some(session) = sessions.get(&key) {
-            if !session.closed() {
-                return Ok(session.clone());
-            }
+        if let Some(session) = self.open_tool(key).await {
+            return Ok(session);
         }
+        // The lock is not held across the database transaction: it would
+        // stall every other person's tool requests behind it, as for files.
         let session = self.start_tool(opener).await?;
+        let mut sessions = self.inner.tools.lock().await;
+        if let Some(existing) = sessions.get(&key).filter(|s| !s.closed()) {
+            // Another request opened one meanwhile. Dropping ours drops
+            // its call channel, which ends it.
+            return Ok(existing.clone());
+        }
         sessions.insert(key, session.clone());
         sessions.retain(|_, s| !s.closed());
         Ok(session)
+    }
+
+    /// The open session of `key` on this instance, if any.
+    async fn open_tool(&self, key: (Uuid, Uuid, Tool)) -> Option<Arc<ToolSession>> {
+        let sessions = self.inner.tools.lock().await;
+        sessions.get(&key).filter(|s| !s.closed()).cloned()
     }
 
     async fn start_tool(&self, opener: Opener) -> Result<Arc<ToolSession>, ToolsError> {

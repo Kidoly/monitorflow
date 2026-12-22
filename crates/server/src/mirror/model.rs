@@ -19,7 +19,9 @@ pub const MIN_SYNC_INTERVAL_S: i32 = 900;
 pub use monitorflow_common::mirror::CURRENT;
 
 /// Package family of a mirror, which decides the tools and the URL prefix.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type, utoipa::ToSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize, sqlx::Type, utoipa::ToSchema,
+)]
 #[schema(as = MirrorFamily)]
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]

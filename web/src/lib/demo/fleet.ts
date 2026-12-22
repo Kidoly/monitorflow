@@ -79,6 +79,8 @@ export interface DemoServer extends Server {
   disks: string[];
   /** Services its checks watch. */
   services: string[];
+  /** Docker containers its Docker check watches; none without one. */
+  containers: string[];
   /** What it does, for its logs and load. */
   role: "web" | "proxy" | "db" | "app" | "mail" | "files" | "dc" | "backup" | "build" | "cache" | "misc";
   /** 0 to 1: how busy it is on average. */
@@ -106,6 +108,7 @@ interface Spec {
   branch?: boolean;
   state?: ServerState;
   disks?: string[];
+  containers?: string[];
 }
 
 const LINUX_DISKS = ["/", "/var"];
@@ -120,7 +123,7 @@ const SPECS: Spec[] = [
   { hostname: "proxy-02", os: "debian12", role: "proxy", services: ["haproxy.service"], load: 0.22 },
   { hostname: "db-01", os: "debian12", role: "db", services: ["postgresql@16-main.service"], load: 0.45, disks: ["/", "/var/lib/postgresql"] },
   { hostname: "db-02", os: "debian12", role: "db", services: ["postgresql@16-main.service"], load: 0.5, state: "critical", disks: ["/", "/var/lib/postgresql"] },
-  { hostname: "app-01", os: "ubuntu2404", role: "app", services: ["app-worker.service", "redis-server.service"], load: 0.4 },
+  { hostname: "app-01", os: "ubuntu2404", role: "app", services: ["app-worker.service", "redis-server.service"], load: 0.4, containers: ["web", "api", "worker", "cache"] },
   { hostname: "app-02", os: "ubuntu2404", role: "app", services: ["app-worker.service", "redis-server.service"], load: 0.42 },
   { hostname: "app-03", os: "ubuntu2404", role: "app", services: ["app-worker.service"], load: 0.38 },
   { hostname: "app-04", os: "ubuntu2404", role: "app", services: ["app-worker.service"], load: 0.36, state: "offline" },
@@ -203,6 +206,7 @@ export const SERVERS: DemoServer[] = SPECS.map((spec, i) => {
     address: spec.branch ? `198.51.100.${20 + i}` : `192.0.2.${10 + i}`,
     disks: spec.disks ?? (windows ? WINDOWS_DISKS : LINUX_DISKS),
     services: spec.services,
+    containers: spec.containers ?? [],
     role: spec.role,
     load: spec.load,
   };

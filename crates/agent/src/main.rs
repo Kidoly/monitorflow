@@ -1200,11 +1200,14 @@ async fn run(config: AgentConfig, stop: Shutdown) -> anyhow::Result<()> {
     #[cfg(unix)]
     {
         agent = agent.with_logs(logs);
-        // What runs here, for check recommendations (ADR-0134).
-        let (discovery, reports) = monitorflow_agent::discovery::Discovery::new();
-        tokio::spawn(discovery.run(stop.clone()));
-        agent = agent.with_discovery(reports);
     }
+    // What runs here, for check recommendations (ADR-0134, ADR-0231).
+    let (discovery, reports) = monitorflow_agent::discovery::Discovery::new();
+    let schedule = discovery.schedule();
+    tokio::spawn(discovery.run(stop.clone()));
+    agent = agent
+        .with_discovery(reports)
+        .with_discovery_settings(schedule);
     // What the machine is made of and runs (ADR-0187).
     let (inventory, snapshots) = monitorflow_agent::inventory::Collector::new();
     tokio::spawn(inventory.run(stop.clone()));

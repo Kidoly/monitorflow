@@ -246,6 +246,7 @@ impl Mssql {
     async fn read(&self, round: &mut Round) -> Result<Vec<Sample>, Failure> {
         let started = Instant::now();
         let t = &self.target;
+        t.guard().await?;
         let port = self.port().await?;
         let windows = self.windows.is_some();
         let login = Login {

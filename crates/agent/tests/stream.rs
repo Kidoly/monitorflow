@@ -14,6 +14,7 @@ use monitorflow_agent::commands::ai_switch::AiSwitch;
 use monitorflow_agent::commands::shell::ShellHandler;
 use monitorflow_agent::commands::unsupported::Unsupported;
 use monitorflow_agent::commands::Handlers;
+use monitorflow_agent::discovery_settings::{Asked, Schedule};
 use monitorflow_agent::enroll::ensure_identity;
 use monitorflow_agent::identity::AgentIdentity;
 use monitorflow_agent::os::{HostInfo, OsFamily};
@@ -21,7 +22,8 @@ use monitorflow_agent::shutdown::{self, Trigger};
 use monitorflow_agent::stream::{Agent, Failure, StreamSettings};
 use monitorflow_common::command;
 use monitorflow_common::config::AgentConfig;
-use monitorflow_common::proto::v1::{CommandAcceptance, CommandKindState};
+use monitorflow_common::proto::v1::envelope::Payload;
+use monitorflow_common::proto::v1::{CommandAcceptance, CommandKindState, DiscoverySettings};
 use monitorflow_common::tls::PeerRole;
 use monitorflow_server::ca::RevocationReason;
 use monitorflow_server::grpc::{self, Registry};
@@ -234,6 +236,50 @@ async fn reports_again_when_ai_commands_change() {
     switch.set(true).await.unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(connection(registry, "web-01"), second);
+
+    trigger.fire();
+    tokio::time::timeout(TIMEOUT, task).await.unwrap().unwrap();
+}
+
+/// The server's discovery settings reach discovery, and `Hello` says the
+/// agent takes them (ADR-0232).
+#[tokio::test]
+async fn takes_discovery_settings_from_the_server() {
+    let s = setup(server_settings()).await;
+    let (identity, _) = s.pki.agent_identity(&s.config, "web-01");
+    let silent = Agent::new(settings(&s.config), identity.clone(), host());
+    assert!(!silent.hello().discovery_settings);
+    let schedule = Schedule::new();
+    let mut asked = schedule.subscribe();
+    let agent = Agent::new(settings(&s.config), identity, host()).with_discovery_settings(schedule);
+    assert!(agent.hello().discovery_settings);
+    let (trigger, stop) = shutdown::channel();
+    let task = tokio::spawn(async move { agent.run(stop).await.unwrap() });
+    let registry = &s.upstream.registry;
+    eventually("registration", || {
+        registry.get(PeerRole::Agent, "web-01").is_some()
+    })
+    .await;
+
+    let envelope = registry.envelope(Payload::DiscoverySettings(DiscoverySettings {
+        interval_seconds: 120,
+        scan_id: "4b1c2a8e-0d6f-4f4e-9a57-1f0f3c2b9d10".into(),
+    }));
+    registry
+        .send(PeerRole::Agent, "web-01", envelope)
+        .await
+        .unwrap();
+    tokio::time::timeout(TIMEOUT, asked.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        *asked.borrow(),
+        Asked {
+            every: Duration::from_secs(120),
+            scan: Some("4b1c2a8e-0d6f-4f4e-9a57-1f0f3c2b9d10".into()),
+        }
+    );
 
     trigger.fire();
     tokio::time::timeout(TIMEOUT, task).await.unwrap().unwrap();

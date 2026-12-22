@@ -138,7 +138,7 @@ db_tests! {
         assert_eq!(
             created["parameters"],
             json!({"packages": ["libc6"], "security_only": true, "allow_reboot": false, "include_os": true,
-                   "third_party": [], "classifications": [], "hold": []})
+                   "third_party": [], "classifications": [], "hold": [], "exclude": []})
         );
         assert!(created["requested_by"].as_str().is_some());
         let id: Uuid = created["id"].as_str().unwrap().parse().unwrap();
@@ -204,6 +204,7 @@ db_tests! {
             third_party: Vec::new(),
             managers: Vec::new(),
             major_upgrade: None,
+            held: Vec::new(),
         };
         assert!(store.replace("agent-1", &first).await.unwrap());
         let report = PackageReport {
@@ -221,6 +222,8 @@ db_tests! {
             third_party: Vec::new(),
             managers: Vec::new(),
             major_upgrade: None,
+            // A hold of a package the host does not have marks nothing.
+            held: vec!["libc6".into(), "absent".into()],
         };
         assert!(store.replace("agent-1", &report).await.unwrap());
         // Older or unknown: ignored.
@@ -233,6 +236,9 @@ db_tests! {
         assert_eq!(all["reboot_required"], true);
         assert_eq!(all["reported_at"], "2027-01-15T08:01:00Z");
         assert_eq!(all["packages"][0]["upgradable_version"], Value::Null);
+        let held: Vec<bool> = all["packages"].as_array().unwrap().iter().map(|p| p["held"].as_bool().unwrap()).collect();
+        assert_eq!(held, [false, true, false]);
+        assert!(all["packages"].as_array().unwrap().iter().all(|p| p["excluded"] == false));
 
         let (_, page) = h.send("GET", &format!("{uri}?upgradable=true&limit=1"), &viewer, None).await;
         assert_eq!(page["packages"][0]["name"], "libc6");
@@ -293,7 +299,7 @@ db_tests! {
         );
         assert_eq!(
             all["packages"][0],
-            json!({"manager": "flatpak", "id": firefox, "name": "Firefox", "version": "1.0", "available_version": "132.0", "scope": "machine", "origin": "flathub"})
+            json!({"manager": "flatpak", "id": firefox, "name": "Firefox", "version": "1.0", "available_version": "132.0", "scope": "machine", "origin": "flathub", "excluded": false})
         );
         assert_eq!(all["packages"][1]["scope"], "user");
         assert_eq!(all["packages"].as_array().unwrap().len(), 3);
@@ -361,7 +367,7 @@ db_tests! {
             created["parameters"],
             json!({"packages": [], "security_only": false, "allow_reboot": false, "include_os": false,
                    "third_party": [{"manager": "snap", "packages": ["firefox"], "hold": []}],
-                   "classifications": [], "hold": []})
+                   "classifications": [], "hold": [], "exclude": []})
         );
         let id: Uuid = created["id"].as_str().unwrap().parse().unwrap();
         let payload: Vec<u8> = sqlx::query_scalar("SELECT payload FROM commands WHERE id = $1")
@@ -557,6 +563,7 @@ db_tests! {
             third_party: Vec::new(),
             managers: Vec::new(),
             major_upgrade: None,
+            held: Vec::new(),
         };
         // Agents before ADR-0086 say nothing of the update source.
         assert!(PackageStore::new(pool.clone()).replace("agent-2", &report).await.unwrap());
@@ -607,7 +614,8 @@ db_tests! {
             list["packages"],
             json!([{"name": "KB5034441", "arch": "", "version": "", "upgradable_version": "200",
                     "title": "2024-01 Security Update", "classification": "Security Updates",
-                    "severity": "Critical", "size_bytes": 4096, "reboot_required": true}])
+                    "severity": "Critical", "size_bytes": 4096, "reboot_required": true, "held": false,
+                    "excluded": false}])
         );
     }
 }

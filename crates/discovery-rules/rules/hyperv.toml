@@ -1,0 +1,33 @@
+# A Hyper-V host, by its Virtual Machine Management service. The Hyper-V
+# check (ADR-0156) reads the host and its virtual machines every
+# 5 minutes; it needs the agent's account in Hyper-V Administrators.
+key = "hyperv"
+name = { en = "Hyper-V", fr = "Hyper-V" }
+systems = ["windows"]
+
+[detect]
+windows_services = ["vmms"]
+
+[[check]]
+kind = "hyperv"
+interval_s = 300
+
+[[check.alert]]
+metric = "up"
+comparison = "<"
+warning = 1
+duration_s = 900
+
+[note]
+en = "The Hyper-V check needs the agent's account in Hyper-V Administrators. In PowerShell as an administrator: Add-LocalGroupMember -Group \"Hyper-V Administrators\" -Member \"NT SERVICE\\MonitorFlowAgent\", then Restart-Service MonitorFlowAgent."
+fr = "Le contrôle Hyper-V demande le compte de l’agent dans Administrateurs Hyper-V. Dans PowerShell en administrateur\u00A0: Add-LocalGroupMember -Group \"Administrateurs Hyper-V\" -Member \"NT SERVICE\\MonitorFlowAgent\", puis Restart-Service MonitorFlowAgent."
+
+[[example]]
+system = "windows"
+windows_services = ["vmms"]
+proposes = ["windows_service services=vmms", "hyperv"]
+
+[[example]]
+system = "windows"
+windows_services = ["vmcompute"]
+proposes = []

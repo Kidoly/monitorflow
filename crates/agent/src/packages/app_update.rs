@@ -6,9 +6,10 @@
 
 use std::collections::HashSet;
 
-use monitorflow_common::proto::v1::PackageManager;
+use monitorflow_common::proto::v1::{PackageExclusion, PackageManager};
 use monitorflow_common::third_party::{key, valid_id};
 
+use super::exclude;
 use super::exec::Tools;
 use super::flatpak::Flatpak;
 use super::snap::Snap;
@@ -42,7 +43,15 @@ pub fn snap_refresh(names: &[String]) -> Vec<String> {
 
 /// Updates `manager`'s apps named in `ids`, every pending one when empty,
 /// as the current user (root in the helper), recording into `outcome`.
-pub async fn run(manager: PackageManager, ids: &[String], tools: &Tools, outcome: &mut Outcome) {
+/// With rules of `exclude` for `manager`, the apps they match are left
+/// out and the others named (ADR-0237).
+pub async fn run(
+    manager: PackageManager,
+    ids: &[String],
+    exclude: &[PackageExclusion],
+    tools: &Tools,
+    outcome: &mut Outcome,
+) {
     let name = key(manager).unwrap_or("unknown");
     if let Some(bad) = ids.iter().find(|id| !valid_id(manager, id)) {
         outcome.error = Some(PackageError::Helper(format!(
@@ -66,7 +75,8 @@ pub async fn run(manager: PackageManager, ids: &[String], tools: &Tools, outcome
         return;
     }
     let mut ids = ids.to_vec();
-    if !ids.is_empty() {
+    let excludes = exclude.iter().any(|e| e.manager() == manager);
+    if !ids.is_empty() || excludes {
         let installed = match installed(manager, tools).await {
             Ok(installed) => installed,
             Err(error) => {
@@ -74,15 +84,29 @@ pub async fn run(manager: PackageManager, ids: &[String], tools: &Tools, outcome
                 return;
             }
         };
-        let (kept, missing): (Vec<String>, Vec<String>) =
-            ids.into_iter().partition(|id| installed.contains(id));
-        if !missing.is_empty() {
-            outcome.note(format!("{name}: not installed: {}", missing.join(" ")));
+        if !ids.is_empty() {
+            let (kept, missing): (Vec<String>, Vec<String>) =
+                ids.into_iter().partition(|id| installed.contains(id));
+            if !missing.is_empty() {
+                outcome.note(format!("{name}: not installed: {}", missing.join(" ")));
+            }
+            if kept.is_empty() {
+                return;
+            }
+            ids = kept;
         }
-        if kept.is_empty() {
-            return;
+        if excludes {
+            let installed: Vec<String> = installed.into_iter().collect();
+            let (chosen, gone) = exclude::apps(manager, &ids, &installed, exclude);
+            if !gone.is_empty() {
+                outcome.note(format!("{name}: not updated, excluded: {}", gone.join(" ")));
+            }
+            match chosen {
+                Some(kept) if kept.is_empty() => return,
+                Some(kept) => ids = kept,
+                None => {}
+            }
         }
-        ids = kept;
     }
     let args = match manager {
         PackageManager::Flatpak => flatpak_update(&ids),

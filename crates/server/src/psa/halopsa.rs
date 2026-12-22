@@ -217,10 +217,25 @@ impl std::fmt::Debug for Halo {
     }
 }
 
-/// `url` checked and made the base of the instance: http or https, no
-/// user, password, query or fragment, and without a trailing `/api` or
-/// `/auth`, which people paste from Halo's pages. The error is a sentence
-/// for the form.
+/// Whether `url`'s host is an IP address of this machine or of a private
+/// network (RFC 1918, unique local), the only places where plain http
+/// keeps the Client ID and Secret off the internet. A name is never
+/// trusted: it may resolve anywhere.
+fn is_private_literal(url: &reqwest::Url) -> bool {
+    let host = url
+        .host_str()
+        .map(|h| h.trim_start_matches('[').trim_end_matches(']'));
+    match host.and_then(|h| h.parse::<std::net::IpAddr>().ok()) {
+        Some(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private(),
+        Some(std::net::IpAddr::V6(ip)) => ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00,
+        None => false,
+    }
+}
+
+/// `url` checked and made the base of the instance: https, or http for an
+/// IP address on this machine or a private network; no user, password,
+/// query or fragment, and without a trailing `/api` or `/auth`, which
+/// people paste from Halo's pages. The error is a sentence for the form.
 pub fn normalize_base_url(url: &str) -> Result<String, String> {
     let url = url.trim();
     if url.is_empty() {
@@ -230,6 +245,13 @@ pub fn normalize_base_url(url: &str) -> Result<String, String> {
         .map_err(|_| "Enter a full address, like https://halo.example.com.".to_owned())?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
         return Err("The address starts with https://, like https://halo.example.com.".into());
+    }
+    if parsed.scheme() == "http" && !is_private_literal(&parsed) {
+        return Err(
+            "Use https://: the Client ID and Secret must not travel over plain http. Plain \
+             http is accepted only for the IP address of a private network."
+                .into(),
+        );
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("Put no user or password in the address: use the Client ID and Secret.".into());
@@ -1276,6 +1298,11 @@ mod tests {
             "https://halo.example.com"
         );
         assert_eq!(ok("http://10.0.0.5:8080/halo"), "http://10.0.0.5:8080/halo");
+        assert_eq!(ok("http://192.168.1.10"), "http://192.168.1.10");
+        assert_eq!(ok("http://172.16.0.9/halo"), "http://172.16.0.9/halo");
+        assert_eq!(ok("http://127.0.0.1:8080"), "http://127.0.0.1:8080");
+        assert_eq!(ok("http://[::1]:8080"), "http://[::1]:8080");
+        assert_eq!(ok("http://[fd12:3456::5]"), "http://[fd12:3456::5]");
         for bad in [
             "",
             "halo.example.com",
@@ -1285,6 +1312,23 @@ mod tests {
         ] {
             assert!(normalize_base_url(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn plain_http_is_refused_for_public_hosts() {
+        for bad in [
+            "http://halo.example.com",
+            "http://localhost:8080",
+            "http://halo.internal",
+            "http://203.0.113.7",
+            "http://172.32.0.1",
+            "http://[2001:db8::1]",
+            "http://100.64.0.1",
+        ] {
+            let error = normalize_base_url(bad).unwrap_err();
+            assert!(error.contains("https://"), "{bad}: {error}");
+        }
+        assert!(normalize_base_url("https://203.0.113.7").is_ok());
     }
 
     #[test]

@@ -1,0 +1,37 @@
+# An Active Directory domain controller, by its directory service. Netlogon
+# runs on every member of a domain, so it does not say a server is a
+# domain controller. The time service is checked too: Kerberos fails when
+# clocks drift. DNS on the same server is the `dns` rule.
+key = "active-directory"
+name = { en = "Active Directory", fr = "Active Directory" }
+systems = ["windows"]
+
+[detect]
+windows_services = ["NTDS"]
+ports = [389]
+
+[[check]]
+kind = "windows_service"
+params = { services = "W32Time" }
+
+[[check.alert]]
+metric = "active"
+comparison = "<"
+critical = 1
+duration_s = 60
+
+[[example]]
+system = "windows"
+windows_services = ["NTDS"]
+ports = [389]
+proposes = [
+    "windows_service services=NTDS",
+    "port host=127.0.0.1 port=389",
+    "windows_service services=W32Time",
+]
+
+[[example]]
+system = "windows"
+windows_services = ["Netlogon"]
+ports = [389]
+proposes = []

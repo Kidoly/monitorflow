@@ -184,6 +184,8 @@ impl Harness {
             command_kinds: Vec::new(),
             system_uuid: String::new(),
             mac_addresses: Vec::new(),
+            applies_exclusions: false,
+            ..Hello::default()
         };
         tx.send(Envelope {
             sequence: 1,
@@ -640,6 +642,7 @@ db_tests! {
             third_party: Vec::new(),
             managers: Vec::new(),
             major_upgrade: None,
+            held: Vec::new(),
         };
         let stored = || async {
             sqlx::query_as::<_, (String, Option<String>)>(
@@ -708,6 +711,7 @@ db_tests! {
             third_party: Vec::new(),
             managers: Vec::new(),
             major_upgrade: None,
+            held: Vec::new(),
         };
         assert!(store.replace("win-01", &report).await.unwrap());
         type Row = (String, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>, bool);

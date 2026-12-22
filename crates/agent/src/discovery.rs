@@ -1,9 +1,14 @@
 //! What runs on this machine, reported to the server so it can recommend
 //! checks (ADR-0134): running systemd services, listening TCP ports and
-//! mounted file systems. A look every [`SCAN_EVERY`] that is cheap (one
-//! `systemctl` and three files of `/proc`), sent only when it changed, and
-//! at least every [`REFRESH_EVERY`] so the server can say how fresh it is.
-//! The server treats all of it as untrusted and bounds it again.
+//! mounted file systems. A look every [`SCAN_EVERY`], or as the server
+//! says (ADR-0232), that is cheap (one `systemctl` and three files of
+//! `/proc`), sent only when it changed, and at least every
+//! [`REFRESH_EVERY`] so the server can say how fresh it is.
+//! On Windows, [`windows`] looks with a PowerShell script built into the
+//! agent (ADR-0231). The server treats all of it as untrusted and bounds
+//! it again.
+
+pub mod windows;
 
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -11,6 +16,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
+use crate::discovery_settings::Schedule;
 use crate::shutdown::Shutdown;
 use crate::unix_ms;
 use monitorflow_common::proto::v1::{DiscoveredMount, DiscoveredPort, DiscoveryReport};
@@ -18,8 +24,8 @@ use tokio::process::Command;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-/// How often the agent looks.
-pub const SCAN_EVERY: Duration = Duration::from_secs(300);
+/// How often the agent looks, until the server says otherwise (ADR-0232).
+pub const SCAN_EVERY: Duration = crate::discovery_settings::DEFAULT_EVERY;
 /// Longest time without a report, so "last checked" stays meaningful.
 pub const REFRESH_EVERY: Duration = Duration::from_secs(3600);
 /// Longest `systemctl list-units` may take.
@@ -85,8 +91,7 @@ pub fn valid_unit(unit: &str) -> bool {
 /// Listening TCP ports from `/proc/net/tcp` and `/proc/net/tcp6`, merged:
 /// a port is loopback only when every socket on it listens on loopback.
 pub fn parse_listening(tables: &[&str]) -> Vec<DiscoveredPort> {
-    // Per port: every socket on loopback, some socket reachable on 127.0.0.1.
-    let mut ports: BTreeMap<u32, (bool, bool)> = BTreeMap::new();
+    let mut sockets = Vec::new();
     for table in tables {
         for line in table.lines().skip(1) {
             let mut fields = line.split_whitespace();
@@ -108,19 +113,31 @@ pub fn parse_listening(tables: &[&str]) -> Vec<DiscoveredPort> {
             let Some(address) = address_of(address) else {
                 continue;
             };
-            if port == 0 || port > 65_535 {
-                continue;
-            }
-            let loopback = is_loopback(address);
-            let reachable = loopback || address.is_unspecified();
-            ports
-                .entry(port)
-                .and_modify(|(all, any)| {
-                    *all &= loopback;
-                    *any |= reachable;
-                })
-                .or_insert((loopback, reachable));
+            sockets.push((address, port));
         }
+    }
+    ports_of(sockets)
+}
+
+/// The ports of listening sockets, at most [`MAX_PORTS`]: loopback only
+/// when every socket on the port listens on loopback, local when one
+/// listens on a loopback or wildcard address.
+fn ports_of(sockets: impl IntoIterator<Item = (IpAddr, u32)>) -> Vec<DiscoveredPort> {
+    // Per port: every socket on loopback, some socket reachable on 127.0.0.1.
+    let mut ports: BTreeMap<u32, (bool, bool)> = BTreeMap::new();
+    for (address, port) in sockets {
+        if port == 0 || port > 65_535 {
+            continue;
+        }
+        let loopback = is_loopback(address);
+        let reachable = loopback || address.is_unspecified();
+        ports
+            .entry(port)
+            .and_modify(|(all, any)| {
+                *all &= loopback;
+                *any |= reachable;
+            })
+            .or_insert((loopback, reachable));
     }
     ports
         .into_iter()
@@ -287,22 +304,43 @@ pub async fn scan() -> DiscoveryReport {
     );
     DiscoveryReport {
         collected_at_unix_ms: 0,
+        scan_id: String::new(),
         services,
         ports: parse_listening(&[&tcp, &tcp6]),
         mounts: parse_mounts(&mounts),
+        windows_services: Vec::new(),
     }
 }
 
-/// Publishes what [`scan`] finds: when it changed, and at least every
+/// One look with this platform's means; `None` when the Windows script
+/// failed, so a passing failure does not read as everything stopped.
+#[cfg(windows)]
+async fn look() -> Option<DiscoveryReport> {
+    windows::scan().await
+}
+
+#[cfg(not(windows))]
+async fn look() -> Option<DiscoveryReport> {
+    Some(scan().await)
+}
+
+/// Publishes what [`look`] finds: when it changed, and at least every
 /// [`REFRESH_EVERY`]. The stream sends what is published.
 pub struct Discovery {
     latest: watch::Sender<Option<DiscoveryReport>>,
+    schedule: Schedule,
 }
 
 impl Discovery {
     pub fn new() -> (Self, watch::Receiver<Option<DiscoveryReport>>) {
         let (latest, rx) = watch::channel(None);
-        (Self { latest }, rx)
+        let schedule = Schedule::new();
+        (Self { latest, schedule }, rx)
+    }
+
+    /// Takes the server's settings for this discovery, from the stream.
+    pub fn schedule(&self) -> Schedule {
+        self.schedule.clone()
     }
 
     /// Publishes `found` unless it is what was published less than
@@ -326,19 +364,28 @@ impl Discovery {
         true
     }
 
-    /// Looks at once, then every [`SCAN_EVERY`], until `shutdown`.
-    pub async fn run(self, mut shutdown: Shutdown) {
-        let mut last = None;
-        loop {
-            let found = scan().await;
-            if self.offer(found, Instant::now(), &mut last) {
-                tracing::debug!("discovery report published");
-            }
-            tokio::select! {
-                () = tokio::time::sleep(SCAN_EVERY) => {}
-                () = shutdown.wait() => return,
-            }
-        }
+    /// Publishes `found` as the answer to the server's scan `scan_id`,
+    /// even when it is what was published last (ADR-0232).
+    pub fn answer(
+        &self,
+        found: DiscoveryReport,
+        scan_id: String,
+        now: Instant,
+        last: &mut Option<(DiscoveryReport, Instant)>,
+    ) {
+        *last = Some((found.clone(), now));
+        self.latest.send_replace(Some(DiscoveryReport {
+            collected_at_unix_ms: unix_ms(),
+            scan_id,
+            ..found
+        }));
+    }
+
+    /// Looks at once, then every [`SCAN_EVERY`] or as the server's
+    /// settings say, until `shutdown`.
+    pub async fn run(self, shutdown: Shutdown) {
+        let asked = self.schedule.subscribe();
+        crate::discovery_settings::run(&self, asked, shutdown, look).await;
     }
 }
 

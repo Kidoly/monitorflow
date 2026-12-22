@@ -346,6 +346,7 @@ async fn take_down(mirrors: &Mirrors, mirror: &Mirror) -> Result<(), RetentionEr
         layout::remove_tree(&work)?;
         layout::remove_tree(&layout.ondemand_staging(&gone))?;
         layout::remove_tree(&work.with_file_name(format!(".old-{}", gone.name)))?;
+        super::keyring::remove(&layout, &gone)?;
         layout.store().sweep_indexes()?;
         Ok(())
     })

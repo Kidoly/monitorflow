@@ -83,10 +83,14 @@
 //! | GET | `/api/servers/{id}/recommendations` | read | [`recommendations::RecommendationList`]: checks recommended from what the agent saw (ADR-0134) |
 //! | POST | `/api/servers/{id}/recommendations/dismiss` | modify | body [`recommendations::KeyRequest`], a current recommendation; 204 |
 //! | POST | `/api/servers/{id}/recommendations/restore` | modify | body [`recommendations::KeyRequest`], a dismissed one; 204 |
+//! | POST | `/api/servers/{id}/recommendations/accept` | modify | body [`recommendation_accept::AcceptRequest`], current recommendations with changes to their checks; 201 [`recommendation_accept::AcceptResult`]: the checks and alerts added in one transaction; audited (ADR-0230) |
 //! | GET | `/api/servers/{id}/website-checks` | read | [`website_checks::WebsiteChecks`]: each website check with its last status, time, final URL and certificate (ADR-0150) |
 //! | GET | `/api/check-templates` | read | [`check_templates::CheckTemplates`]: what each ready-made application check measures and its default alerts (ADR-0183) |
 //! | GET | `/api/checks/usage` | read | [`checks::UsageList`]: servers running each check, over the sites read, for the catalogue's "Most used" |
 //! | GET | `/api/sites/{id}/sensors` | read | [`sensors::SiteEffective`]: built-in defaults overlaid with the site's rows |
+//! | GET, PUT | `/api/sites/{id}/discovery-interval` | read, modify | body and answer [`discovery_settings::DiscoveryInterval`] `{"interval_s"}`, 60 to 86400: how often the site's agents look at what runs; audited (ADR-0232) |
+//! | GET | `/api/servers/{id}/discovery` | read | [`discovery_settings::DiscoveryState`]: the interval, whether the agent takes it, the last "Scan now" |
+//! | POST | `/api/servers/{id}/discovery/scan` | modify | 202 [`discovery_settings::DiscoveryState`]: the agent looks now; 409 when it cannot or is not connected; audited |
 //! | PUT | `/api/sites/{id}/check-interval` | modify | body and answer [`check_interval::CheckInterval`] `{"interval_ms"}`, 10 s to 24 h or `null` for the built-in one: how often the site's built-in checks run; audited (ADR-0097) |
 //! | GET | `/api/sites/{id}/sensor_configs` | read | [`sensors::EntryList`] of the site's rows |
 //! | POST | `/api/sites/{id}/sensor_configs` | modify | body [`sensors::EntryRequest`]; 201 [`sensors::Entry`] |
@@ -156,6 +160,7 @@
 //! | PUT | `/api/settings/ai` | global administrator | body [`ai::SetRequest`]; 200 [`ai::AiView`]; 400 with the reason in plain words when the key or model fails its test; 409 while `[ai] enabled = true` in the configuration; audited, without the key |
 //! | DELETE | `/api/settings/ai` | global administrator | forgets the key and turns AI off; 200 [`ai::AiView`]; 409 as above; audited |
 //! | PUT | `/api/settings/ai/language` | global administrator | body [`ai::LanguageRequest`], `{"language": "fr"}` or `null` to follow the users' languages; 200 [`ai::AiView`]; allowed while the configuration sets AI; audited as `settings.ai_language` (ADR-0181) |
+//! | PUT | `/api/settings/ai/check-suggestions` | global administrator | body [`ai::CheckSuggestionsRequest`], `{"enabled": true}`; 200 [`ai::AiView`]; whether people may ask the AI for the checks a server lacks, off by default; allowed while the configuration sets AI; audited as `settings.ai_check_suggestions` (ADR-0239) |
 //! | POST | `/api/settings/ai/test` | global administrator | body [`ai::TestRequest`]; 200 [`notifications::TestResult`]; saves nothing |
 //! | POST | `/api/settings/ai/models` | global administrator | body [`ai::TestRequest`] without `model`; 200 [`ai::ModelList`], the models the provider's server offers, or why it could not say |
 //! | GET | `/api/settings/ai/subscription` | global administrator | 200 [`ai::SubscriptionView`]: whether Claude Code is installed and signed in on this central server, for a Claude plan (ADR-0222), and the command that does it |
@@ -172,6 +177,13 @@
 //! | DELETE | `/api/mirrors/{id}` | global administrator | 202 with the listing item once the mirror is being deleted, in the background, until its detail answers 404; 409 saying what still uses it (ADR-0075) |
 //! | POST | `/api/mirrors/{id}/sync` | global administrator | 202 [`mirrors::RunSummary`] of the started sync; 409 while busy |
 //! | POST | `/api/mirrors/{id}/snapshots` | global administrator | body `{"name"?}`; 202 [`mirrors::RunSummary`]; 409 while busy or never synced |
+//! | GET | `/api/repositories` | any role | [`repositories::List`]: the shared repositories and those of the customers the user sees (ADR-0238); `?customer_id=` narrows to one |
+//! | POST | `/api/repositories` | administrator of the customer; global for `delivery` `mirror` | body [`repositories::CreateRequest`], a direct repository with its key and the fingerprint confirmed, or one a new mirror copies, shared by every customer; 201 [`repositories::View`]; 409 when its short name is taken; audited `repository.create` |
+//! | POST | `/api/repositories/key` | an administrator | body [`repositories::KeyLookup`], a key pasted or a URL the central server downloads it from (public addresses only, except for global administrators); 200 [`repositories::KeyView`], its fingerprint and user IDs; changes nothing |
+//! | GET | `/api/repositories/templates` | any role | [`repositories::TemplateList`]: vendors' repositories ready to fill, with the URL, suites, components, key URL and fingerprint from their documentation (ADR-0238) |
+//! | GET | `/api/repositories/{id}` | sees its customer | [`repositories::View`]; never the login |
+//! | PATCH | `/api/repositories/{id}` | administrator of its customer, global for a shared one | body [`repositories::UpdateRequest`]; 200 [`repositories::View`]; audited `repository.update` |
+//! | DELETE | `/api/repositories/{id}` | administrator of its customer, global for a shared one | 204, its mirror removed in the background; 409 while the mirror is used; audited `repository.delete` |
 //! | GET | `/api/servers/{id}/sources` | a role on the site | [`package_sources::SourcesStatus`]: where the server's packages come from, and why it cannot use a mirror; for Windows, where Windows Update takes its updates from (ADR-0086) |
 //! | POST | `/api/servers/{id}/sources/use-mirror` | administrator of the customer | 201 with the command pointing the server at the mirrors of its distribution; 409 saying why not |
 //! | GET | `/api/sites/{id}/sources` | a role on the site | [`package_sources::SiteSources`] |
@@ -245,6 +257,10 @@
 //! | PUT | `/api/servers/{id}/warranty` | operator | body [`inventory::Warranty`]; both `null` removes it; audited |
 //! | GET | `/api/inventory` | any role | [`inventory::SearchResult`]: the fleet search by kind, text and version, or `format=csv` |
 //! | GET | `/api/servers/{id}/third-party` | read | [`third_party::List`]: third-party package managers and their apps (ADR-0138); `manager`, `pending`, paginated |
+//! | GET | `/api/servers/{id}/update-exclusions` | read | [`update_exclusions::ServerView`]: the server's package exclusions and its site's (ADR-0237) |
+//! | PUT | `/api/servers/{id}/update-exclusions` | administrator of the customer | body [`update_exclusions::Request`], the whole list; [`update_exclusions::ServerView`]; audited `server.update_exclusions` with what it added and removed |
+//! | GET | `/api/sites/{id}/update-exclusions` | read | [`update_exclusions::SiteView`]: the site's package exclusions (ADR-0237) |
+//! | PUT | `/api/sites/{id}/update-exclusions` | administrator of the customer | body [`update_exclusions::Request`], the whole list; [`update_exclusions::SiteView`]; audited `site.update_exclusions` with what it added and removed |
 //! | GET | `/api/servers/{id}/commands` | read | [`commands::CommandList`], newest first, paginated |
 //! | POST | `/api/servers/{id}/commands` | customer administrator | body [`commands::CreateRequest`]; 201 [`commands::CommandDetail`] |
 //! | POST | `/api/servers/{id}/ai-commands` | site administrator | body `{"on": bool}`; 201 [`commands::CommandDetail`] of the `ai_commands` command; 409 saying why the agent would refuse; audited and notified (ADR-0098) |
@@ -281,6 +297,7 @@
 //! | GET | `/api/server-update/history` | global administrator | `limit`; [`server_update::History`]: the server's updates, newest first (ADR-0172) |
 //! | POST | `/api/server-update` | global administrator | body `{"version"}`; 202 `{"id"}`; 400 unless newer, 409 without a running updater or while busy; audited |
 //! | GET | `/api/backups` | global administrator | [`backups::BackupsView`]: last backup, next one and the files kept (ADR-0058) |
+//! | GET | `/api/audit-log/chain` | global administrator | [`crate::audit_chain::ChainReport`]: whether the audit log's hash chain is intact, or its first break; checked at most once a minute per central server (ADR-0236) |
 //! | POST | `/api/backups` | global administrator | "Back up now"; 202 `{"id"}`; 409 without a running updater or while one runs; audited |
 //! | GET | `/api/backups/{name}` | global administrator | the backup file as an attachment; audited |
 //! | GET | `/api/license` | global administrator | [`license::LicenseView`]: the Enterprise license key and where it stands (ADR-0100) |
@@ -649,12 +666,14 @@
 //! `GET /api/servers/{id}/packages` returns `{"reboot_required",
 //! "reported_at", "packages": [{"name", "arch", "version",
 //! "upgradable_version", "title", "classification", "severity",
-//! "size_bytes", "reboot_required"}], "next_cursor"}` from the latest
+//! "size_bytes", "reboot_required", "held", "excluded"}], "next_cursor"}` from the latest
 //! report, by name and architecture; the four fields after
 //! `upgradable_version` are `null` and `reboot_required` false except for
 //! Windows updates (ADR-0049); `upgradable=true` keeps packages with an upgrade,
 //! `limit` is 1 to 5000 (default 500). `reboot_required` and
-//! `reported_at` are `null` until the agent reported.
+//! `reported_at` are `null` until the agent reported. `held`: the host
+//! holds the package; `excluded`: an exclusion of the server or its site
+//! leaves it alone (ADR-0237).
 //!
 //! # Campaigns
 //!
@@ -818,9 +837,11 @@ pub mod access;
 pub mod agent_files;
 pub mod ai;
 pub mod ai_commands;
+pub mod ai_suggestions;
 pub mod api_keys;
 pub mod approvals;
 pub(crate) mod audit;
+pub mod audit_log;
 pub mod auth;
 pub mod auto_update;
 pub mod auto_update_versions;
@@ -840,6 +861,7 @@ pub mod dashboard_data;
 pub mod dashboards;
 pub mod dependencies;
 pub mod devices;
+pub mod discovery_settings;
 pub mod display;
 mod error;
 pub mod flows;
@@ -875,6 +897,8 @@ pub mod openapi_core;
 mod openapi_dashboards;
 mod openapi_dependencies;
 mod openapi_devices;
+mod openapi_discovery;
+mod openapi_exclusions;
 mod openapi_files;
 mod openapi_flows;
 mod openapi_imports;
@@ -889,12 +913,12 @@ mod openapi_registry;
 pub mod openapi_remediation;
 mod openapi_remote;
 mod openapi_reports;
+mod openapi_repositories;
 mod openapi_scripts;
 mod openapi_services;
 mod openapi_settings;
 mod openapi_snmp;
 mod openapi_software;
-mod openapi_sso;
 mod openapi_system;
 mod openapi_users;
 mod openapi_virtualization;
@@ -910,6 +934,7 @@ pub mod psa;
 pub mod psa_assets;
 pub mod psa_links;
 pub mod public_address;
+pub mod recommendation_accept;
 pub mod recommendations;
 pub mod relays;
 pub mod release_import;
@@ -925,6 +950,7 @@ mod remote_services;
 mod remote_sessions;
 mod remote_tools;
 pub mod report_schedules;
+pub mod repositories;
 pub mod revoke;
 pub mod roles;
 pub mod rollback;
@@ -949,6 +975,7 @@ pub mod third_party;
 pub mod threshold_preview;
 pub mod thresholds;
 pub mod tokens;
+pub mod update_exclusions;
 pub mod user_admin;
 pub mod users;
 pub mod v1;
@@ -958,8 +985,11 @@ pub mod website_checks;
 use std::future::Future;
 use std::sync::Arc;
 
-use axum::extract::DefaultBodyLimit;
-use axum::middleware;
+use axum::extract::{DefaultBodyLimit, Request};
+use axum::http::header::{CACHE_CONTROL, X_CONTENT_TYPE_OPTIONS};
+use axum::http::HeaderValue;
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{delete, get, post, put};
 use axum::Router;
 use monitorflow_common::config::ServerConfig;
@@ -1116,6 +1146,8 @@ pub struct ApiState {
     pub ca_rotation: Option<crate::ca_rotation::Rotator>,
     /// Recent dashboard query answers (ADR-0095).
     pub dashboard_cache: Arc<dashboard_data::Cache>,
+    /// The last check of the audit log's hash chain (ADR-0236).
+    pub audit_chain: Arc<audit_log::ChainCache>,
     /// Rate limits of screens showing display links (ADR-0099).
     pub display_limits: Arc<display::Limits>,
     /// Rate limits of API keys (ADR-0101).
@@ -1131,6 +1163,9 @@ pub struct ApiState {
     pub probes: Option<crate::probes::Probes>,
     /// Runs remote terminals (ADR-0190); `None` refuses to start them.
     pub remote: Option<crate::remote::RemoteHub>,
+    /// Sends agents a new discovery interval or scan at once (ADR-0232);
+    /// `None` leaves them to the task's next poll.
+    pub discovery_settings: Option<crate::discovery_settings::Push>,
 }
 
 impl ApiState {
@@ -1150,6 +1185,7 @@ impl ApiState {
             release_import: release_import::ImportLock::default(),
             ca_rotation: None,
             dashboard_cache: Arc::default(),
+            audit_chain: Arc::default(),
             display_limits: Arc::default(),
             api_key_limits: Arc::default(),
             login_limits: Arc::default(),
@@ -1157,6 +1193,7 @@ impl ApiState {
             oidc: crate::sso::oidc::Cache::default(),
             probes: None,
             remote: None,
+            discovery_settings: None,
         }
     }
 
@@ -1194,6 +1231,12 @@ impl ApiState {
     /// Wakes `commands` when a command is queued.
     pub fn with_commands(mut self, commands: Commands) -> Self {
         self.commands = Some(commands);
+        self
+    }
+
+    /// Wakes the task that sends discovery settings (ADR-0232).
+    pub fn with_discovery_settings(mut self, push: crate::discovery_settings::Push) -> Self {
+        self.discovery_settings = Some(push);
         self
     }
 
@@ -1379,6 +1422,18 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/sites/{id}/offline-alerts", put(offline_alerts::site))
         .route("/api/sites/{id}/check-interval", put(check_interval::site))
         .route(
+            "/api/sites/{id}/discovery-interval",
+            get(discovery_settings::site).put(discovery_settings::set_site),
+        )
+        .route(
+            "/api/servers/{id}/discovery",
+            get(discovery_settings::server),
+        )
+        .route(
+            "/api/servers/{id}/discovery/scan",
+            post(discovery_settings::scan),
+        )
+        .route(
             "/api/servers/{id}/offline-alerts",
             put(offline_alerts::server),
         )
@@ -1451,6 +1506,18 @@ pub fn router(state: ApiState) -> Router {
             get(mirrors::detail)
                 .patch(mirrors::update)
                 .delete(mirrors::delete),
+        )
+        .route(
+            "/api/repositories",
+            get(repositories::list).post(repositories::create),
+        )
+        .route("/api/repositories/key", post(repositories::read_key))
+        .route("/api/repositories/templates", get(repositories::templates))
+        .route(
+            "/api/repositories/{id}",
+            get(repositories::detail)
+                .patch(repositories::update)
+                .delete(repositories::delete),
         )
         .route("/api/mirrors/{id}/sync", post(mirrors::sync))
         .route("/api/mirrors/{id}/snapshots", post(mirrors::snapshot))
@@ -1632,6 +1699,10 @@ pub fn router(state: ApiState) -> Router {
             "/api/servers/{id}/recommendations/restore",
             post(recommendations::restore),
         )
+        .route(
+            "/api/servers/{id}/recommendations/accept",
+            post(recommendation_accept::accept),
+        )
         .route("/api/checks/usage", get(checks::usage))
         .route("/api/check-templates", get(check_templates::list))
         .route("/api/sites/{id}/sensors", get(sensors::effective_site))
@@ -1730,6 +1801,14 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/servers/{id}/warranty", put(inventory::set_warranty))
         .route("/api/inventory", get(inventory::search))
         .route("/api/servers/{id}/third-party", get(third_party::list))
+        .route(
+            "/api/servers/{id}/update-exclusions",
+            get(update_exclusions::server).put(update_exclusions::set_server),
+        )
+        .route(
+            "/api/sites/{id}/update-exclusions",
+            get(update_exclusions::site).put(update_exclusions::set_site),
+        )
         .route("/api/servers/{id}/rollback", get(rollback::get))
         .route("/api/major-upgrades", get(major_upgrades::list))
         .route(
@@ -1826,6 +1905,7 @@ pub fn router(state: ApiState) -> Router {
             post(release_import::from_url),
         )
         .route("/api/backups", get(backups::get).post(backups::start))
+        .route("/api/audit-log/chain", get(audit_log::chain))
         .route(
             "/api/certificate-authority",
             get(certificate_authority::get),
@@ -1925,6 +2005,10 @@ pub fn router(state: ApiState) -> Router {
             get(ai::get).put(ai::set).delete(ai::remove_key),
         )
         .route("/api/settings/ai/language", put(ai::set_language))
+        .route(
+            "/api/settings/ai/check-suggestions",
+            put(ai::set_check_suggestions),
+        )
         .route("/api/settings/ai/test", post(ai::test))
         .route("/api/settings/ai/models", post(ai::models))
         .route("/api/settings/ai/subscription", get(ai::subscription))
@@ -2063,7 +2147,23 @@ pub fn router(state: ApiState) -> Router {
         .fallback(not_found)
         .layer(middleware::from_fn(auth::csrf_guard))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        // Outermost, so that the answers of the layers above carry them too.
+        .layer(middleware::from_fn(response_headers))
         .with_state(state)
+}
+
+/// `X-Content-Type-Options: nosniff` on every answer, and `Cache-Control:
+/// no-store` on those whose handler set no cache policy of its own: what
+/// the API answers is for the person or the key that asked, and no cache
+/// between keeps it for another.
+async fn response_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    if !headers.contains_key(CACHE_CONTROL) {
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    response
 }
 
 /// Serves [`router`] on `listener` until `shutdown` resolves, then lets
@@ -2090,6 +2190,57 @@ pub async fn serve(
 
 async fn not_found() -> ApiError {
     ApiError::NotFound
+}
+
+#[cfg(test)]
+mod header_tests {
+    use axum::body::Body;
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    /// One fallback that answers by path: `routes()` of the OpenAPI tests
+    /// reads this file for route registrations, so none is written here.
+    async fn answer(path: &str) -> Response {
+        let app = Router::new()
+            .fallback(|request: Request| async move {
+                if request.uri().path() == "/cached" {
+                    ([(CACHE_CONTROL, "private, max-age=60")], "cached").into_response()
+                } else {
+                    "plain".into_response()
+                }
+            })
+            .layer(middleware::from_fn(response_headers));
+        let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+        app.oneshot(request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn answers_are_not_sniffed_or_cached_by_default() {
+        let response = answer("/plain").await;
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+    }
+
+    #[tokio::test]
+    async fn a_handler_keeps_its_own_cache_policy() {
+        let response = answer("/cached").await;
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(response.headers()[CACHE_CONTROL], "private, max-age=60");
+    }
+
+    #[tokio::test]
+    async fn the_error_of_a_missing_route_has_them_too() {
+        let app = Router::new()
+            .fallback(|| async { StatusCode::NOT_FOUND })
+            .layer(middleware::from_fn(response_headers));
+        let request = Request::builder().uri("/x").body(Body::empty()).unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+    }
 }
 
 #[cfg(test)]

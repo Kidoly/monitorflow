@@ -12,15 +12,19 @@ use utoipa::OpenApi;
 use super::openapi::{Common, ErrorBody};
 use super::openapi_core::ex;
 use super::{
-    check_templates, checks, devices, jmx_test, recommendations, sensor_values, website_checks,
+    check_templates, checks, devices, jmx_test, recommendation_accept, recommendations,
+    sensor_values, website_checks,
 };
 use crate::recommend;
 
 #[derive(OpenApi)]
 #[openapi(
     paths(sensor_values, website_checks, recommendations, dismiss_recommendation, restore_recommendation,
-        check_usage, list_check_templates, test_jmx),
+        accept_recommendations, check_usage, list_check_templates, test_jmx),
     components(schemas(recommend::Recommendation, recommend::Proposed, recommend::ProposedAlert,
+        recommendation_accept::Accepted, recommendation_accept::CheckChange,
+        recommendation_accept::ProposedRef, recommendation_accept::AlertChange,
+        recommendation_accept::AddedView,
         check_templates::TemplateView, check_templates::ParamView, check_templates::MetricView,
         check_templates::AlertView, jmx_test::JmxTestRequest, jmx_test::JmxTested,
         devices::TestedCertificate)),
@@ -124,9 +128,10 @@ cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs`
 metrics by suffix. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is \
 when the agent last reported; it is null before its first report and for agents that do not report (Windows, \
 older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and \
-`dismissed_at` until it is restored or no longer applies.\n\n\
-Adding one is adding its checks, and the thresholds that go with them, through the routes of checks and \
-thresholds: MonitorFlow adds nothing by itself.\n\n\
+`dismissed_at` until it is restored or no longer applies. `note`, in English and French, is a step a person \
+takes by hand, from the rule: making the token of a proposed `proxmox` check, whose `params` leave it out.\n\n\
+Adding one is accepting it (`POST /api/v1/servers/{id}/recommendations/accept`), which adds its checks \
+and their alerts: MonitorFlow adds nothing by itself.\n\n\
 **Who**: any role on the server's site. **Area**: `servers`.",
     params(("id" = uuid::Uuid, Path, description = "The server")),
     responses(
@@ -181,6 +186,63 @@ recommendation with this `key`: `not_found`", body = ErrorBody),
     ))]
 fn restore_recommendation() {}
 
+#[utoipa::path(post, path = "/api/v1/servers/{id}/recommendations/accept", tag = "sensors",
+    summary = "Accept recommendations of a server",
+    description = "Adds the checks of the recommendations named by `key`, with their alerts, in one \
+transaction: all of them or none. The server works out again what it recommends now and adds only that: a \
+request names recommendations and changes their checks, it never proposes a check. A key not recommended now \
+(its checks were added meanwhile, or the agent no longer sees it) is 409, and so is a change naming a check \
+or an alert the recommendation no longer proposes. A dismissed recommendation may be accepted.\n\n\
+Each check runs on the server's agent, every `interval_ms` as proposed (the site's interval of built-in \
+checks when null) unless changed, and is named after what it watches (`service_postgresql_16_main`, \
+`port_5432`, `port_2049_nas_example_com` for a port of another host, the kind for other kinds). A name the \
+server or its site has already is 409. Its alerts are the server's own, on `monitorflow_<name>_<metric>`, \
+as proposed unless changed; both levels `null` adds no alert. An alert the server had on that metric is \
+replaced.\n\n\
+A change names its check as listed (`kind` and `params`, in any order; the check may be sent whole, its other \
+fields are ignored) and replaces its `params`, checked as `POST /api/v1/servers/{id}/sensor_configs` checks \
+them, its `interval_ms`, or the levels of some of its `alerts`, named by `metric`. A proposed `proxmox` check \
+needs such a change, its `params` with `token`: a check is never created without it (400). Audited as \
+`check_recommendation.accept`, one row per recommendation with the checks and alerts added.\n\n\
+**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
+    params(("id" = uuid::Uuid, Path, description = "The server")),
+    request_body(content = recommendation_accept::AcceptRequest, example = json!({"accept": [
+        {"key": "postgresql"},
+        {"key": "share:/mnt/backup", "changes": [{
+            "check": {"kind": "port", "params": {"port": "2049", "host": "nas.example.com"}},
+            "interval_ms": 300_000,
+            "alerts": [{"metric": "up", "warning": 1, "critical": null}]
+        }]}
+    ]})),
+    responses(
+        (status = 201, description = "The checks and alerts added", body = recommendation_accept::AcceptResult,
+            example = json!({"added": [{
+                "key": "postgresql",
+                "check": {"id": "0b8f3c52-6a1e-4d9b-9a40-3f0d2c7e5b11", "site_id": null,
+                    "server_id": "6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a01", "kind": "systemd",
+                    "name": "service_postgresql_16_main", "instance": "", "interval_ms": 60_000,
+                    "timeout_ms": null, "params": {"units": "postgresql@16-main.service"}, "enabled": true,
+                    "probe": null, "probe_relay_id": null, "secret_set": false,
+                    "created_at": "2026-12-21T09:30:00Z", "updated_at": "2026-12-21T09:30:00Z"},
+                "alerts": [{"id": "5d2e8a10-7c4b-4f3e-8d21-9b6a0c1e2f34", "site_id": null,
+                    "server_id": "6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a01",
+                    "metric": "monitorflow_service_postgresql_16_main_active", "instance": null,
+                    "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60, "hysteresis": 0.0,
+                    "enabled": true, "kind": "value", "function": null, "window_s": null, "offset_s": null,
+                    "target": null, "conditions": [],
+                    "created_at": "2026-12-21T09:30:00Z", "updated_at": "2026-12-21T09:30:00Z"}]
+            }]})),
+        (status = 400, description = "Not the expected JSON, no key or more than 64, a key or a check named \
+twice, an alert changed twice, or a check or alert refused: `invalid`", body = ErrorBody),
+        (status = 403, description = "The key may only read the server's site: `forbidden`; or outside \
+the key's areas: `api_key_scope`", body = ErrorBody),
+        (status = 404, description = "No such server, or outside the key's reach: `not_found`",
+            body = ErrorBody),
+        (status = 409, description = "A key not recommended now, a check or alert it no longer proposes, or \
+a check name taken: `conflict`", body = ErrorBody),
+    ))]
+fn accept_recommendations() {}
+
 #[utoipa::path(get, path = "/api/v1/checks/usage", tag = "sensors",
     summary = "Count the servers running each check",
     description = "Each enabled check with the number of servers that run it, over the sites within the \
@@ -204,15 +266,17 @@ fn check_usage() {}
     summary = "List the ready-made application checks",
     description = "The templates of the ready-made application checks (ADR-0183): PostgreSQL \
 (`postgresql`), MySQL and MariaDB (`mysql`), SQL Server (`mssql`), Redis (`redis`), Java virtual machines \
-through Jolokia (`jmx`) and Docker containers (`docker`). Each says who \
+through Jolokia (`jmx`), Docker containers (`docker`), Kubernetes clusters (`kubernetes`) and Proxmox VE \
+nodes and clusters (`proxmox`, ADR-0233). Each says who \
 runs it (`agent_or_probe`: the server's agent against `127.0.0.1`, or the central server or a relay against \
-the server's or device's address; `agent`: the server's agent only), its parameters with their defaults, the \
+the server's or device's address; `agent`: the server's agent only; `probe`: the central server or a relay \
+only), its parameters with their defaults, the \
 metrics it writes, the alerts that come with it, and its `primary`: the metric that stands for it in a \
 server's sensor list, one row per container or node when that metric is `per` one (ADR-0235). Metrics are named \
 after the check: \
 `monitorflow_<check name>_<suffix>`, shown here for a check of the default name, its kind.\n\n\
 A check is added with `POST /api/v1/servers/{id}/sensor_configs` (or a site's), with its `kind`, its \
-`params` (the `password` is kept sealed and never returned) and `\"default_alerts\": true` to add the \
+`params` (the `password`, or a cluster's `token`, is kept sealed and never returned) and `\"default_alerts\": true` to add the \
 template's alerts as ordinary thresholds where the server or site has none on that metric yet. The account \
 should be read-only: the guides list the least privileges per application.\n\n\
 **Who**: any role. **Area**: `alerts`.",

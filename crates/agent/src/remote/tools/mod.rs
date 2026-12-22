@@ -225,7 +225,7 @@ pub fn spawner(privileged: Arc<dyn Privileged>) -> Spawner {
             .tool
             .ok_or_else(|| io::Error::other("not a tool session"))?;
         let runtime = tokio::runtime::Handle::try_current().map_err(io::Error::other)?;
-        let (input, calls) = std::sync::mpsc::channel::<Vec<u8>>();
+        let (input, calls) = std::sync::mpsc::sync_channel::<Vec<u8>>(crate::remote::INPUT_QUEUE);
         let (answers, output) = mpsc::channel(MAX_CALLS * 2);
         let worker = Worker {
             session: Arc::new(Session::new(

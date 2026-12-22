@@ -209,7 +209,7 @@ pub fn parse(json: &str) -> Inventory {
 
 /// The objects of the array `name`; PowerShell writes a lone object
 /// without its array at times.
-fn list<'a>(doc: &'a Map<String, Value>, name: &str) -> Vec<&'a Map<String, Value>> {
+pub(crate) fn list<'a>(doc: &'a Map<String, Value>, name: &str) -> Vec<&'a Map<String, Value>> {
     match doc.get(name) {
         Some(Value::Array(rows)) => rows.iter().filter_map(Value::as_object).collect(),
         Some(Value::Object(row)) => vec![row],
@@ -217,7 +217,7 @@ fn list<'a>(doc: &'a Map<String, Value>, name: &str) -> Vec<&'a Map<String, Valu
     }
 }
 
-fn text(row: &Map<String, Value>, name: &str) -> String {
+pub(crate) fn text(row: &Map<String, Value>, name: &str) -> String {
     match row.get(name) {
         Some(Value::String(s)) => s.trim().to_owned(),
         Some(Value::Number(n)) => n.to_string(),

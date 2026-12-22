@@ -28,6 +28,10 @@ use crate::commands::{CommandStore, NewCommand, State};
 
 /// Output kept before it is written to the recording.
 const RECORD_BUFFER: usize = 64 * 1024;
+/// Most bytes of output recorded for one terminal session. Past it the
+/// recording stops, and the session goes on: the recording is read whole
+/// by the API, and a shell printing without end must not fill the database.
+pub const MAX_RECORDING: u64 = 64 * 1024 * 1024;
 /// Time between two writes of the recording, and of `seen_at`.
 const FLUSH_EVERY: Duration = Duration::from_secs(2);
 const SEEN_EVERY: Duration = Duration::from_secs(20);
@@ -127,6 +131,34 @@ struct Recording {
     seq: i32,
     pending: Vec<u8>,
     pending_at_ms: i64,
+    /// Bytes recorded so far, written or pending.
+    kept: u64,
+    /// Bytes of output not recorded: past [`MAX_RECORDING`], or in a write
+    /// that failed.
+    lost: u64,
+}
+
+impl Recording {
+    fn new(on: bool) -> Self {
+        Self {
+            on,
+            seq: 0,
+            pending: Vec::new(),
+            pending_at_ms: 0,
+            kept: 0,
+            lost: 0,
+        }
+    }
+
+    /// How much of `output` fits under `max`; the rest is counted lost.
+    /// True once the recording is full.
+    fn take(&mut self, output: &[u8], max: u64) -> (usize, bool) {
+        let room = max.saturating_sub(self.kept);
+        let fits = (output.len() as u64).min(room) as usize;
+        self.kept += fits as u64;
+        self.lost += (output.len() - fits) as u64;
+        (fits, self.kept >= max)
+    }
 }
 
 impl RemoteHub {
@@ -198,12 +230,7 @@ impl RemoteHub {
         };
         // A desktop's output is TLS: its proxy records the screen
         // (`super::rdp::recorder`).
-        let mut recording = Recording {
-            on: attached.recorded && attached.is_terminal(),
-            seq: 0,
-            pending: Vec::new(),
-            pending_at_ms: 0,
-        };
+        let mut recording = Recording::new(attached.recorded && attached.is_terminal());
         let mut channel = None;
         let reason = match self
             .open(&attached, &mut inbox, &mut from_browser, &to_browser)
@@ -551,11 +578,23 @@ impl RemoteHub {
         if !recording.on {
             return;
         }
-        if recording.pending.is_empty() {
-            recording.pending_at_ms = opened_at.elapsed().as_millis() as i64;
+        let (fits, full) = recording.take(output, MAX_RECORDING);
+        if fits > 0 {
+            if recording.pending.is_empty() {
+                recording.pending_at_ms = opened_at.elapsed().as_millis() as i64;
+            }
+            recording.pending.extend_from_slice(&output[..fits]);
         }
-        recording.pending.extend_from_slice(output);
-        if recording.pending.len() >= RECORD_BUFFER {
+        if full {
+            // Once: the first output past the cap turns the recording off.
+            recording.on = false;
+            tracing::warn!(
+                session = %attached.id,
+                cap_bytes = MAX_RECORDING,
+                "a remote session's recording reached its size cap and stops; the session goes on"
+            );
+        }
+        if full || recording.pending.len() >= RECORD_BUFFER {
             self.flush(attached, recording).await;
         }
     }
@@ -565,6 +604,7 @@ impl RemoteHub {
             return;
         }
         let output = std::mem::take(&mut recording.pending);
+        let size = output.len() as u64;
         let result = sqlx::query(
             "INSERT INTO remote_session_recordings (session_id, seq, at_ms, output)
              VALUES ($1, $2, $3, $4)",
@@ -577,7 +617,16 @@ impl RemoteHub {
         .await;
         recording.seq += 1;
         if let Err(error) = result {
-            tracing::error!(session = %attached.id, %error, "cannot write a remote session's recording");
+            // The chunk is gone, and the recording has a gap at `seq`.
+            recording.lost += size;
+            tracing::error!(
+                session = %attached.id,
+                seq = recording.seq - 1,
+                bytes_lost = size,
+                total_lost = recording.lost,
+                %error,
+                "cannot write a remote session's recording: this part of it is lost"
+            );
         }
     }
 
@@ -694,5 +743,28 @@ pub(super) fn bounded(reason: &str, fallback: &str) -> String {
         fallback.to_owned()
     } else {
         reason
+    }
+}
+
+#[cfg(test)]
+mod recording_tests {
+    use super::*;
+
+    #[test]
+    fn a_recording_stops_at_its_cap_and_counts_what_it_left_out() {
+        let mut recording = Recording::new(true);
+        assert_eq!(recording.take(&[0; 6], 10), (6, false));
+        // Only four of these eight fit.
+        assert_eq!(recording.take(&[0; 8], 10), (4, true));
+        assert_eq!((recording.kept, recording.lost), (10, 4));
+        // Nothing fits once full.
+        assert_eq!(recording.take(&[0; 3], 10), (0, true));
+        assert_eq!((recording.kept, recording.lost), (10, 7));
+    }
+
+    #[test]
+    fn the_cap_leaves_room_for_a_long_session() {
+        assert_eq!(MAX_RECORDING, 64 * 1024 * 1024);
+        assert!(MAX_RECORDING > RECORD_BUFFER as u64);
     }
 }

@@ -7,6 +7,9 @@ use sqlx::pool::PoolConnection;
 use sqlx::{PgExecutor, PgPool, Postgres};
 use uuid::Uuid;
 
+use monitorflow_common::openpgp::PublicKey;
+
+use super::keyring;
 use super::model::{Invalid, Mirror, MirrorSpec, Mode, Run, RunKind, Snapshot, Trigger};
 use crate::api::audit::{self, Event};
 
@@ -43,8 +46,24 @@ pub async fn create(
     spec: &MirrorSpec,
     actor: (&str, &str),
 ) -> Result<Mirror, StoreError> {
-    spec.validate()?;
     let mut tx = pool.begin().await?;
+    let mirror = create_in(&mut tx, spec, &[], actor).await?;
+    tx.commit().await?;
+    Ok(mirror)
+}
+
+/// [`create`] with the upstream keys the mirror alone trusts (ADR-0238),
+/// in the caller's transaction; none for the shared keyring.
+pub async fn create_in(
+    tx: &mut sqlx::PgConnection,
+    spec: &MirrorSpec,
+    keys: &[PublicKey],
+    actor: (&str, &str),
+) -> Result<Mirror, StoreError> {
+    spec.validate()?;
+    if keys.len() > keyring::MAX_KEYS {
+        return Err(Invalid(format!("at most {} upstream keys", keyring::MAX_KEYS)).into());
+    }
     // SQL-safe: interpolates only the constant MIRROR_COLUMNS.
     let mirror: Mirror = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO mirrors (name, family, upstream_url, distribution, components,
@@ -69,6 +88,17 @@ pub async fn create(
             e.into()
         }
     })?;
+    keyring::insert(&mut *tx, mirror.id, keys).await?;
+    let mut details = json!({
+        "name": mirror.name,
+        "family": mirror.family,
+        "upstream_url": mirror.upstream_url,
+        "mode": mirror.mode,
+    });
+    if !keys.is_empty() {
+        let fingerprints: Vec<&str> = keys.iter().map(|k| k.fingerprint.as_str()).collect();
+        details["upstream_keys"] = json!(fingerprints);
+    }
     audit::record(
         &mut *tx,
         Event {
@@ -76,16 +106,10 @@ pub async fn create(
             actor_id: actor.1,
             action: "mirror.create",
             target: Some(("mirror", &mirror.id.to_string())),
-            details: json!({
-                "name": mirror.name,
-                "family": mirror.family,
-                "upstream_url": mirror.upstream_url,
-                "mode": mirror.mode,
-            }),
+            details,
         },
     )
     .await?;
-    tx.commit().await?;
     Ok(mirror)
 }
 

@@ -4,7 +4,7 @@
 //! delete them, add what they propose and dismiss addresses. Every
 //! change is audited; runs the schedule starts are not.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::IpAddr;
 
 use axum::extract::rejection::JsonRejection;
@@ -30,6 +30,8 @@ use crate::snmp;
 pub use super::devices::MAX_NAME;
 /// Most scans of one site.
 pub const MAX_PER_SITE: i64 = 50;
+/// Most scans one listing returns, across the sites it reads.
+const MAX_LISTED: i64 = 2000;
 
 /// Body of `POST /api/network-scans`.
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -493,7 +495,51 @@ const SCAN_SELECT: &str = "SELECT s.id, s.site_id, si.name, s.name, s.targets, s
      FROM network_scans s JOIN sites si ON si.id = s.site_id
      LEFT JOIN relays rl ON rl.id = s.probe_relay_id";
 
-async fn scan_view(db: &mut PgConnection, row: ScanRow) -> Result<ScanView, sqlx::Error> {
+/// The latest run of each of `scans`, by scan, in one query.
+async fn latest_runs(
+    db: &mut PgConnection,
+    scans: &[Uuid],
+) -> Result<HashMap<Uuid, RunView>, sqlx::Error> {
+    type Row = (
+        Uuid,
+        String,
+        String,
+        Timestamp,
+        Option<Timestamp>,
+        Option<Timestamp>,
+        i32,
+        i32,
+        i32,
+        bool,
+        i32,
+        Vec<String>,
+        i32,
+        Option<String>,
+        Option<String>,
+        Uuid,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT DISTINCT ON (scan_id) id, state, trigger, queued_at, started_at, finished_at,
+            addresses, scanned, answered, compared, new_count,
+            array(SELECT host(g) FROM unnest(gone) g), dropped, ping_error, error, scan_id
+         FROM network_scan_runs WHERE scan_id = ANY($1) ORDER BY scan_id, queued_at DESC",
+    )
+    .bind(scans)
+    .fetch_all(&mut *db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let scan = r.15;
+            let run = (
+                r.0, r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9, r.10, r.11, r.12, r.13, r.14,
+            );
+            (scan, run_view(run))
+        })
+        .collect())
+}
+
+fn scan_view(row: ScanRow, last_run: Option<RunView>) -> ScanView {
     let (id, site_id, site_name, name, targets, ports, probe, probe_relay_id, peer) = (
         row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8,
     );
@@ -508,8 +554,7 @@ async fn scan_view(db: &mut PgConnection, row: ScanRow) -> Result<ScanView, sqlx
             auth_protocol: c.auth_protocol,
             priv_protocol: c.priv_protocol,
         });
-    let last_run = runs(db, id, "latest").await?.into_iter().next();
-    Ok(ScanView {
+    ScanView {
         addresses: targets::expand(&targets).map_or(0, |(_, a)| a.len()),
         id,
         site_id,
@@ -529,7 +574,7 @@ async fn scan_view(db: &mut PgConnection, row: ScanRow) -> Result<ScanView, sqlx
         created_at: row.12,
         updated_at: row.13,
         last_run,
-    })
+    }
 }
 
 /// The scan `id` and its site, after checking the user's right on it.
@@ -554,7 +599,8 @@ async fn view_of(db: &mut PgConnection, id: Uuid) -> Result<ScanView, ApiError> 
     .fetch_optional(&mut *db)
     .await?
     .ok_or(ApiError::NotFound)?;
-    Ok(scan_view(db, row).await?)
+    let last_run = runs(db, id, "latest").await?.into_iter().next();
+    Ok(scan_view(row, last_run))
 }
 
 /// Queues a run asked for by `user`; 409 when one waits or runs.
@@ -574,7 +620,8 @@ fn save_snmp(credentials: &snmp::Credentials) -> Result<String, ApiError> {
     netscan::seal(credentials).map_err(ApiError::Internal)
 }
 
-/// `GET /api/network-scans`: the scans of the sites the user reads.
+/// `GET /api/network-scans`: the scans of the sites the user reads, up to
+/// `MAX_LISTED`.
 pub async fn list(
     State(state): State<ApiState>,
     user: CurrentUser,
@@ -587,17 +634,22 @@ pub async fn list(
     let mut conn = state.pool.acquire().await?;
     let rows: Vec<ScanRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SCAN_SELECT} WHERE ($1 OR s.site_id = ANY($2)) AND ($3::uuid IS NULL OR s.site_id = $3)
-         ORDER BY si.name, s.name, s.id"
+         ORDER BY si.name, s.name, s.id LIMIT {MAX_LISTED}"
     )))
     .bind(all)
     .bind(&sites)
     .bind(query.site_id)
     .fetch_all(&mut *conn)
     .await?;
-    let mut scans = Vec::with_capacity(rows.len());
-    for row in rows {
-        scans.push(scan_view(&mut conn, row).await?);
-    }
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
+    let mut latest = latest_runs(&mut conn, &ids).await?;
+    let scans = rows
+        .into_iter()
+        .map(|row| {
+            let last_run = latest.remove(&row.0);
+            scan_view(row, last_run)
+        })
+        .collect();
     Ok(Json(ScanList { scans }))
 }
 
