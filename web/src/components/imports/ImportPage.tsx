@@ -27,7 +27,8 @@ import {
   tickable,
   toCreate,
 } from "@/lib/imports";
-import { formatDateTime } from "@/lib/format";
+import { formatBytes, formatDateTime } from "@/lib/format";
+import { fileBody } from "@/lib/importFile";
 import { isAdministrator, multiSite, useMe } from "@/lib/me";
 import { browserTimeZone, timeZones } from "@/lib/onCall";
 import { TOKENS_PATH } from "@/lib/routes";
@@ -87,23 +88,6 @@ function Imports() {
       )}
     </div>
   );
-}
-
-/** Reads a file as text, or as base64 when it is not UTF-8. */
-async function fileBody(
-  file: File,
-): Promise<{ name: string; content: string; base64?: boolean }> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  try {
-    return {
-      name: file.name,
-      content: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-    };
-  } catch {
-    let binary = "";
-    for (const byte of bytes) binary += String.fromCharCode(byte);
-    return { name: file.name, content: btoa(binary), base64: true };
-  }
 }
 
 /** The label of a connection field, from the catalog, or its key. */
@@ -170,6 +154,16 @@ function StartForm({ onPreview }: { onPreview: (run: ImportRun) => void }) {
 
   async function read() {
     if (!source) return;
+    const size = files.reduce((sum, file) => sum + file.size, 0);
+    if (shownMode === "files" && size > source.max_bytes) {
+      setError(
+        t("imports.start.tooLarge", {
+          size: formatBytes(size),
+          max: formatBytes(source.max_bytes),
+        }),
+      );
+      return;
+    }
     setBusy(true);
     setError(null);
     try {

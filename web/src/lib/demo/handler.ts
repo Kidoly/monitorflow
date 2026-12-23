@@ -858,14 +858,14 @@ function demoInstallKey(body: InstallKeyRequest): CreatedInstallKey {
 /** The tools an import reads, as the server lists them (ADR-0146). */
 const IMPORT_SOURCES: ImportSource[] = [
   {
-    id: "zabbix", name: "Zabbix", extensions: ["yaml", "yml", "xml", "json"], many_files: true,
+    id: "zabbix", name: "Zabbix", extensions: ["yaml", "yml", "xml", "json"], many_files: true, max_bytes: 64 * 1024 * 1024,
     connect: [
       { key: "url", secret: false, optional: false, placeholder: "https://zabbix.example.com" },
       { key: "token", secret: true, optional: false, placeholder: "" },
     ],
   },
   {
-    id: "prometheus", name: "Prometheus", extensions: ["yml", "yaml", "json", "rules"], many_files: true,
+    id: "prometheus", name: "Prometheus", extensions: ["yml", "yaml", "json", "rules"], many_files: true, max_bytes: 64 * 1024 * 1024,
     connect: [
       { key: "url", secret: false, optional: false, placeholder: "http://prometheus.example.com:9090" },
       { key: "alertmanager_url", secret: false, optional: true, placeholder: "http://alertmanager.example.com:9093" },
@@ -873,7 +873,7 @@ const IMPORT_SOURCES: ImportSource[] = [
     ],
   },
   {
-    id: "prtg", name: "PRTG", extensions: ["dat", "xml", "ovl"], many_files: true,
+    id: "prtg", name: "PRTG", extensions: ["dat", "xml", "ovl"], many_files: true, max_bytes: 512 * 1024 * 1024,
     connect: [
       { key: "url", secret: false, optional: false, placeholder: "https://prtg.example.com" },
       { key: "apitoken", secret: true, optional: true, placeholder: "" },

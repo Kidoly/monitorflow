@@ -150,6 +150,7 @@ impl Source for Prtg {
             name: "PRTG",
             extensions: &["dat", "xml", "ovl"],
             many_files: true,
+            max_bytes: crate::source::MAX_PRTG_BYTES,
             connect: vec![
                 field("url", false, false, "https://prtg.example.com"),
                 field("apitoken", true, true, ""),

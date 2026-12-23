@@ -13,8 +13,13 @@ use serde::Serialize;
 use crate::http::Guard;
 use crate::model::Inventory;
 
-/// Largest file a reader is given, in bytes.
-pub const MAX_FILE_BYTES: usize = 32 * 1024 * 1024;
+/// Most bytes of an upload's files together, for a reader that holds its
+/// documents whole.
+pub const MAX_BYTES: usize = 64 * 1024 * 1024;
+/// The same for PRTG, whose one file holds every object of the
+/// installation and passes 100 MB on a large one; its reader keeps only
+/// what the import uses.
+pub const MAX_PRTG_BYTES: usize = 512 * 1024 * 1024;
 /// Most files in one upload.
 pub const MAX_FILES: usize = 64;
 /// Most hosts in one import: a guard against a runaway reader, far above a
@@ -87,6 +92,8 @@ pub struct SourceInfo {
     pub extensions: &'static [&'static str],
     /// Whether an upload takes several files at once.
     pub many_files: bool,
+    /// Most bytes an upload's files may have together, once decompressed.
+    pub max_bytes: usize,
     /// The connection form; empty when it cannot connect.
     pub connect: Vec<Field>,
 }
@@ -179,6 +186,15 @@ pub fn source(id: &str) -> Option<Box<dyn Source>> {
     sources().into_iter().find(|s| s.info().id == id)
 }
 
+/// The error of an upload past what `info` reads.
+pub fn too_large(info: &SourceInfo) -> ReadError {
+    ReadError::Input(format!(
+        "The files are too large: {} reads at most {} MB at once.",
+        info.name,
+        info.max_bytes / (1024 * 1024)
+    ))
+}
+
 /// Checks that apply to every reader's input, before it runs.
 pub fn check_input(info: &SourceInfo, input: &Input) -> Result<(), ReadError> {
     match input {
@@ -203,11 +219,8 @@ pub fn check_input(info: &SourceInfo, input: &Input) -> Result<(), ReadError> {
                     info.name
                 )));
             }
-            if let Some(file) = files.iter().find(|f| f.content.len() > MAX_FILE_BYTES) {
-                return Err(ReadError::file(
-                    &file.name,
-                    format!("larger than {} MB", MAX_FILE_BYTES / (1024 * 1024)),
-                ));
+            if files.iter().map(|f| f.content.len()).sum::<usize>() > info.max_bytes {
+                return Err(too_large(info));
             }
             Ok(())
         }
@@ -285,6 +298,7 @@ mod tests {
             name: "X",
             extensions: &["yaml"],
             many_files: false,
+            max_bytes: 4,
             connect: vec![Field {
                 key: "url",
                 secret: false,
@@ -298,6 +312,12 @@ mod tests {
         };
         assert!(check_input(&info, &Input::Files(vec![file("a.yaml")])).is_ok());
         assert!(check_input(&info, &Input::Files(vec![])).is_err());
+        let sized = |bytes: usize| File {
+            name: "a.yaml".into(),
+            content: vec![0; bytes],
+        };
+        assert!(check_input(&info, &Input::Files(vec![sized(4)])).is_ok());
+        assert!(check_input(&info, &Input::Files(vec![sized(5)])).is_err());
         assert!(check_input(&info, &Input::Files(vec![file("a"), file("b")])).is_err());
         let connect = |pairs: &[(&str, &str)]| {
             Input::Connect(Connection(

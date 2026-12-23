@@ -55,7 +55,7 @@ Il faut être administrateur du site où vont les serveurs, et avoir l’un de c
 
 - **Un jeton d’API** d’un utilisateur PRTG qui voit les équipements à reprendre. Dans PRTG, ouvrez **Setup › Account Settings › API Keys** et ajoutez une clé en lecture.
 - **Un nom d’utilisateur et son passhash.** Dans PRTG, ouvrez **Setup › Account Settings › My Account** et cliquez sur **Show passhash**.
-- **Le fichier de configuration**, `PRTG Configuration.dat`, copié depuis `C:\ProgramData\Paessler\PRTG Network Monitor\` sur le serveur central PRTG. Il contient tous les réglages, limites des canaux comprises ; ses heures de maintenance sont lues en UTC, car le fichier ne dit pas le fuseau horaire de PRTG. Envoyez avec lui les fichiers de correspondance (`.ovl`) qu’utilisent vos capteurs SNMP personnalisés.
+- **Le fichier de configuration**, `PRTG Configuration.dat`, copié depuis `C:\ProgramData\Paessler\PRTG Network Monitor\` sur le serveur central PRTG. Il contient tous les réglages, limites des canaux comprises ; ses heures de maintenance sont lues en UTC, car le fichier ne dit pas le fuseau horaire de PRTG. Envoyez avec lui les fichiers de correspondance (`.ovl`) qu’utilisent vos capteurs SNMP personnalisés. Les fichiers peuvent peser 512 Mo ensemble : le navigateur compresse un gros fichier avant de l’envoyer.
 
 Si PRTG est derrière un proxy inverse ou un pare-feu applicatif web qui demande un utilisateur et un mot de passe (authentification HTTP basique) avant la connexion de PRTG, remplissez aussi **Utilisateur du proxy** et **Mot de passe du proxy** (`proxy_user` et `proxy_password` dans l’API). Les deux accompagnent chaque requête, avec le jeton ou le passhash.
 
@@ -95,7 +95,7 @@ curl -H "Authorization: Bearer $MF_KEY" -H "Content-Type: application/json" \
   -d '{"skip": []}' https://monitorflow.example.com/api/v1/imports/<id>/confirm
 ```
 
-Pour lire le fichier de configuration, envoyez `"files": [{"name": "PRTG Configuration.dat", "content": "<base64>", "base64": true}]` à la place de `connection`. `"time_zone": "Europe/Paris"` (un nom de fuseau IANA) donne le fuseau des plannings de PRTG ; UTC sans lui.
+Pour lire le fichier de configuration, envoyez `"files": [{"name": "PRTG Configuration.dat", "content": "<base64>", "base64": true}]` à la place de `connection`. `"time_zone": "Europe/Paris"` (un nom de fuseau IANA) donne le fuseau des plannings de PRTG ; UTC sans lui. Pour un gros fichier, compressez-le d’abord et ajoutez `"gzip": true` : `content` est alors le base64 du fichier gzip, et la requête peut peser 96 Mo.
 
 ## En cas de problème
 
