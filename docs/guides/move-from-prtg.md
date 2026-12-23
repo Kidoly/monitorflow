@@ -56,7 +56,7 @@ You need to be an administrator of the site the servers go to, and one of:
 
 - **An API token** of a PRTG user who can see the devices to move. In PRTG, open **Setup › Account Settings › API Keys** and add a key with read access.
 - **A user name and its passhash.** In PRTG, open **Setup › Account Settings › My Account** and click **Show passhash**.
-- **The configuration file**, `PRTG Configuration.dat`, copied from `C:\ProgramData\Paessler\PRTG Network Monitor\` on the PRTG core server. It holds every setting, channel limits included; its maintenance times are read as UTC, since the file does not say PRTG's time zone. Upload with it the lookup files (`.ovl`) your custom SNMP sensors use.
+- **The configuration file**, `PRTG Configuration.dat`, copied from `C:\ProgramData\Paessler\PRTG Network Monitor\` on the PRTG core server. It holds every setting, channel limits included; its maintenance times are read as UTC, since the file does not say PRTG's time zone. Upload with it the lookup files (`.ovl`) your custom SNMP sensors use. The files may have 512 MB together: the browser compresses a large one before sending it.
 
 If PRTG sits behind a reverse proxy or a web application firewall that asks for a user and password (HTTP basic authentication) before PRTG's own login, fill in **Proxy user** and **Proxy password** too (`proxy_user` and `proxy_password` in the API). Both go with every request, beside the token or passhash.
 
@@ -96,7 +96,7 @@ curl -H "Authorization: Bearer $MF_KEY" -H "Content-Type: application/json" \
   -d '{"skip": []}' https://monitorflow.example.com/api/v1/imports/<id>/confirm
 ```
 
-To read the configuration file instead, send `"files": [{"name": "PRTG Configuration.dat", "content": "<base64>", "base64": true}]` in place of `connection`. `"time_zone": "Europe/Paris"` (an IANA zone name) gives the zone of PRTG's schedules; UTC without it.
+To read the configuration file instead, send `"files": [{"name": "PRTG Configuration.dat", "content": "<base64>", "base64": true}]` in place of `connection`. `"time_zone": "Europe/Paris"` (an IANA zone name) gives the zone of PRTG's schedules; UTC without it. For a large file, compress it first and add `"gzip": true`: `content` is then the base64 of the gzip file, and the request may have 96 MB.
 
 ## If something goes wrong
 

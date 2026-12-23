@@ -976,6 +976,31 @@ db_tests! {
         assert_eq!(count(&pool, "SELECT count(*) FROM snmp_lookups").await, 2);
     }
 
+    /// PRTG's configuration of a large installation, compressed as the web
+    /// interface sends it, past what a request could first hold.
+    #[sqlx::test]
+    async fn a_large_prtg_configuration_is_read(pool: PgPool) {
+        use base64::Engine as _;
+        use std::io::Write as _;
+        monitorflow_server::secrets::install_for_tests();
+        let paris = site(&pool, "paris").await;
+        let (alice, _) = login(&pool, "alice", Role::Administrator, GrantScope::Global).await;
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gzip.write_all(br#"<prtg><probenode id="1"><data><name>Local</name></data><nodes><device id="2"><data><name>web-01</name><host>192.0.2.10</host></data><nodes><sensor id="3"><data><name>Ping</name><sensortype>ping</sensortype>"#).unwrap();
+        let filler = "<unused>0</unused>\n".repeat(1 << 16);
+        for _ in 0..60 {
+            gzip.write_all(filler.as_bytes()).unwrap();
+        }
+        gzip.write_all(b"</data></sensor></nodes></device></nodes></probenode></prtg>").unwrap();
+        let content = base64::engine::general_purpose::STANDARD.encode(gzip.finish().unwrap());
+        let request = json!({"source": "prtg", "site_id": paris, "files": [
+            {"name": "PRTG Configuration.dat", "content": content, "base64": true, "gzip": true},
+        ]});
+        let (status, body) = call(&pool, "POST", "/api/imports", &alice, Some(request)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert!(body["counts"]["to_create"].as_u64().unwrap() >= 2, "{body}");
+    }
+
     /// A connection reaches private addresses only for a global
     /// administrator (ADR-0163): an administrator of one site cannot make
     /// the central server probe its own side of the network.

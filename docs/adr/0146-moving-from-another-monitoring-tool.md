@@ -25,6 +25,8 @@ Most people who try MonitorFlow already watch their servers with something else.
 
 **Connections.** Reading through another tool's API takes its URL and a token typed for this one request: it is never stored or logged. The server makes the requests, http or https, without following redirects, with a timeout and a cap on answers, and reads only.
 
+**Large files.** (Added 2026-12-23.) A large PRTG installation's configuration file passes the 32 MB a file could first have. The web interface now compresses files from 1 MB with gzip, and the API takes `gzip` beside `base64`. Each source says the most bytes its files may have together once decompressed (`max_bytes`): 512 MB for PRTG, 64 MB for the others, whose readers hold documents whole. PRTG's reader lets go of a sensor's elements as soon as it is read. Uploads are decompressed and read one at a time, so that several small requests cannot take the server's memory.
+
 **Everything through the public API.** Sources, preview (upload or connect), the run, confirm and undo are under `/api/v1/imports` and in the OpenAPI document; the web interface uses the same routes (ADR-0143).
 
 ## Consequences

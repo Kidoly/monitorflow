@@ -74,6 +74,7 @@ impl Source for Prometheus {
             name: "Prometheus",
             extensions: &["yml", "yaml", "json", "rules"],
             many_files: true,
+            max_bytes: crate::source::MAX_BYTES,
             connect: vec![
                 Field {
                     key: "url",

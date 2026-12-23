@@ -6,6 +6,7 @@
 //! request and never stored or logged.
 
 use std::collections::{BTreeMap, HashSet};
+use std::io::Read;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
@@ -42,8 +43,14 @@ fn clip(text: &str, max: usize) -> String {
     }
 }
 
-/// Largest request body of a preview: files up to 32 MB, in base64.
-pub const MAX_BODY: usize = 48 * 1024 * 1024;
+/// Largest request body of a preview. The web interface compresses files,
+/// so this carries PRTG's largest, which shrinks more than ten times.
+pub const MAX_BODY: usize = 96 * 1024 * 1024;
+
+/// One upload is decompressed and read at a time: a few kilobytes of gzip
+/// can stand for hundreds of megabytes, and several at once would take the
+/// server's memory.
+static READING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
 /// A reader the server offers.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -58,6 +65,8 @@ pub struct SourceView {
     pub extensions: Vec<String>,
     /// Whether an upload takes several files at once.
     pub many_files: bool,
+    /// Most bytes an upload's files may have together, decompressed.
+    pub max_bytes: u64,
     /// The fields of `connection`; empty when it cannot connect.
     pub connect: Vec<FieldView>,
 }
@@ -80,6 +89,7 @@ impl From<SourceInfo> for SourceView {
             name: info.name.into(),
             extensions: info.extensions.iter().map(|e| (*e).to_owned()).collect(),
             many_files: info.many_files,
+            max_bytes: info.max_bytes as u64,
             connect: info
                 .connect
                 .into_iter()
@@ -113,6 +123,10 @@ pub struct FileRequest {
     pub content: String,
     #[serde(default)]
     pub base64: bool,
+    /// Whether the content is compressed with gzip, for a large file; it
+    /// is then in `base64` too.
+    #[serde(default)]
+    pub gzip: bool,
 }
 
 /// Body of `POST /api/imports`: files or a connection.
@@ -324,8 +338,43 @@ async fn site_of(
     Ok(site)
 }
 
+/// The bytes of an uploaded file, at most `room` of them.
+fn content_of(file: FileRequest, room: usize, info: &SourceInfo) -> Result<File, ApiError> {
+    if file.gzip && !file.base64 {
+        return Err(ApiError::Invalid(format!(
+            "{}: gzip content is sent in base64.",
+            file.name
+        )));
+    }
+    let content = if file.base64 {
+        base64::engine::general_purpose::STANDARD
+            .decode(file.content.trim())
+            .map_err(|_| ApiError::Invalid(format!("{}: not valid base64", file.name)))?
+    } else {
+        file.content.into_bytes()
+    };
+    let content = if file.gzip {
+        let mut plain = Vec::new();
+        // One byte past the room tells a file that fits from one cut.
+        flate2::read::MultiGzDecoder::new(content.as_slice())
+            .take(room as u64 + 1)
+            .read_to_end(&mut plain)
+            .map_err(|_| ApiError::Invalid(format!("{}: not valid gzip", file.name)))?;
+        plain
+    } else {
+        content
+    };
+    if content.len() > room {
+        return Err(read_error(source::too_large(info)));
+    }
+    Ok(File {
+        name: file.name,
+        content,
+    })
+}
+
 /// What a request reads, and how the run names it.
-fn input_of(request: PreviewRequest) -> Result<(Input, String), ApiError> {
+fn input_of(request: PreviewRequest, info: &SourceInfo) -> Result<(Input, String), ApiError> {
     match (request.files.is_empty(), request.connection) {
         (false, None) => {
             if request
@@ -344,25 +393,13 @@ fn input_of(request: PreviewRequest) -> Result<(Input, String), ApiError> {
                 .collect::<Vec<_>>()
                 .join(", ");
             let names = clip(&names, MAX_SHOWN);
-            let files = request
-                .files
-                .into_iter()
-                .map(|f| {
-                    let content = if f.base64 {
-                        base64::engine::general_purpose::STANDARD
-                            .decode(f.content.trim())
-                            .map_err(|_| {
-                                ApiError::Invalid(format!("{}: not valid base64", f.name))
-                            })?
-                    } else {
-                        f.content.into_bytes()
-                    };
-                    Ok(File {
-                        name: f.name,
-                        content,
-                    })
-                })
-                .collect::<Result<_, ApiError>>()?;
+            let mut files = Vec::with_capacity(request.files.len());
+            let mut room = info.max_bytes;
+            for file in request.files {
+                let file = content_of(file, room, info)?;
+                room -= file.content.len();
+                files.push(file);
+            }
             Ok((Input::Files(files), names))
         }
         (true, Some(fields)) => {
@@ -391,6 +428,12 @@ pub async fn preview(
     user: CurrentUser,
     request: Result<Json<PreviewRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<RunView>), ApiError> {
+    if matches!(&request, Err(r) if r.status() == StatusCode::PAYLOAD_TOO_LARGE) {
+        return Err(ApiError::Invalid(format!(
+            "The files are too large to send: at most {} MB. Compress them with gzip.",
+            MAX_BODY / (1024 * 1024)
+        )));
+    }
     let request = body(request)?;
     let site = site_of(&state, &user, request.site_id).await?;
     let zone: TimeZone = match request.time_zone.as_deref() {
@@ -403,13 +446,24 @@ pub async fn preview(
         .ok_or_else(|| ApiError::Invalid(format!("Unknown source {}.", request.source)))?;
     let info = reader.info();
     let source_id = info.id;
-    let (input, shown) = input_of(request)?;
-    source::check_input(&info, &input).map_err(read_error)?;
+    let turn = if request.files.is_empty() {
+        None
+    } else {
+        READING.acquire().await.ok()
+    };
+    let (input, shown) = tokio::task::spawn_blocking(move || {
+        let (input, shown) = input_of(request, &info)?;
+        source::check_input(&info, &input).map_err(read_error)?;
+        Ok::<_, ApiError>((input, shown))
+    })
+    .await
+    .map_err(|_| ApiError::Internal("The import stopped unexpectedly: try again.".into()))??;
     let now = Timestamp::now();
     let inventory = reader
         .read(input, &import::reach::context(now, is_global_admin(&user)))
         .await
         .map_err(read_error)?;
+    drop(turn);
     if inventory.hosts.len() > MAX_HOSTS {
         return Err(ApiError::Invalid(format!(
             "More than {MAX_HOSTS} hosts: import them in parts."
@@ -580,6 +634,10 @@ pub async fn undo(
 mod tests {
     use super::*;
 
+    fn info() -> SourceInfo {
+        source::source("zabbix").unwrap().info()
+    }
+
     fn request(
         files: Vec<FileRequest>,
         connection: Option<BTreeMap<String, String>>,
@@ -598,6 +656,7 @@ mod tests {
             name: name.into(),
             content: "x".into(),
             base64: false,
+            gzip: false,
         }
     }
 
@@ -613,9 +672,9 @@ mod tests {
     #[test]
     fn a_long_file_name_is_refused() {
         let long = "a".repeat(MAX_FILE_NAME + 1);
-        assert!(input_of(request(vec![file(&long)], None)).is_err());
+        assert!(input_of(request(vec![file(&long)], None), &info()).is_err());
         let fits = "é".repeat(MAX_FILE_NAME);
-        assert!(input_of(request(vec![file(&fits)], None)).is_ok());
+        assert!(input_of(request(vec![file(&fits)], None), &info()).is_ok());
     }
 
     #[test]
@@ -623,15 +682,56 @@ mod tests {
         let files: Vec<FileRequest> = (0..64)
             .map(|i| file(&format!("{i}{}", "n".repeat(MAX_FILE_NAME - 2))))
             .collect();
-        let (_, shown) = input_of(request(files, None)).unwrap();
+        let (_, shown) = input_of(request(files, None), &info()).unwrap();
         assert_eq!(shown.chars().count(), MAX_SHOWN);
         let url = format!(
             "https://zabbix.example.com/{}?token=secret",
             "p".repeat(5000)
         );
         let fields = BTreeMap::from([("url".to_owned(), url)]);
-        let (_, shown) = input_of(request(vec![], Some(fields))).unwrap();
+        let (_, shown) = input_of(request(vec![], Some(fields)), &info()).unwrap();
         assert_eq!(shown.chars().count(), MAX_SHOWN);
         assert!(!shown.contains("secret"));
+    }
+
+    /// `bytes` as the web interface sends a large file.
+    fn compressed(bytes: &[u8]) -> FileRequest {
+        use std::io::Write;
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gzip.write_all(bytes).unwrap();
+        FileRequest {
+            name: "a.dat".into(),
+            content: base64::engine::general_purpose::STANDARD.encode(gzip.finish().unwrap()),
+            base64: true,
+            gzip: true,
+        }
+    }
+
+    #[test]
+    fn a_compressed_file_is_read_up_to_the_limit() {
+        let info = SourceInfo {
+            max_bytes: 1000,
+            ..info()
+        };
+        let read = |files| input_of(request(files, None), &info);
+        let (input, _) = read(vec![compressed(&[b'x'; 1000])]).unwrap();
+        let Input::Files(files) = input else {
+            panic!("files were sent")
+        };
+        assert_eq!(files[0].content, [b'x'; 1000]);
+        // Past the limit, alone or together with another file.
+        assert!(read(vec![compressed(&[b'x'; 1001])]).is_err());
+        assert!(read(vec![compressed(&[b'x'; 600]), compressed(&[b'x'; 600])]).is_err());
+    }
+
+    #[test]
+    fn gzip_content_must_be_gzip_in_base64() {
+        let read = |file| input_of(request(vec![file], None), &info());
+        let mut cut = compressed(b"some text");
+        cut.content.truncate(12);
+        assert!(read(cut).is_err());
+        let mut raw = compressed(b"some text");
+        raw.base64 = false;
+        assert!(read(raw).is_err());
     }
 }

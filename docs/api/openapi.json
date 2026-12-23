@@ -14132,6 +14132,7 @@
                       ],
                       "id": "example",
                       "many_files": true,
+                      "max_bytes": 67108864,
                       "name": "Example tool"
                     }
                   ]
@@ -75337,6 +75338,10 @@
             "type": "string",
             "description": "Its content: text, or base64 with `base64`."
           },
+          "gzip": {
+            "type": "boolean",
+            "description": "Whether the content is compressed with gzip, for a large file; it\nis then in `base64` too."
+          },
           "name": {
             "type": "string",
             "description": "Its name; readers use the extension and match names a\nconfiguration refers to."
@@ -75630,6 +75635,7 @@
           "name",
           "extensions",
           "many_files",
+          "max_bytes",
           "connect"
         ],
         "properties": {
@@ -75654,6 +75660,12 @@
           "many_files": {
             "type": "boolean",
             "description": "Whether an upload takes several files at once."
+          },
+          "max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Most bytes an upload's files may have together, decompressed.",
+            "minimum": 0
           },
           "name": {
             "type": "string",

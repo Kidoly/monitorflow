@@ -297,6 +297,18 @@ fn the_file_keeps_only_what_is_read() {
         ["service"]
     );
     assert_eq!(tree.get(2101).unwrap().interval_s, Some(30));
+    // Sensors are read as they close, then given their device.
+    assert_eq!(tree.get(2101).unwrap().parent, Some(2001));
+}
+
+#[test]
+fn what_a_sensor_holds_below_it_is_still_read() {
+    let xml = r#"<prtg><probenode id="1"><sensor id="2"><data><name>Outer</name></data>
+        <nodes><sensor id="3"><data><name>Inner</name></data></sensor></nodes>
+        </sensor></probenode></prtg>"#;
+    let tree = export::read("x.dat", xml, SignedDuration::ZERO).unwrap();
+    assert_eq!(tree.get(2).unwrap().parent, Some(1));
+    assert_eq!(tree.get(3).unwrap().parent, Some(2));
 }
 
 #[tokio::test]

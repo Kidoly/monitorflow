@@ -46,6 +46,7 @@ pub(super) struct Doc;
                 "name": "Example tool",
                 "extensions": ["yaml", "yml", "xml", "json"],
                 "many_files": true,
+                "max_bytes": 67108864,
                 "connect": [
                     {"key": "url", "secret": false, "optional": false, "placeholder": "https://monitoring.example.com"},
                     {"key": "token", "secret": true, "optional": false, "placeholder": ""},

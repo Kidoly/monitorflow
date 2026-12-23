@@ -30,6 +30,8 @@ struct Element {
     id: Option<i64>,
     text: String,
     children: Vec<Element>,
+    /// A sensor already read, its elements let go: see [`condense`].
+    sensor: Option<Box<Object>>,
 }
 
 impl Element {
@@ -63,7 +65,34 @@ fn unreadable(why: impl std::fmt::Display) -> String {
     why.to_string()
 }
 
-fn parse(xml: &str) -> Result<Element, String> {
+/// Lets go of what the import does not read of an element just closed, so
+/// a file of hundreds of megabytes does not stay whole in memory: the
+/// indentation between children, and the elements of a sensor, which make
+/// up most of the file.
+fn condense(element: &mut Element, offset: SignedDuration) {
+    if !element.children.is_empty() && element.text.trim().is_empty() {
+        element.text = String::new();
+    }
+    if element.name == "sensor" && !holds_more(element) {
+        // Its parent is known once the elements around it are read.
+        element.sensor = object(element, Kind::Sensor, None, offset).map(Box::new);
+        if element.sensor.is_some() {
+            element.children = Vec::new();
+        }
+    }
+}
+
+/// Whether [`walk`] would find anything of its own below `element`.
+fn holds_more(element: &Element) -> bool {
+    element.children.iter().any(|c| {
+        kind(&c.name).is_some()
+            || c.name == "notification"
+            || (c.name == "schedule" && c.id.is_some())
+            || holds_more(c)
+    })
+}
+
+fn parse(xml: &str, offset: SignedDuration) -> Result<Element, String> {
     let mut reader = Reader::from_str(xml);
     let mut stack = vec![Element::default()];
     loop {
@@ -105,10 +134,11 @@ fn parse(xml: &str) -> Result<Element, String> {
                     .push_str(&unescape(&format!("&{reference};")));
             }
             Event::End(_) => {
-                let done = stack
+                let mut done = stack
                     .pop()
                     .filter(|_| !stack.is_empty())
                     .ok_or_else(|| unreadable("an element closes twice"))?;
+                condense(&mut done, offset);
                 stack.last_mut().expect("checked above").children.push(done);
             }
             Event::Eof => break,
@@ -252,7 +282,14 @@ fn walk(element: &Element, parent: Option<i64>, offset: SignedDuration, tree: &m
                 } else {
                     Some(k)
                 };
-                let parent_here = match k.and_then(|k| object(child, k, parent, offset)) {
+                let read = match &child.sensor {
+                    Some(sensor) => Some(Object {
+                        parent,
+                        ..(**sensor).clone()
+                    }),
+                    None => k.and_then(|k| object(child, k, parent, offset)),
+                };
+                let parent_here = match read {
                     Some(o) => {
                         let id = o.id;
                         tree.objects.push(o);
@@ -327,7 +364,7 @@ fn flatten(element: &Element, path: &str, out: &mut BTreeMap<String, String>) {
 /// Reads the configuration file `file`. `offset` is how far PRTG's local
 /// time, in which it writes maintenance windows, is ahead of UTC.
 pub fn read(file: &str, xml: &str, offset: SignedDuration) -> Result<Tree, ReadError> {
-    let root = parse(xml).map_err(|why| ReadError::file(file, why))?;
+    let root = parse(xml, offset).map_err(|why| ReadError::file(file, why))?;
     let mut tree = Tree::default();
     walk(&root, None, offset, &mut tree);
     if !tree.objects.iter().any(|o| o.kind == Kind::Probe) {

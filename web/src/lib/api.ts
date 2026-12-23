@@ -2903,6 +2903,8 @@ export interface ImportSource {
   /** File extensions an upload accepts, without the dot; empty when it reads no files. */
   extensions: string[];
   many_files: boolean;
+  /** Most bytes an upload's files may have together, decompressed. */
+  max_bytes: number;
   /** The connection's fields; empty when it cannot connect. */
   connect: { key: string; secret: boolean; optional: boolean; placeholder: string }[];
 }
@@ -3023,11 +3025,19 @@ export interface ImportRun {
   result: ImportResult | null;
 }
 
+/** A file of an import: text, or base64, compressed or not. */
+export interface ImportFile {
+  name: string;
+  content: string;
+  base64?: boolean;
+  gzip?: boolean;
+}
+
 /** Body of `POST /api/imports`: files or a connection. */
 export interface ImportRequest {
   source: string;
   site_id?: string;
-  files?: { name: string; content: string; base64?: boolean }[];
+  files?: ImportFile[];
   connection?: Record<string, string>;
   /** IANA zone of maintenance windows whose source does not say it (ADR-0151). */
   time_zone?: string;

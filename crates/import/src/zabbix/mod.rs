@@ -43,6 +43,7 @@ impl Source for Zabbix {
             name: "Zabbix",
             extensions: &["yaml", "yml", "xml", "json"],
             many_files: true,
+            max_bytes: crate::source::MAX_BYTES,
             connect: vec![
                 Field {
                     key: "url",

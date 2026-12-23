@@ -23,6 +23,7 @@ const SOURCES = {
       name: "Example tool",
       extensions: ["yaml"],
       many_files: true,
+      max_bytes: 1000,
       connect: [
         {
           key: "url",
@@ -224,6 +225,22 @@ describe("ImportPage", () => {
       time_zone: "UTC",
       files: [{ name: "export.yaml", content: "hosts: []" }],
     });
+  });
+
+  it("refuses files past the tool's limit without sending them", async () => {
+    const fetchMock = stubFetch({
+      "GET /api/imports/sources": { status: 200, body: SOURCES },
+      "GET /api/sites": { status: 200, body: SITES },
+      "GET /api/imports": { status: 200, body: { imports: [] } },
+    });
+    renderPage();
+    const read = await screen.findByRole("button", { name: "Read and preview" });
+    const zone = screen.getByText("Drop your export files here").closest("label")!;
+    const file = new File(["x".repeat(1001)], "export.yaml");
+    fireEvent.drop(zone, { dataTransfer: { files: [file] } });
+    await userEvent.click(read);
+    expect(await screen.findByRole("alert")).toHaveTextContent("These files are too large");
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
   });
 
   it("shows the three lists, leaves out what needs an unticked server, and confirms the rest", async () => {
