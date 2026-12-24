@@ -31,6 +31,7 @@ Guides are also available [in French](fr/README.md).
 - [How to see which addresses and applications use your bandwidth (NetFlow, sFlow, IPFIX)](monitor-traffic-flows.md): Receive NetFlow, sFlow or IPFIX from your routers, firewalls and switches on a relay or the central server, see the largest addresses, applications and interfaces over time, and get alerted when one address uses too much.
 - [How to know what each server is made of and what it runs](hardware-and-software-inventory.md): See the model, serial number, processors, memory, disks, network cards, BIOS, installed software, services, Windows features and licences of every server, find which servers have an old OpenSSL, follow changes over time and export them as CSV.
 - [How to keep packages out of updates](exclude-packages-from-updates.md): Leave a kernel, a database or an app at its version when MonitorFlow updates your Linux and Windows servers: exclusions per site, per server and per campaign, with nothing written on the servers.
+- [How to see your Wazuh agents, vulnerabilities and alerts in MonitorFlow](wazuh.md): Connect Wazuh with a read-only account: find the servers without a Wazuh agent, get alerted when an agent stops or a serious security alert arrives, and read each server's vulnerabilities next to its monitoring.
 - [How to see which checks a server is missing](recommended-checks.md): Let the agent find the services, ports and network shares each server runs, add the checks they need in one click from the server's page, and choose how often agents look.
 
 ## Databases
