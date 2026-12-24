@@ -66661,6 +66661,113 @@
         }
       }
     },
+    "/api/v1/wazuh/agents": {
+      "get": {
+        "tags": [
+          "wazuh"
+        ],
+        "summary": "List Wazuh's agents",
+        "description": "Every agent the connection's account sees, by name, with the server it\nis on. Read from MonitorFlow. Global administrators only, as it names\nevery customer's machines.",
+        "operationId": "list_wazuh_agents",
+        "responses": {
+          "200": {
+            "description": "The agents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WazuhAgentList"
+                },
+                "example": {
+                  "agents": [
+                    {
+                      "addresses": [
+                        "192.0.2.4"
+                      ],
+                      "id": "001",
+                      "last_keep_alive": "2026-12-24T09:29:51Z",
+                      "name": "web-01",
+                      "platform": "debian",
+                      "server_id": "0d3f6a52-8c1b-4e7d-9a20-5b6c7d8e9f01",
+                      "server_name": "web-01",
+                      "status": "active",
+                      "version": "4.14.12"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a global administrator: `forbidden`; `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/wazuh/connection": {
       "get": {
         "tags": [
@@ -67189,6 +67296,456 @@
           },
           "409": {
             "description": "`conflict`: `{}` was sent and no connection is set up; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/wazuh/links/confirm": {
+      "post": {
+        "tags": [
+          "wazuh"
+        ],
+        "summary": "Confirm probable agents",
+        "description": "With several customers, an agent of the same name whose address the\nserver does not report is only probably its own: `to_confirm`, and\nnothing of it is shown. This confirms the `candidate` of each server.\nGlobal administrators only. Audited as `wazuh.link.confirm`.",
+        "operationId": "confirm_wazuh_links",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WazuhConfirmRequest"
+              },
+              "example": {
+                "server_ids": [
+                  "0d3f6a52-8c1b-4e7d-9a20-5b6c7d8e9f01"
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "How many were confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WazuhConfirmed"
+                },
+                "example": {
+                  "confirmed": 1
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`: more than 5,000 servers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a global administrator: `forbidden`; `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`conflict`: no connection is set up; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/wazuh/links/{server_id}": {
+      "put": {
+        "tags": [
+          "wazuh"
+        ],
+        "summary": "Choose a server's Wazuh agent",
+        "description": "`linked` with an `agent_id`, `none` when no agent of Wazuh is this\nserver's, or `excluded` when none is expected on it. What a person\nchose wins over names and addresses, and follows an agent reinstalled\nunder the same name. An agent matched automatically to another server\nmoves here. Global administrators only. Audited as\n`wazuh.link.update`. Safe to repeat.",
+        "operationId": "put_wazuh_link",
+        "parameters": [
+          {
+            "name": "server_id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WazuhLinkRequest"
+              },
+              "examples": {
+                "excluded": {
+                  "summary": "No agent expected",
+                  "value": {
+                    "state": "excluded"
+                  }
+                },
+                "linked": {
+                  "summary": "This agent",
+                  "value": {
+                    "agent_id": "001",
+                    "state": "linked"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The server as it stands now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WazuhServer"
+                },
+                "example": {
+                  "agent": {
+                    "id": "001",
+                    "last_keep_alive": "2026-12-24T09:29:51Z",
+                    "name": "web-01",
+                    "version": "4.14.12"
+                  },
+                  "alerts": {
+                    "critical": 0,
+                    "high": 1
+                  },
+                  "candidate": null,
+                  "chosen": false,
+                  "customer_id": "4f7d1c2e-0a5b-4c3d-9e8f-1a2b3c4d5e6f",
+                  "customer_name": "Example Industries",
+                  "hostname": "web-01",
+                  "server_id": "0d3f6a52-8c1b-4e7d-9a20-5b6c7d8e9f01",
+                  "site_id": "9a3c1e52-6b7d-4f8e-a1b2-c3d4e5f60718",
+                  "site_name": "paris",
+                  "state": "connected",
+                  "vulnerabilities": {
+                    "critical": 2,
+                    "high": 17,
+                    "low": 9,
+                    "medium": 64
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`: another `state`, a missing `agent_id`, or an agent Wazuh does not have",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a global administrator: `forbidden`; `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such server, or a device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`conflict`: no connection is set up, or the agent was chosen for another server; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "wazuh"
+        ],
+        "summary": "Match a server's agent automatically again",
+        "description": "Forgets what a person chose. Global administrators only. Audited as\n`wazuh.link.delete`.",
+        "operationId": "delete_wazuh_link",
+        "parameters": [
+          {
+            "name": "server_id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Matched by name and address again"
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a global administrator: `forbidden`; `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such server, or no person had chosen",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`conflict`: no connection is set up; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -95145,6 +95702,83 @@
           }
         }
       },
+      "WazuhAgent": {
+        "type": "object",
+        "description": "An agent as Wazuh lists it.",
+        "required": [
+          "id",
+          "name",
+          "addresses",
+          "status"
+        ],
+        "properties": {
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_keep_alive": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "server_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The server it is on; `null` when none, or only probably."
+          },
+          "server_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`active`, `disconnected`, `never_connected` or `pending`."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "WazuhAgentList": {
+        "type": "object",
+        "description": "Body of `GET /api/wazuh/agents`.",
+        "required": [
+          "agents"
+        ],
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WazuhAgent"
+            },
+            "description": "By name."
+          }
+        }
+      },
       "WazuhAlert": {
         "type": "object",
         "description": "One serious alert of an agent.",
@@ -95263,6 +95897,39 @@
           "trusted": {
             "type": "boolean",
             "description": "Whether the central server's authorities trust it for this address."
+          }
+        }
+      },
+      "WazuhConfirmRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/wazuh/links/confirm`.",
+        "required": [
+          "server_ids"
+        ],
+        "properties": {
+          "server_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Servers to confirm; those not `to_confirm` are left as they are."
+          }
+        },
+        "additionalProperties": false
+      },
+      "WazuhConfirmed": {
+        "type": "object",
+        "description": "Body of the answer of `POST /api/wazuh/links/confirm`.",
+        "required": [
+          "confirmed"
+        ],
+        "properties": {
+          "confirmed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many servers were confirmed.",
+            "minimum": 0
           }
         }
       },
@@ -95424,6 +96091,27 @@
             "description": "The version of Wazuh, when the server API said it."
           }
         }
+      },
+      "WazuhLinkRequest": {
+        "type": "object",
+        "description": "Body of `PUT /api/wazuh/links/{server_id}`.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An `id` of `GET /api/wazuh/agents`, with `linked` only."
+          },
+          "state": {
+            "type": "string",
+            "description": "`linked` to `agent_id`, `none` (no agent is this server's) or\n`excluded` (no agent is expected here)."
+          }
+        },
+        "additionalProperties": false
       },
       "WazuhReading": {
         "type": "object",
