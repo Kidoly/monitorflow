@@ -7,11 +7,13 @@ use serde_json::{json, Value};
 use utoipa::OpenApi;
 
 use super::openapi::{Common, ErrorBody};
-use super::wazuh;
+use super::{wazuh, wazuh_servers};
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(get_wazuh_connection, put_wazuh_connection, delete_wazuh_connection, test_wazuh_connection),
+    paths(get_wazuh_connection, put_wazuh_connection, delete_wazuh_connection, test_wazuh_connection,
+          list_wazuh_servers,
+          get_server_wazuh, list_server_wazuh_vulnerabilities, list_server_wazuh_alerts),
     components(schemas(ErrorBody)),
     modifiers(&Common),
     tags((name = "wazuh", description = "Wazuh beside monitoring: MonitorFlow reads a Wazuh deployment, \
@@ -21,7 +23,13 @@ whose role has the policy `agents_read_agents`, and optionally the indexer (port
 may read `wazuh-alerts-*` and `wazuh-states-vulnerabilities-*` (4.x) or `wazuh-findings-v5-*` and \
 `wazuh-states-vulnerabilities*` (5.x). Passwords are write-only: they are sealed at rest and never \
 answered. Certificates are always checked, by the central server's authorities or by a SHA-256 fingerprint \
-the test shows and the connection keeps."))
+the test shows and the connection keeps.\n\n\
+Every two minutes MonitorFlow lists the agents, matches each to a server, and writes gauges about the server: \
+`monitorflow_wazuh_agent_connected` (0 or 1, once the agent was seen connected and while the server runs), \
+`monitorflow_wazuh_alerts` (instances `high`, levels 12 to 14 or `high`, and `critical`, level 15 or \
+`critical`: alerts of the last hour, without those of the vulnerability detector) and \
+`monitorflow_wazuh_vulnerabilities` (instances `critical`, `high`, `medium`, `low`). Built-in thresholds open \
+incidents on the first two; change them like any other."))
 )]
 pub(super) struct Doc;
 
@@ -157,3 +165,134 @@ fn delete_wazuh_connection() {}
         (status = 409, description = "`conflict`: `{}` was sent and no connection is set up", body = ErrorBody),
     ))]
 fn test_wazuh_connection() {}
+
+fn coverage() -> Value {
+    json!({
+        "server_id": "0d3f6a52-8c1b-4e7d-9a20-5b6c7d8e9f01",
+        "hostname": "web-01",
+        "site_id": "9a3c1e52-6b7d-4f8e-a1b2-c3d4e5f60718",
+        "site_name": "paris",
+        "customer_id": "4f7d1c2e-0a5b-4c3d-9e8f-1a2b3c4d5e6f",
+        "customer_name": "Example Industries",
+        "state": "connected",
+        "chosen": false,
+        "agent": {
+            "id": "001",
+            "name": "web-01",
+            "version": "4.14.12",
+            "last_keep_alive": "2026-12-24T09:29:51Z",
+        },
+        "candidate": null,
+        "vulnerabilities": {"critical": 2, "high": 17, "medium": 64, "low": 9},
+        "alerts": {"critical": 0, "high": 1},
+    })
+}
+
+/// `more` with how fresh Wazuh's data is.
+fn reading(more: Value) -> Value {
+    let mut body = json!({
+        "enabled": true,
+        "read_at": "2026-12-24T09:30:00Z",
+        "failing_since": null,
+        "indexer": true,
+        "indexer_failing_since": null,
+        "outage_since": null,
+        "dashboard_url": "https://wazuh.example.com",
+    });
+    if let (Some(body), Value::Object(more)) = (body.as_object_mut(), more) {
+        body.extend(more);
+    }
+    body
+}
+
+/// List servers and what Wazuh says of them
+///
+/// Every server with an agent of MonitorFlow, by name: whether its Wazuh
+/// agent is connected, disconnected or was never connected, or why none is
+/// known, with its vulnerabilities by severity and its serious alerts of
+/// the last hour. Read from MonitorFlow, as of `read_at`. Nothing of an
+/// agent is shown before its match is sure.
+///
+/// **Who**: any role, for the sites it covers. **Area**: `servers`.
+#[utoipa::path(get, path = "/api/v1/wazuh/servers", tag = "wazuh",
+    responses(
+        (status = 200, description = "The servers", body = wazuh_servers::ServerList, example = json!(reading(json!({
+            "servers": [coverage()],
+        })))),
+        (status = 403, description = "`forbidden`: no role; `api_key_scope`", body = ErrorBody),
+    ))]
+fn list_wazuh_servers() {}
+
+/// Read a server's Wazuh agent
+///
+/// The same as in the list of servers, for one. `server` is `null` when
+/// Wazuh is not connected, and for a device.
+///
+/// **Who**: any role on the server's site. **Area**: `servers`.
+#[utoipa::path(get, path = "/api/v1/servers/{id}/wazuh", tag = "wazuh",
+    params(("id" = uuid::Uuid, Path, description = "The server")),
+    responses(
+        (status = 200, description = "Its agent and counts", body = wazuh_servers::ServerState, example = json!(reading(json!({
+            "server": coverage(),
+        })))),
+        (status = 404, description = "No such server, or outside the key's reach: `not_found`", body = ErrorBody),
+    ))]
+fn get_server_wazuh() {}
+
+/// List a server's worst vulnerabilities
+///
+/// The 50 worst, by severity then CVSS score, read from the Wazuh indexer
+/// now; `total` says how many there are. Never stored by MonitorFlow.
+///
+/// **Who**: any role on the server's site. **Area**: `servers`.
+#[utoipa::path(get, path = "/api/v1/servers/{id}/wazuh/vulnerabilities", tag = "wazuh",
+    params(("id" = uuid::Uuid, Path, description = "The server")),
+    responses(
+        (status = 200, description = "Its vulnerabilities", body = wazuh_servers::VulnerabilityList, example = json!({
+            "vulnerabilities": [{
+                "id": "CVE-2022-1271",
+                "severity": "high",
+                "score": 8.8,
+                "package": "gzip",
+                "version": "1.10-4",
+                "condition": "Package less than 1.10-4+deb11u1",
+                "detected_at": "2026-12-24T05:06:13.548Z",
+                "published_at": "2022-08-31T16:15:09Z",
+                "reference": "https://cti.wazuh.com/vulnerabilities/cves/CVE-2022-1271",
+            }],
+            "total": 1,
+        })),
+        (status = 404, description = "No such server, or outside the key's reach: `not_found`", body = ErrorBody),
+        (status = 409, description = "`conflict`: Wazuh or its indexer is not connected, or no agent is known for this server", body = ErrorBody),
+        (status = 502, description = "`wazuh_unavailable`: the indexer refused or did not answer", body = ErrorBody),
+    ))]
+fn list_server_wazuh_vulnerabilities() {}
+
+/// List a server's latest serious alerts
+///
+/// The latest 50 high and critical alerts of the last 7 days, newest
+/// first, read from the Wazuh indexer now, without the original log lines.
+/// Alerts of the vulnerability detector are left out: see the
+/// vulnerabilities. Never stored by MonitorFlow.
+///
+/// **Who**: any role on the server's site. **Area**: `servers`.
+#[utoipa::path(get, path = "/api/v1/servers/{id}/wazuh/alerts", tag = "wazuh",
+    params(("id" = uuid::Uuid, Path, description = "The server")),
+    responses(
+        (status = 200, description = "Its alerts", body = wazuh_servers::AlertList, example = json!({
+            "alerts": [{
+                "at": "2026-12-24T08:12:40.101Z",
+                "severity": "high",
+                "level": 12,
+                "title": "Multiple authentication failures followed by a success",
+                "rule_id": "40112",
+                "techniques": ["T1078", "T1110"],
+            }],
+            "total": 1,
+            "days": 7,
+        })),
+        (status = 404, description = "No such server, or outside the key's reach: `not_found`", body = ErrorBody),
+        (status = 409, description = "`conflict`: Wazuh or its indexer is not connected, or no agent is known for this server", body = ErrorBody),
+        (status = 502, description = "`wazuh_unavailable`: the indexer refused or did not answer", body = ErrorBody),
+    ))]
+fn list_server_wazuh_alerts() {}

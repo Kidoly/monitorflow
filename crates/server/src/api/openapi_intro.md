@@ -79,6 +79,7 @@ Every error answers with a status and a JSON body:
 | `metrics_unavailable` | 502 | The metrics database is unreachable, failing or not configured |
 | `logs_unavailable` | 502 | The logs database is unreachable, failing or not configured |
 | `psa_unavailable` | 502 | HaloPSA refused or did not answer; `error` says why, in its words |
+| `wazuh_unavailable` | 502 | Wazuh refused or did not answer; `error` says why |
 | `metrics_timeout` | 504 | The metrics database did not answer in time |
 | `logs_timeout` | 504 | The logs database did not answer in time |
 | `files_off`, `agent_offline`, `agent_busy`, `files_session_closed`, `exists`, `permission_denied`, `not_text`, `too_large`, `cross_device`, `not_a_file`, `not_a_folder`, `not_empty`, `files_failed` | 403 to 503 | The files of a server could not be read or changed; each files operation lists the codes it answers |
