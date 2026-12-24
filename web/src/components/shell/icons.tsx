@@ -53,6 +53,8 @@ const PATHS = {
       <path d="M1.5 13.5c.5-2.5 2.3-4 4.5-4s4 1.5 4.5 4M11 3a2.5 2.5 0 0 1 0 5M12.5 9.7c1.2.6 1.9 1.9 2 3.8" />
     </>
   ),
+  // A shield: security, what Wazuh sees.
+  shield: <path d="M8 2l5 2v3.5c0 3-2 5.2-5 6.5-3-1.3-5-3.5-5-6.5V4zM6 7.8l1.5 1.5L10.3 6.5" />,
   update: <path d="M8 13V3M4 7l4-4 4 4M3 13h10" />,
   signIn: <path d="M9 2h4v12H9M2 8h8M7 5l3 3-3 3" />,
   ai: <path d="M8 2l1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.5-1.5z" />,
