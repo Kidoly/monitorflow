@@ -35,6 +35,9 @@ pub fn incident(metric: &str, severity: &str, open: bool, value: f64, threshold:
     if let Some(sentence) = sentence {
         return with_conditions(sentence, threshold);
     }
+    if let Some(sentence) = wazuh(short, value, open) {
+        return sentence;
+    }
     if short.ends_with("_status") {
         return script_status(value, open);
     }
@@ -73,6 +76,31 @@ fn side(comparison: Comparison) -> &'static str {
         Comparison::Lt => "below",
         Comparison::Le => "at or below",
     }
+}
+
+/// What Wazuh says of a server (ADR-0247), for its agent and its alerts.
+fn wazuh(short: &str, value: f64, open: bool) -> Option<String> {
+    Some(match (short, open) {
+        ("wazuh_agent_connected", true) => {
+            "The Wazuh agent is disconnected while the server runs".into()
+        }
+        ("wazuh_agent_connected", false) => {
+            "The Wazuh agent was disconnected while the server ran".into()
+        }
+        ("wazuh_alerts", true) => {
+            format!(
+                "{} in the last hour",
+                plural(value as u64, "serious Wazuh alert")
+            )
+        }
+        ("wazuh_alerts", false) => {
+            format!(
+                "Peaked at {} in an hour",
+                plural(value as u64, "serious Wazuh alert")
+            )
+        }
+        _ => return None,
+    })
 }
 
 /// ", while 1 more condition holds" for a rule joined with others.
@@ -357,6 +385,31 @@ mod tests {
 
     fn rule(comparison: &str, warning: f64, critical: Option<f64>) -> Value {
         json!({"comparison": comparison, "warning": warning, "critical": critical})
+    }
+
+    #[test]
+    fn wazuh_reads_as_words() {
+        let of = |metric: &str, open, value| {
+            incident(
+                &format!("monitorflow_{metric}"),
+                "warning",
+                open,
+                value,
+                &json!({}),
+            )
+        };
+        assert_eq!(
+            of("wazuh_agent_connected", true, 0.0),
+            "The Wazuh agent is disconnected while the server runs"
+        );
+        assert_eq!(
+            of("wazuh_alerts", true, 1.0),
+            "1 serious Wazuh alert in the last hour"
+        );
+        assert_eq!(
+            of("wazuh_alerts", false, 12.0),
+            "Peaked at 12 serious Wazuh alerts in an hour"
+        );
     }
 
     #[test]

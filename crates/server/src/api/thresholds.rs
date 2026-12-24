@@ -1317,6 +1317,30 @@ mod tests {
                     Some(0.2)
                 ),
                 (memory, None, Origin::Default, None, true, Some(0.10)),
+                (
+                    "monitorflow_wazuh_agent_connected".into(),
+                    None,
+                    Origin::Default,
+                    None,
+                    true,
+                    Some(1.0)
+                ),
+                (
+                    "monitorflow_wazuh_alerts".into(),
+                    some("critical"),
+                    Origin::Default,
+                    None,
+                    true,
+                    None
+                ),
+                (
+                    "monitorflow_wazuh_alerts".into(),
+                    some("high"),
+                    Origin::Default,
+                    None,
+                    true,
+                    Some(0.0)
+                ),
             ]
         );
         let defaults = effective_thresholds(&[], &ServerTags::default());

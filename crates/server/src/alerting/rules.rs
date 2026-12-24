@@ -436,6 +436,41 @@ pub fn builtin_defaults() -> Vec<Rule> {
             None,
             10,
         ),
+        // What Wazuh says of a server (ADR-0247). Counts and states: no
+        // margin around the limit.
+        Rule {
+            hysteresis: 0.0,
+            ..rule(
+                "monitorflow_wazuh_agent_connected",
+                None,
+                Comparison::Lt,
+                Some(1.0),
+                None,
+                30,
+            )
+        },
+        Rule {
+            hysteresis: 0.0,
+            ..rule(
+                "monitorflow_wazuh_alerts",
+                Some("critical"),
+                Comparison::Gt,
+                None,
+                Some(0.0),
+                0,
+            )
+        },
+        Rule {
+            hysteresis: 0.0,
+            ..rule(
+                "monitorflow_wazuh_alerts",
+                Some("high"),
+                Comparison::Gt,
+                Some(0.0),
+                None,
+                0,
+            )
+        },
     ]
 }
 
@@ -585,6 +620,19 @@ mod tests {
             (wait.warning, wait.critical, wait.duration_s),
             (Some(0.2), None, 600)
         );
+        let agent = rules
+            .lookup("monitorflow_wazuh_agent_connected", "")
+            .unwrap();
+        assert_eq!((agent.warning, agent.duration_s), (Some(1.0), 1800));
+        let alerts = |instance| rules.lookup("monitorflow_wazuh_alerts", instance).unwrap();
+        assert_eq!(
+            (alerts("critical").warning, alerts("critical").critical),
+            (None, Some(0.0))
+        );
+        assert_eq!(
+            (alerts("high").warning, alerts("high").critical),
+            (Some(0.0), None)
+        );
     }
 
     #[test]
@@ -606,7 +654,9 @@ mod tests {
         assert_eq!(warning(&rules, DISK, "/"), Some(0.7));
         assert_eq!(warning(&rules, CPU, "total"), Some(0.6));
         assert_eq!(rules.lookup("monitorflow_memory_available_ratio", ""), None);
-        assert_eq!(rules.enabled().count(), 3);
+        // Of the defaults, the wait of disks and what Wazuh says are left.
+        let left = builtin_defaults().len() - 3;
+        assert_eq!(rules.enabled().count(), 2 + left);
     }
 
     #[test]
