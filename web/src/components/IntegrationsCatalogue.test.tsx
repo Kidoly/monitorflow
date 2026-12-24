@@ -69,12 +69,14 @@ describe("IntegrationsCatalogue", () => {
     expect(within(configured).getByRole("link", { name: /HaloPSA/ })).toHaveTextContent("Connected as MonitorFlow");
   });
 
-  it("tells a customer's administrator who sets up HaloPSA", async () => {
+  it("tells a customer's administrator who sets up HaloPSA and Wazuh", async () => {
     const fetchMock = stubFetch({ "GET /api/integrations": noWebhooks });
     page(customerAdmin);
-    expect(await screen.findByText("A global administrator sets it up.")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /HaloPSA/ })).not.toBeInTheDocument();
-    expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain("/api/psa/connection");
+    expect(await screen.findAllByText("A global administrator sets it up.")).toHaveLength(2);
+    expect(screen.queryByRole("link", { name: /HaloPSA|Wazuh/ })).not.toBeInTheDocument();
+    const asked = fetchMock.mock.calls.map(([url]) => url);
+    expect(asked).not.toContain("/api/psa/connection");
+    expect(asked).not.toContain("/api/wazuh/connection");
   });
 
   it("speaks French", async () => {

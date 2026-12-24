@@ -3,8 +3,9 @@
 import { t } from "@/i18n";
 import { type PsaConnection, api } from "@/lib/api";
 import { administersEverything, isAdministrator, useMe } from "@/lib/me";
-import { HALOPSA_PATH, WEBHOOKS_PATH } from "@/lib/routes";
+import { HALOPSA_PATH, WAZUH_SETTINGS_PATH, WEBHOOKS_PATH } from "@/lib/routes";
 import { usePolledData } from "@/lib/usePolledData";
+import { wazuhStatus } from "@/lib/wazuh";
 
 import { Card, ListRow, RowList } from "./fleetSettings/ui/Card";
 import fleet from "./fleetSettings/Fleet.module.css";
@@ -50,6 +51,7 @@ export function IntegrationsCatalogue() {
   const global = administersEverything(me);
   const webhooks = usePolledData(api.integrations, { enabled: admin });
   const psa = usePolledData(api.psaConnection, { enabled: global });
+  const wazuh = usePolledData(api.wazuhConnection, { enabled: global });
   if (!admin) {
     return (
       <NoPermission title={t("integrations.needAdmin")}>{t("integrations.needAdminBody")}</NoPermission>
@@ -62,6 +64,14 @@ export function IntegrationsCatalogue() {
       about: t("psa.catalogue.halopsaAbout"),
       href: global ? HALOPSA_PATH : undefined,
       status: psaStatus(psa.data?.connection),
+      note: global ? undefined : t("psa.catalogue.globalOnly"),
+    },
+    {
+      id: "wazuh",
+      name: t("wazuh.name"),
+      about: t("wazuh.about"),
+      href: global ? WAZUH_SETTINGS_PATH : undefined,
+      status: wazuhStatus(wazuh.data?.connection),
       note: global ? undefined : t("psa.catalogue.globalOnly"),
     },
     {
