@@ -20,6 +20,8 @@ pub const SEALED: &[Column] = &[
     Column::WebPushKeys,
     Column::CloudCredentials,
     Column::PackageRepositories,
+    Column::WazuhApi,
+    Column::WazuhIndexer,
 ];
 
 #[derive(Debug, thiserror::Error)]

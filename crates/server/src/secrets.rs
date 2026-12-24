@@ -96,6 +96,9 @@ pub enum Column {
     CloudCredentials,
     /// A package repository's login and password (ADR-0238).
     PackageRepositories,
+    /// The passwords of the Wazuh connection (ADR-0247).
+    WazuhApi,
+    WazuhIndexer,
 }
 
 impl Column {
@@ -117,6 +120,8 @@ impl Column {
             Self::WebPushKeys => "web_push_keys.private_key",
             Self::CloudCredentials => "cloud_credentials.secret",
             Self::PackageRepositories => "package_repositories.secret",
+            Self::WazuhApi => "wazuh_connections.api_password",
+            Self::WazuhIndexer => "wazuh_connections.indexer_password",
         }
     }
 
