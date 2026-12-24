@@ -59,6 +59,7 @@ import * as snmp from "./snmp";
 import * as ui from "./ui";
 import * as users from "./users";
 import * as virtualization from "./virtualization";
+import * as wazuh from "./wazuh";
 
 // One file per area of the interface, English and French side by side.
 // An area added here is typed into `MessageKey`.
@@ -122,6 +123,7 @@ export const en = {
   ui: ui.en,
   users: users.en,
   virtualization: virtualization.en,
+  wazuh: wazuh.en,
 };
 
 export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
@@ -184,4 +186,5 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   ui: ui.fr,
   users: users.fr,
   virtualization: virtualization.fr,
+  wazuh: wazuh.fr,
 };

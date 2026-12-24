@@ -42,6 +42,8 @@ export interface Me {
   multi_customer?: boolean;
   /** Whether the user sees more than one site; read it with `useMultiSite`. */
   multi_site?: boolean;
+  /** Whether a Wazuh is connected and on (ADR-0247), which alone shows its page and its tabs. */
+  wazuh?: boolean;
   /** The sign-in provider that keeps the person's password; null for a password kept here (ADR-0145). */
   provider?: AccountProvider | null;
 }
@@ -4799,6 +4801,165 @@ export interface IntegrationDeliveryList {
 /** One event by its ID, or every event from `from` to `to` (now when absent). */
 export type IntegrationReplay = { event_id: string } | { from: string; to?: string };
 
+/** One of the two services of a Wazuh, as saved (ADR-0247); its password is never answered. */
+export interface WazuhSide {
+  url: string;
+  user: string;
+  /** SHA-256 of the certificate trusted by hand; null when the system's authorities vouch for it. */
+  fingerprint: string | null;
+  /** Why the saved password cannot be used; null while it can. */
+  password_error: string | null;
+  last_success_at: string | null;
+  error: string | null;
+  error_reason: WazuhReason | null;
+  failing_since: string | null;
+}
+
+/** The kind of refusal behind an error of Wazuh. */
+export type WazuhReason = "connect" | "timeout" | "certificate" | "login" | "permission" | "no_agents" | "answer" | "secret";
+
+export interface WazuhConnection {
+  enabled: boolean;
+  /** The server API, port 55000. */
+  api: WazuhSide;
+  /** The indexer, port 9200: alerts and vulnerabilities. */
+  indexer: WazuhSide | null;
+  dashboard_url: string | null;
+  version: string | null;
+  /** Since when most agents have been lost at once. */
+  outage_since: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WazuhSideRequest {
+  url: string;
+  user: string;
+  /** Empty keeps the stored one, for the same address. */
+  password: string;
+  fingerprint: string | null;
+}
+
+export interface WazuhConnectionRequest {
+  enabled: boolean;
+  api: WazuhSideRequest;
+  indexer: WazuhSideRequest | null;
+  dashboard_url: string | null;
+}
+
+export interface WazuhSideTest {
+  ok: boolean;
+  reason: WazuhReason | null;
+  error: string | null;
+  /** The certificate it presented, when it was read. */
+  certificate: { fingerprint: string; subject: string; expires_at: number; trusted: boolean } | null;
+}
+
+/** `POST /api/wazuh/connection/test`. */
+export interface WazuhTest {
+  api: WazuhSideTest;
+  indexer: WazuhSideTest | null;
+  version: string | null;
+  agents: number | null;
+}
+
+/** What Wazuh's data rests on. */
+export interface WazuhReading {
+  enabled: boolean;
+  read_at: string | null;
+  failing_since: string | null;
+  indexer: boolean;
+  indexer_failing_since: string | null;
+  outage_since: string | null;
+  dashboard_url: string | null;
+}
+
+export type WazuhState = "connected" | "disconnected" | "never_connected" | "missing" | "ambiguous" | "to_confirm" | "excluded";
+
+export interface WazuhServerAgent {
+  id: string;
+  name: string;
+  version: string | null;
+  last_keep_alive: string | null;
+}
+
+export interface WazuhServer {
+  server_id: string;
+  hostname: string;
+  site_id: string;
+  site_name: string;
+  customer_id: string;
+  customer_name: string;
+  state: WazuhState;
+  /** Whether a person decided. */
+  chosen: boolean;
+  agent: WazuhServerAgent | null;
+  /** The agent it probably is, for global administrators. */
+  candidate: WazuhServerAgent | null;
+  vulnerabilities: { critical: number; high: number; medium: number; low: number } | null;
+  /** Serious alerts of the last hour. */
+  alerts: { critical: number; high: number } | null;
+}
+
+/** `GET /api/wazuh/servers`. */
+export interface WazuhServerList extends WazuhReading {
+  servers: WazuhServer[];
+}
+
+/** `GET /api/servers/{id}/wazuh`. */
+export interface WazuhServerState extends WazuhReading {
+  server: WazuhServer | null;
+}
+
+export interface WazuhAgent {
+  id: string;
+  name: string;
+  addresses: string[];
+  status: string;
+  version: string | null;
+  platform: string | null;
+  last_keep_alive: string | null;
+  /** The server it is on, when matched. */
+  server_id: string | null;
+  server_name: string | null;
+}
+
+export interface WazuhVulnerability {
+  id: string;
+  severity: string;
+  score: number | null;
+  package: string;
+  version: string;
+  condition: string;
+  detected_at: string | null;
+  published_at: string | null;
+  reference: string | null;
+}
+
+export interface WazuhVulnerabilities {
+  vulnerabilities: WazuhVulnerability[];
+  total: number;
+}
+
+export interface WazuhAlert {
+  at: string | null;
+  severity: string;
+  level: number | null;
+  title: string;
+  rule_id: string;
+  techniques: string[];
+}
+
+export interface WazuhAlerts {
+  alerts: WazuhAlert[];
+  total: number;
+  /** How many days back they were looked for. */
+  days: number;
+}
+
+/** What a person decides of a server's agent. */
+export type WazuhLink = { state: "linked"; agent_id: string } | { state: "none" | "excluded" };
+
 /** The PSA connection of `GET /api/psa/connection` (ADR-0164, ADR-0166). Never its secret. */
 export interface PsaConnection {
   kind: "halopsa";
@@ -6597,6 +6758,29 @@ export const api = {
     }),
   unlinkPsaAsset: (server: string) =>
     request<void>(`/api/psa/asset-links/${encodeURIComponent(server)}`, { method: "DELETE" }),
+  /** Wazuh (ADR-0247): global administrators set it up, everyone reads their servers. */
+  wazuhConnection: (signal?: AbortSignal) =>
+    request<{ connection: WazuhConnection | null }>("/api/wazuh/connection", { signal }),
+  saveWazuhConnection: (body: WazuhConnectionRequest) =>
+    request<WazuhConnection>("/api/wazuh/connection", { method: "PUT", body }),
+  deleteWazuhConnection: () => request<void>("/api/wazuh/connection", { method: "DELETE" }),
+  testWazuhConnection: (body: WazuhConnectionRequest) =>
+    request<WazuhTest>("/api/wazuh/connection/test", { method: "POST", body }),
+  wazuhServers: (signal?: AbortSignal) => request<WazuhServerList>("/api/wazuh/servers", { signal }),
+  wazuhAgents: (signal?: AbortSignal) => request<{ agents: WazuhAgent[] }>("/api/wazuh/agents", { signal }),
+  linkWazuhAgent: (server: string, link: WazuhLink) =>
+    request<WazuhServer>(`/api/wazuh/links/${encodeURIComponent(server)}`, { method: "PUT", body: link }),
+  /** Gives a server back to the matching by name and address. */
+  unlinkWazuhAgent: (server: string) =>
+    request<void>(`/api/wazuh/links/${encodeURIComponent(server)}`, { method: "DELETE" }),
+  confirmWazuhAgents: (servers: string[]) =>
+    request<{ confirmed: number }>("/api/wazuh/links/confirm", { method: "POST", body: { server_ids: servers } }),
+  serverWazuh: (server: string, signal?: AbortSignal) =>
+    request<WazuhServerState>(`/api/servers/${encodeURIComponent(server)}/wazuh`, { signal }),
+  serverWazuhVulnerabilities: (server: string, signal?: AbortSignal) =>
+    request<WazuhVulnerabilities>(`/api/servers/${encodeURIComponent(server)}/wazuh/vulnerabilities`, { signal }),
+  serverWazuhAlerts: (server: string, signal?: AbortSignal) =>
+    request<WazuhAlerts>(`/api/servers/${encodeURIComponent(server)}/wazuh/alerts`, { signal }),
   syncPsaAssets: () => request<{ queued: number }>("/api/psa/asset-links/sync", { method: "POST" }),
   testPsaConnection: (body: PsaConnectionRequest) =>
     request<PsaConnectionTest>("/api/psa/connection/test", { method: "POST", body }),

@@ -25,6 +25,8 @@ import { formatSeconds } from "@/lib/format";
 import { type RuleErrors, type RuleForm, describeRule, formOfRule, kindOf, requestOf, ruleRequest } from "@/lib/rules";
 import type { RuleKind } from "@/lib/api";
 import { defaultTimeoutMs, every } from "@/lib/intervals";
+import { METRIC_PREFIX } from "@/lib/metrics";
+import { WAZUH_READ_MS } from "@/lib/wazuh";
 import {
   type ApplyTo,
   type RuleChange,
@@ -128,7 +130,9 @@ export function SensorConfiguration({
         title={t("sensors.config.title")}
         actions={actions}
         facts={[
-          ...facts(data, sensor, instance, rule, shape, format),
+          ...(!sensor && metric.startsWith(`${METRIC_PREFIX}wazuh_`)
+            ? wazuhFacts(rule, shape, format, data.thresholds === null)
+            : facts(data, sensor, instance, rule, shape, format)),
           ...richer
             .filter((r) => r.enabled)
             .map((r) => ({ label: t("rules.sensor.also"), value: describeRule(shapeOf(sensors, metric, r.instance), r) })),
@@ -189,6 +193,15 @@ function facts(
     ...(sensor ? [{ label: t("sensors.config.appliesFrom"), value: ruleLabel(sensor, rule, perInstance(sensor, instance)) }] : []),
     // Up to date is the normal state: only waiting or out of date is a fact worth a line.
     ...(data.config && !data.config.in_sync ? [configurationFact(data.config)] : []),
+  ];
+}
+
+/** Wazuh's readings come from no check of MonitorFlow (ADR-0247). */
+function wazuhFacts(rule: EffectiveThreshold | undefined, shape: Shape, format: (v: number) => string, failed: boolean): Fact[] {
+  return [
+    { label: t("sensors.config.kind"), value: t("wazuh.name") },
+    { label: t("sensors.config.howOften"), value: every(WAZUH_READ_MS) },
+    ...alertFacts(rule, shape, format, failed, WAZUH_READ_MS),
   ];
 }
 

@@ -66,6 +66,9 @@ export const BUILTIN_METRICS = [
   "net_transmit_drops_per_second",
   "flow_bits_per_second",
   "flow_address_bits_per_second",
+  "wazuh_agent_connected",
+  "wazuh_alerts",
+  "wazuh_vulnerabilities",
 ] as const;
 
 type BuiltinMetric = (typeof BUILTIN_METRICS)[number];

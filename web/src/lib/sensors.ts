@@ -155,6 +155,8 @@ export function sensorOf(sensors: EffectiveSensor[], metric: string): EffectiveS
 export function seriesTitle(sensor: EffectiveSensor | undefined, metric: string, instance: string): string {
   const shown = instance === "total" ? "" : instance;
   const primary = sensor && primaryMetric(sensor).metric === metric;
+  // Wazuh's counts, whose instance is a severity (ADR-0247).
+  if (shortMetric(metric) === "wazuh_alerts" && (instance === "critical" || instance === "high")) return t(`wazuh.series.alerts.${instance}`);
   // A check from the central server or a relay says which (ADR-0148);
   // an SNMP check with instances of its own names them (ADR-0149).
   if (sensor && primary && sensor.kind === "snmp" && SNMP_PRIMARY[sensor.params.what ?? ""]?.own) {
@@ -195,6 +197,7 @@ export function seriesTitle(sensor: EffectiveSensor | undefined, metric: string,
 export function formatSensorValue(metric: string, value: number | null | undefined): string {
   if (value === null || value === undefined) return "–";
   const short = shortMetric(metric);
+  if (short === "wazuh_agent_connected") return value === 1 ? t("sensors.value.connected") : t("sensors.value.disconnected");
   if (short.endsWith("_active")) return value === 1 ? t("sensors.value.active") : t("sensors.value.inactive");
   if (short.endsWith("oper_up") || short.endsWith("admin_up")) return value === 1 ? t("sensors.value.up") : t("sensors.value.down");
   if (short.endsWith("_on_battery") || short.endsWith("_battery_low")) return value === 1 ? t("sensors.value.yes") : t("sensors.value.no");

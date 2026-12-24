@@ -553,6 +553,7 @@ function eventWords(event: IncidentEvent): string {
 function eventMore(event: IncidentEvent): string | null {
   if (event.kind === "acknowledged") return typeof event.details.note === "string" && event.details.note ? event.details.note : null;
   if (resolvedBy(event)) return null;
+  if (event.details.reason === "no_longer_watched") return t("wazuh.incident.noLongerWatched");
   return typeof event.details.reason === "string" ? event.details.reason.replaceAll("_", " ") : null;
 }
 

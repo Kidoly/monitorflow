@@ -37,6 +37,7 @@ import { thresholdFor } from "@/lib/thresholds";
 import { REFRESH_MS, usePolledData } from "@/lib/usePolledData";
 import { useUrlParams } from "@/lib/urlState";
 import { UUID } from "@/lib/uuid";
+import { wazuhReason } from "@/lib/wazuh";
 import { PHONE, useMediaQuery } from "@/lib/useMediaQuery";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -453,7 +454,7 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
         detail
         title={title}
         tone={TONES[status]}
-        reason={open ? open.reason : data.late}
+        reason={open ? open.reason && wazuhReason(open.reason) : data.late}
         status={
           <>
             <StatusLabel kind="sensor" value={status} />
