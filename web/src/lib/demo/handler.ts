@@ -93,6 +93,7 @@ import { FILES_HOSTS, filesListing, filesPreview, filesRoots } from "./files";
 import { processesList } from "./processes";
 import { registryKey } from "./registry";
 import { servicesList } from "./services";
+import { wazuhAgents, wazuhAlerts, wazuhConnection, wazuhServer, wazuhServers, wazuhVulnerabilities } from "./wazuh";
 
 /** Writes that only read, answered like a GET. */
 const READ_POSTS = new Set([
@@ -483,6 +484,13 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/snmp-lookups$/, () => ({ lookups: SNMP_LOOKUPS })],
   [/^\/api\/snmp-mibs$/, () => ({ mibs: [] })],
   [/^\/api\/psa\/connection$/, () => ({ connection: null })],
+  // Wazuh (ADR-0247): made up like the rest; choosing an agent is refused like every write.
+  [/^\/api\/wazuh\/connection$/, () => ({ connection: wazuhConnection() })],
+  [/^\/api\/wazuh\/servers$/, () => wazuhServers()],
+  [/^\/api\/wazuh\/agents$/, () => wazuhAgents()],
+  [/^\/api\/servers\/([^/]+)\/wazuh$/, ([id]) => wazuhServer(server(id!).id)],
+  [/^\/api\/servers\/([^/]+)\/wazuh\/vulnerabilities$/, ([id]) => wazuhVulnerabilities(server(id!).id)],
+  [/^\/api\/servers\/([^/]+)\/wazuh\/alerts$/, ([id]) => wazuhAlerts(server(id!).id)],
   [/^\/api\/integrations\/([^/]+)\/deliveries$/, () => ({
     deliveries: INCIDENTS.slice(0, 4).map((incident, i) => ({
       id: 100 - i, event_id: fakeHash(incident.id).slice(0, 32), event: "incident.opened", occurred_at: incident.opened_at,
