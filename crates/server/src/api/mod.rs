@@ -389,6 +389,11 @@
 //! | PUT | `/api/psa/asset-links/{server_id}` | global administrator | body [`psa_assets::AssetLinkRequest`]: confirms or chooses the asset, or asks for a new one; audited |
 //! | DELETE | `/api/psa/asset-links/{server_id}` | global administrator | 204, 404 when none; forgets the asset in MonitorFlow only; audited |
 //! | POST | `/api/psa/asset-links/sync` | global administrator | 200 [`psa_assets::SyncQueued`]: linked servers pushed again at the next passes |
+//! | GET | `/api/wazuh/connection` | global administrator | [`wazuh::ConnectionState`]: the Wazuh connection without its passwords, or `null` (ADR-0247) |
+//! | PUT | `/api/wazuh/connection` | global administrator | body [`wazuh::ConnectionRequest`]; sets it up or changes it, an empty password keeps the stored one for the same address; 200 [`wazuh::ConnectionView`]; audited |
+//! | DELETE | `/api/wazuh/connection` | global administrator | 204, 404 when none; audited |
+//! | POST | `/api/wazuh/connection/test` | global administrator | body [`wazuh::ConnectionRequest`], without `api` the stored connection; [`wazuh::TestResult`]: how each service answered and its certificate |
+//! | DELETE | `/api/wazuh/links/{server_id}` | global administrator | 204, 404 when no person had chosen; matches by name and address again; audited |
 //!
 //! # Authentication
 //!
@@ -946,6 +951,7 @@ mod openapi_system;
 mod openapi_tags;
 mod openapi_users;
 mod openapi_virtualization;
+mod openapi_wazuh;
 pub mod own_password;
 pub mod package_sources;
 pub mod packages;
@@ -1008,6 +1014,7 @@ pub mod user_admin;
 pub mod users;
 pub mod v1;
 pub mod virtualization;
+pub mod wazuh;
 pub mod website_checks;
 
 use std::future::Future;
@@ -2119,6 +2126,13 @@ pub fn router(state: ApiState) -> Router {
             get(integrations::deliveries),
         )
         .route("/api/integrations/{id}/replay", post(integrations::replay))
+        .route(
+            "/api/wazuh/connection",
+            get(wazuh::get_connection)
+                .put(wazuh::put_connection)
+                .delete(wazuh::delete_connection),
+        )
+        .route("/api/wazuh/connection/test", post(wazuh::test_connection))
         .route(
             "/api/psa/connection",
             get(psa::get_connection)

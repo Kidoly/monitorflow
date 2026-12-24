@@ -950,6 +950,16 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             });
             assert_eq!(ctx.status(method, path, body).await, StatusCode::FORBIDDEN);
         }
+        // Server-wide: one Wazuh serves every customer (ADR-0247).
+        ("GET", "/api/wazuh/connection")
+        | ("PUT", "/api/wazuh/connection")
+        | ("DELETE", "/api/wazuh/connection")
+        | ("POST", "/api/wazuh/connection/test") => {
+            let body = matches!(method, "PUT" | "POST").then(|| {
+                json!({"api": {"url": "https://wazuh.example.com", "user": "x", "password": "y"}})
+            });
+            assert_eq!(ctx.status(method, path, body).await, StatusCode::FORBIDDEN);
+        }
         // Personal (ADR-0137): only the signed-in person's own preferences,
         // no customer or site in them.
         ("GET", "/api/me/preferences") => {
