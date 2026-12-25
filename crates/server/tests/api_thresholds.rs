@@ -11,6 +11,8 @@ use uuid::Uuid;
 
 const DISK: &str = "monitorflow_disk_used_ratio";
 const MEMORY: &str = "monitorflow_memory_available_ratio";
+const WAZUH_AGENT: &str = "monitorflow_wazuh_agent_connected";
+const WAZUH_ALERTS: &str = "monitorflow_wazuh_alerts";
 const DISKIO: &str = "monitorflow_diskio_wait_seconds";
 #[macro_use]
 mod alert_common;
@@ -88,6 +90,9 @@ db_tests! {
                 (DISK, "default", Value::Null),
                 (DISKIO, "default", Value::Null),
                 (MEMORY, "default", Value::Null),
+                (WAZUH_AGENT, "default", Value::Null),
+                (WAZUH_ALERTS, "default", Value::Null),
+                (WAZUH_ALERTS, "default", Value::Null),
             ]
         );
         assert_eq!(body["thresholds"][1]["critical"], 0.95);
@@ -186,6 +191,9 @@ db_tests! {
                 with_origin(DISK, json!("/data"), "server", true),
                 with_origin(DISKIO, Value::Null, "default", true),
                 with_origin(MEMORY, Value::Null, "site", false),
+                with_origin(WAZUH_AGENT, Value::Null, "default", true),
+                with_origin(WAZUH_ALERTS, json!("critical"), "default", true),
+                with_origin(WAZUH_ALERTS, json!("high"), "default", true),
             ]
         );
         assert_eq!(body["thresholds"][1]["threshold_id"], site_row["id"]);
@@ -345,6 +353,9 @@ db_tests! {
                 (DISK.to_owned(), Value::Null, "site".to_owned(), true),
                 (DISKIO.to_owned(), Value::Null, "default".to_owned(), true),
                 (MEMORY.to_owned(), Value::Null, "default".to_owned(), true),
+                (WAZUH_AGENT.to_owned(), Value::Null, "default".to_owned(), true),
+                (WAZUH_ALERTS.to_owned(), json!("critical"), "default".to_owned(), true),
+                (WAZUH_ALERTS.to_owned(), json!("high"), "default".to_owned(), true),
             ]
         );
         assert_eq!(body["thresholds"][1]["threshold_id"], created["id"]);

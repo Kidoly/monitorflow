@@ -23,7 +23,8 @@ pub struct Event {
     /// `incident.opened`, `incident.escalated`, `incident.resolved`,
     /// `approval.waiting`, `update.failed`, `backup.failed`,
     /// `update.available`, `ai_commands.changed`, `integration.disabled`
-    /// (ADR-0102), `network_scan.changed` (ADR-0154), or `test`.
+    /// (ADR-0102), `network_scan.changed` (ADR-0154), `wazuh.failing`
+    /// (ADR-0247), or `test`.
     pub event: String,
     pub customer_id: Option<Uuid>,
     /// The site named in `details`, `None` when it names none.
@@ -180,6 +181,9 @@ fn incident_text(event: &str, details: &Value) -> String {
             },
         };
     }
+    if let Some(text) = wazuh_incident(event, incident, &place, severity) {
+        return text;
+    }
     let sensor = sensor(incident);
     // Richer rules (ADR-0153) say what they judged in the incident's words:
     // a time left, a silence, an average.
@@ -291,6 +295,7 @@ fn path(event: &Event) -> String {
         "backup.failed" => "/settings/backups/".into(),
         "update.available" => "/settings/server-update/".into(),
         "integration.disabled" => crate::integrations::PAGE.into(),
+        "wazuh.failing" => crate::wazuh::PAGE.into(),
         "network_scan.changed" => format!("/discovery/view/?id={}", id(&["network_scan", "id"])),
         "update.failed" => match str_at(d, &["update", "kind"]) {
             Some("campaign") => format!("/campaigns/view/?id={}", id(&["update", "campaign_id"])),
@@ -352,7 +357,54 @@ fn raw_event_text(event: &Event) -> String {
             str_at(d, &["integration", "error"]).unwrap_or("none recorded")
         ),
         "network_scan.changed" => network_scan_text(d),
+        "wazuh.failing" => wazuh_text(d),
         e => incident_text(e, d),
+    }
+}
+
+/// An incident about a server's Wazuh agent or alerts (ADR-0247), with the
+/// built-in kind of rule; the others read as any metric.
+fn wazuh_incident(event: &str, incident: &Value, place: &str, severity: &str) -> Option<String> {
+    let metric = str_at(incident, &["metric"])?;
+    let agent = metric == "monitorflow_wazuh_agent_connected";
+    if !(agent || metric == "monitorflow_wazuh_alerts") {
+        return None;
+    }
+    if event == "incident.resolved" {
+        return Some(match str_at(incident, &["reason"]) {
+            Some(crate::wazuh::store::NOT_WATCHED) => {
+                format!("Resolved: Wazuh is no longer read for {place}")
+            }
+            _ if agent => format!("Resolved: the Wazuh agent of {place} is connected again"),
+            _ => format!("Resolved: no more serious Wazuh alerts on {place}"),
+        });
+    }
+    if str_at(incident, &["kind"]).is_some_and(|k| k != "value") {
+        return None;
+    }
+    let value = incident.get("value").and_then(Value::as_f64)?;
+    let sentence = crate::alerting::reason::incident(metric, severity, true, value, &Value::Null);
+    let severity = match event {
+        "incident.escalated" => format!("Escalated to {severity}"),
+        _ => capitalized(severity),
+    };
+    Some(format!("{severity}: {place}: {sentence}"))
+}
+
+/// Wazuh itself, rather than a server it watches.
+fn wazuh_text(d: &Value) -> String {
+    let error = str_at(d, &["wazuh", "error"]).unwrap_or("it does not answer");
+    match str_at(d, &["wazuh", "problem"]) {
+        Some("agents_lost") => format!(
+            "{} Wazuh agents were lost at once: look at Wazuh and its network first. Alerts about each of them are held until half are back.",
+            d["wazuh"]["agents"].as_i64().unwrap_or(0)
+        ),
+        Some("indexer") => format!(
+            "The Wazuh indexer cannot be read: {error}. New security alerts and vulnerabilities are not seen meanwhile."
+        ),
+        _ => format!(
+            "Wazuh cannot be read: {error}. Its agents and alerts are not watched meanwhile."
+        ),
     }
 }
 
@@ -665,6 +717,29 @@ mod tests {
             "Backup of the server failed: pg_dump: no space left"
         );
         assert_eq!(failed.url, "https://mf.example/settings/backups/");
+    }
+
+    #[test]
+    fn wazuh_says_what_is_wrong_and_where() {
+        let failing =
+            |wazuh: Value| render(&event("wazuh.failing", json!({ "wazuh": wazuh })), WEB);
+        let lost = failing(json!({"problem": "agents_lost", "agents": 40}));
+        assert!(
+            lost.text.starts_with("40 Wazuh agents were lost at once"),
+            "{}",
+            lost.text
+        );
+        assert_eq!(lost.url, "https://mf.example/settings/integrations/wazuh/");
+        let refused = failing(json!({"problem": "unreachable", "error": "no answer in time"}));
+        assert!(refused.text.contains("no answer in time"));
+
+        let about = |kind: &str, incident: Value| {
+            render(&event(kind, json!({ "incident": incident })), WEB).text
+        };
+        let agent = json!({"metric": "monitorflow_wazuh_agent_connected", "severity": "warning", "value": 0.0});
+        assert!(about("incident.opened", agent.clone())
+            .ends_with("The Wazuh agent is disconnected while the server runs"));
+        assert!(about("incident.resolved", agent).ends_with("is connected again"));
     }
 
     #[test]
