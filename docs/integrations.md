@@ -1,6 +1,6 @@
 # Integrations: receiving MonitorFlow events
 
-MonitorFlow can send what happens to another tool, like a PSA or an automation: incidents, acknowledgements, servers, updates, campaigns and approvals. Set it up under **Settings › Integrations › Custom webhook** with **Add integration** (ADR-0102). An administrator adds one for what they administer: under **Send events about**, everything, one customer or one site. The public API does the same under `/api/v1/integrations` (tag `integrations` in the API documentation). For messages to people, use notification channels instead. HaloPSA has its own integration on the same page: see [HaloPSA](halopsa.md).
+MonitorFlow can send what happens to another tool, like a PSA or an automation: incidents, acknowledgements, servers, updates, campaigns and approvals. Set it up under **Settings › Integrations › Custom webhook** with **Add integration** (ADR-0102). An administrator adds one for what they administer: under **Send events about**, everything, one customer or one site. The public API does the same under `/api/v1/integrations` (tag `integrations` in the API documentation). For messages to people, use notification channels instead. HaloPSA has its own integration on the same page: see [HaloPSA](halopsa.md). MonitorFlow can also read Wazuh: see [the Wazuh guide](guides/wazuh.md).
 
 ## What you receive
 

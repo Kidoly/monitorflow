@@ -60,6 +60,7 @@ MonitorFlow does not receive syslog or SNMP traps: nothing listens on UDP 514 or
 | The URL of a webhook channel or of an integration | Its port | TCP (HTTP or HTTPS) | Webhook notifications; signed events for other tools (**Settings › Integrations**) | Optional | The URL |
 | The hosts a notification plugin lists | 443, or the port it lists | TCP (HTTPS) | Plugin channels, to public addresses only | Optional | The plugin's manifest |
 | Your HaloPSA | 443, or the port of its address | TCP (HTTPS or HTTP) | Tickets and assets ([HaloPSA](halopsa.md)) | Optional | Its address, under **Settings › Integrations** |
+| Your Wazuh server, and its indexer | 55000 and 9200, or the ports of their addresses | TCP (HTTPS) | Agents, vulnerabilities and alerts, read only ([Wazuh](guides/wazuh.md)) | Optional | Their addresses, under **Settings › Integrations** |
 | Your OpenID Connect provider | 443, or the port of its address | TCP (HTTPS) | Sign-in with your identity provider | Optional | **Settings › Sign-in** |
 | Your LDAP directory | 636 (`ldaps://`), or 389 with StartTLS | TCP | Sign-in with a directory; plain LDAP is refused | Optional | The directory's address, under **Settings › Sign-in** |
 | The API of Zabbix, PRTG or Prometheus | Its port | TCP (HTTP or HTTPS) | **Settings › Move from another tool**, while an import reads it | Optional | The address you give |
