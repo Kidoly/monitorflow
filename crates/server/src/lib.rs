@@ -57,3 +57,4 @@ pub mod tty;
 pub mod virt;
 pub mod vm_query;
 pub mod vmware;
+pub mod wazuh;
