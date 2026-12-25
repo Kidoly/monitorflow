@@ -72,6 +72,7 @@ import { ServerRegistryTab } from "./ServerRegistryTab";
 import { ServerServicesTab } from "./ServerServicesTab";
 import { ServerTerminalTab } from "./ServerTerminalTab";
 import { ServerUpdatesTab } from "./ServerUpdatesTab";
+import { ServerWazuhTab } from "./ServerWazuhTab";
 import styles from "./ServerPage.module.css";
 import { type SilenceBarParts, useSilenceBar } from "./Silences";
 
@@ -80,7 +81,7 @@ export const COMMANDS_PAGE = 50;
 /** The API's largest page, which caps what a refresh reloads. */
 const MAX_LIMIT = 500;
 
-const TABS = ["sensors", "dependencies", "flows", "logs", "updates", "commands", "terminal", "files", "processes", "services", "registry", "desktop", "inventory"] as const;
+const TABS = ["sensors", "dependencies", "flows", "logs", "updates", "commands", "terminal", "files", "processes", "services", "registry", "desktop", "inventory", "wazuh"] as const;
 type ServerTab = (typeof TABS)[number];
 
 /** The server page for the `id` query parameter. */
@@ -223,13 +224,16 @@ export function ServerPage({ id }: { id: string | null }) {
   const services = !device && hasServicesTab(server);
   // Registry (ADR-0241): Windows servers only.
   const registry = !device && hasRegistryTab(server);
+  // Wazuh (ADR-0247): once one is connected, for a server that is not removed.
+  const wazuh = !device && !server.revoked_at && (me?.wazuh ?? false);
   const shown: ServerTab = device
     ? tab === "dependencies" || tab === "flows"
       ? tab
       : "sensors"
     : tab === "flows" || (tab === "terminal" && !terminal) || (tab === "desktop" && !desktop) || (tab === "files" && !files) || (tab === "processes" && !processes) ||
       (tab === "services" && !services) ||
-      (tab === "registry" && !registry)
+      (tab === "registry" && !registry) ||
+      (tab === "wazuh" && !wazuh)
       ? "sensors"
       : tab;
   const active = "commands" in commands ? commands.commands.filter(isActive).length : 0;
@@ -308,6 +312,7 @@ export function ServerPage({ id }: { id: string | null }) {
                 ...(registry ? [{ id: "registry" as const, label: t("registry.tab") }] : []),
                 ...(desktop ? [{ id: "desktop" as const, label: t("remote.desktop.tab") }] : []),
                 { id: "inventory" as const, label: t("inventory.tab") },
+                ...(wazuh ? [{ id: "wazuh" as const, label: t("wazuh.tab.name") }] : []),
               ]),
         ]}
       />
@@ -350,6 +355,7 @@ export function ServerPage({ id }: { id: string | null }) {
         {shown === "processes" && <ServerProcessesTab server={server} />}
         {shown === "services" && <ServerServicesTab server={server} />}
         {shown === "registry" && <ServerRegistryTab server={server} />}
+        {shown === "wazuh" && <ServerWazuhTab server={server} />}
         {shown === "desktop" && <ServerDesktopTab server={server} />}
       </TabPanel>
     </Page>

@@ -244,6 +244,7 @@ export const DEMO_USER: Me = {
   username: "demo",
   roles: [{ role: "administrator", customer_id: null, site_id: null }],
   multi_customer: false,
+  wazuh: true,
 };
 
 const user = (n: number, username: string, roles: UserAccount["roles"], days: number): UserAccount => ({

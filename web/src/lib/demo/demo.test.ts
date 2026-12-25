@@ -45,6 +45,20 @@ describe("static demo", () => {
     expect((await api.psaConnection()).connection).toBeNull();
   });
 
+  it("shows a Wazuh whose lists agree with its counts", async () => {
+    expect((await api.me()).wazuh).toBe(true);
+    const { servers } = await api.wazuhServers();
+    expect(servers).toHaveLength(SERVERS.length);
+    const states = new Set(servers.map((s) => s.state));
+    expect(states).toEqual(new Set(["connected", "disconnected", "missing", "to_confirm", "excluded"]));
+    for (const row of servers.filter((s) => s.vulnerabilities)) {
+      const { critical, high, medium, low } = row.vulnerabilities!;
+      const { total } = await api.serverWazuhVulnerabilities(row.server_id);
+      expect(total, row.hostname).toBe(critical + high + medium + low);
+    }
+    await expect(api.linkWazuhAgent(servers[0]!.server_id, { state: "excluded" })).rejects.toBeInstanceOf(ApiError);
+  });
+
   it("keeps endpoints consistent: the open incidents match the fleet's states", async () => {
     const { incidents } = await api.incidents({ state: "open" });
     const summary = await api.serverSummary({ customerId: null, siteId: null });
