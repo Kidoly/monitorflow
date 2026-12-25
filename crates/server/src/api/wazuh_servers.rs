@@ -1,31 +1,40 @@
 //! What Wazuh says of servers (ADR-0247): the coverage of the fleet, one
-//! server's agent, vulnerabilities and alerts. Reads follow the roles on
-//! servers.
+//! server's agent, vulnerabilities and alerts, and which agent is whose.
+//! Reads follow the roles on servers. Wazuh's list of agents and the
+//! matches are for global administrators, as they name every customer's
+//! machines.
 
 use std::time::Duration;
 
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use axum::Json;
 use monitorflow_common::time::Timestamp;
-use serde::Serialize;
-use sqlx::PgExecutor;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::{PgConnection, PgExecutor};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use super::access::authorize;
 use super::auth::CurrentUser;
-use super::notifications::is_global_admin;
-use super::sensors::parse_id;
+use super::notifications::{audit_by, is_global_admin};
+use super::psa::require_global_admin;
+use super::sensors::{body, parse_id};
+use super::wazuh::not_set_up;
 use super::{ApiError, ApiState};
 use crate::wazuh::client::generation;
-use crate::wazuh::matching::State as LinkState;
+use crate::wazuh::matching::{Link, State as LinkState};
 use crate::wazuh::security::{self, Alert, Alerts, Vulnerabilities, Vulnerability};
-use crate::wazuh::{self, Connection, Indexer, WazuhError};
+use crate::wazuh::{self, store, Connection, Indexer, WazuhError};
 
 /// The deadline of a read a page waits for.
 const PAGE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Reads for pages at once: many open pages do not become Wazuh's load.
 static READS: Semaphore = Semaphore::const_new(8);
+/// Servers confirmed at once.
+const MAX_CONFIRMED: usize = 5000;
 
 /// What Wazuh's data rests on, for pages to say how fresh it is.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -145,6 +154,61 @@ pub struct AlertList {
     pub total: i64,
     /// Over how many days.
     pub days: u32,
+}
+
+/// An agent as Wazuh lists it.
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = WazuhAgent)]
+pub struct AgentView {
+    pub id: String,
+    pub name: String,
+    pub addresses: Vec<String>,
+    /// `active`, `disconnected`, `never_connected` or `pending`.
+    pub status: String,
+    pub version: Option<String>,
+    pub platform: Option<String>,
+    pub last_keep_alive: Option<Timestamp>,
+    /// The server it is on; `null` when none, or only probably.
+    pub server_id: Option<Uuid>,
+    pub server_name: Option<String>,
+}
+
+/// Body of `GET /api/wazuh/agents`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = WazuhAgentList)]
+pub struct AgentList {
+    /// By name.
+    pub agents: Vec<AgentView>,
+}
+
+/// Body of `PUT /api/wazuh/links/{server_id}`.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = WazuhLinkRequest)]
+#[serde(deny_unknown_fields)]
+pub struct LinkRequest {
+    /// `linked` to `agent_id`, `none` (no agent is this server's) or
+    /// `excluded` (no agent is expected here).
+    pub state: String,
+    /// An `id` of `GET /api/wazuh/agents`, with `linked` only.
+    #[serde(default)]
+    pub agent_id: Option<String>,
+}
+
+/// Body of `POST /api/wazuh/links/confirm`.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = WazuhConfirmRequest)]
+#[serde(deny_unknown_fields)]
+pub struct ConfirmRequest {
+    /// Servers to confirm; those not `to_confirm` are left as they are.
+    pub server_ids: Vec<Uuid>,
+}
+
+/// Body of the answer of `POST /api/wazuh/links/confirm`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = WazuhConfirmed)]
+pub struct Confirmed {
+    /// How many servers were confirmed.
+    pub confirmed: u64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -386,5 +450,232 @@ pub async fn alerts(
         alerts: page.items,
         total: page.total,
         days: security::ALERT_DAYS,
+    }))
+}
+
+/// `GET /api/wazuh/agents`: global administrators.
+pub async fn agents(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+) -> Result<Json<AgentList>, ApiError> {
+    require_global_admin(&user)?;
+    let agents = sqlx::query_as(
+        "SELECT a.agent_id AS id, a.name, a.addresses, a.status, a.version, a.platform,
+                a.last_keep_alive, s.id AS server_id, s.hostname AS server_name
+         FROM wazuh_agents a
+         LEFT JOIN wazuh_links l ON l.agent_id = a.agent_id AND l.state IN ('auto', 'manual')
+         LEFT JOIN servers s ON s.id = l.server_id
+         ORDER BY lower(a.name), a.agent_id",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(AgentList { agents }))
+}
+
+/// The hostname of a server that can have an agent.
+async fn matchable(db: &mut PgConnection, id: Uuid) -> Result<String, ApiError> {
+    sqlx::query_scalar(
+        "SELECT hostname FROM servers WHERE id = $1 AND kind = 'agent' AND revoked_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?
+    .ok_or(ApiError::NotFound)
+}
+
+/// The agent each of `servers` has for sure.
+async fn held(
+    db: &mut PgConnection,
+    servers: &[Uuid],
+) -> Result<Vec<(Uuid, Option<String>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT server_id, agent_id FROM wazuh_links
+         WHERE server_id = ANY($1) AND state IN ('auto', 'manual')",
+    )
+    .bind(servers)
+    .fetch_all(db)
+    .await
+}
+
+/// `PUT /api/wazuh/links/{server_id}`: which agent is this server's, by a
+/// person; global administrators; audited as `wazuh.link.update`.
+pub async fn put_link(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    request: Result<Json<LinkRequest>, JsonRejection>,
+) -> Result<Json<ServerView>, ApiError> {
+    require_global_admin(&user)?;
+    let id = parse_id(&id)?;
+    let request = body(request)?;
+    let mut tx = state.pool.begin().await?;
+    let connection = wazuh::lock(&mut *tx).await?.ok_or_else(not_set_up)?;
+    let hostname = matchable(&mut tx, id).await?;
+    let mut concerned = vec![id];
+    let link = match (request.state.as_str(), request.agent_id) {
+        ("linked", Some(agent)) => {
+            let name: String =
+                sqlx::query_scalar("SELECT name FROM wazuh_agents WHERE agent_id = $1")
+                    .bind(&agent)
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .ok_or_else(|| ApiError::Invalid("Wazuh has no such agent.".into()))?;
+            let holder: Option<(Uuid, String, String)> = sqlx::query_as(
+                "SELECT l.server_id, l.state, s.hostname
+                 FROM wazuh_links l JOIN servers s ON s.id = l.server_id
+                 WHERE l.agent_id = $1 AND l.server_id <> $2",
+            )
+            .bind(&agent)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some((server, link, hostname)) = holder {
+                if link == LinkState::Manual.as_str() {
+                    return Err(ApiError::Conflict(format!(
+                        "This agent was already chosen for {hostname}."
+                    )));
+                }
+                concerned.push(server);
+            }
+            Link {
+                state: LinkState::Manual,
+                agent_id: Some(agent),
+                agent_name: Some(name),
+                matched_by: Some("person"),
+            }
+        }
+        (chosen @ ("none" | "excluded"), None) => Link {
+            state: match chosen {
+                "none" => LinkState::None,
+                _ => LinkState::Excluded,
+            },
+            agent_id: None,
+            agent_name: None,
+            matched_by: None,
+        },
+        _ => {
+            return Err(ApiError::Invalid(
+                "`state` is `linked` with an `agent_id`, or `none` or `excluded` without.".into(),
+            ))
+        }
+    };
+    let before = held(&mut tx, &concerned).await?;
+    sqlx::query("DELETE FROM wazuh_links WHERE server_id = ANY($1)")
+        .bind(&concerned)
+        .execute(&mut *tx)
+        .await?;
+    store::insert_link(&mut tx, id, &link).await?;
+    store::rematch(&mut tx).await?;
+    end_moved(&mut tx, &concerned, &before).await?;
+    audit_by(
+        &mut *tx,
+        &user,
+        "wazuh.link.update",
+        ("server", &id.to_string()),
+        json!({ "server": hostname, "state": request.state, "agent": link.agent_name,
+                "agent_id": link.agent_id }),
+    )
+    .await?;
+    let row = row(&mut *tx, id).await?.ok_or(ApiError::NotFound)?;
+    tx.commit().await?;
+    Ok(Json(row.view(&connection, true)))
+}
+
+/// Resolves the incidents of the servers whose agent is no longer the one
+/// of `before`: they were about another agent.
+async fn end_moved(
+    db: &mut PgConnection,
+    servers: &[Uuid],
+    before: &[(Uuid, Option<String>)],
+) -> Result<(), sqlx::Error> {
+    let after = held(&mut *db, servers).await?;
+    let moved: Vec<Uuid> = before
+        .iter()
+        .filter(|had| !after.contains(had))
+        .map(|(server, _)| *server)
+        .collect();
+    store::end_incidents(db, Some(&moved), &store::METRICS).await
+}
+
+/// `DELETE /api/wazuh/links/{server_id}`: back to matching by name and
+/// address; global administrators; 404 when no person had chosen; audited
+/// as `wazuh.link.delete`.
+pub async fn delete_link(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    require_global_admin(&user)?;
+    let id = parse_id(&id)?;
+    let mut tx = state.pool.begin().await?;
+    wazuh::lock(&mut *tx).await?.ok_or_else(not_set_up)?;
+    let hostname = matchable(&mut tx, id).await?;
+    let before = held(&mut tx, &[id]).await?;
+    let done = sqlx::query(
+        "DELETE FROM wazuh_links
+         WHERE server_id = $1 AND state IN ('manual', 'none', 'excluded')",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+    store::rematch(&mut tx).await?;
+    end_moved(&mut tx, &[id], &before).await?;
+    audit_by(
+        &mut *tx,
+        &user,
+        "wazuh.link.delete",
+        ("server", &id.to_string()),
+        json!({ "server": hostname }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/wazuh/links/confirm`: the probable agents of these servers
+/// are theirs; global administrators; audited as `wazuh.link.confirm`.
+pub async fn confirm(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    request: Result<Json<ConfirmRequest>, JsonRejection>,
+) -> Result<Json<Confirmed>, ApiError> {
+    require_global_admin(&user)?;
+    let request = body(request)?;
+    if request.server_ids.len() > MAX_CONFIRMED {
+        return Err(ApiError::Invalid(format!(
+            "At most {MAX_CONFIRMED} servers at once."
+        )));
+    }
+    let mut tx = state.pool.begin().await?;
+    wazuh::lock(&mut *tx).await?.ok_or_else(not_set_up)?;
+    let confirmed: Vec<(String, Option<String>)> = sqlx::query_as(
+        "UPDATE wazuh_links l SET state = 'manual', matched_by = 'person', updated_at = now()
+         FROM servers s
+         WHERE s.id = l.server_id AND l.server_id = ANY($1) AND l.state = 'proposed'
+         RETURNING s.hostname, l.agent_name",
+    )
+    .bind(&request.server_ids)
+    .fetch_all(&mut *tx)
+    .await?;
+    if !confirmed.is_empty() {
+        let servers: Vec<_> = confirmed
+            .iter()
+            .map(|(server, agent)| json!({ "server": server, "agent": agent }))
+            .collect();
+        audit_by(
+            &mut *tx,
+            &user,
+            "wazuh.link.confirm",
+            ("wazuh_connection", "wazuh"),
+            json!({ "servers": servers }),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(Json(Confirmed {
+        confirmed: confirmed.len() as u64,
     }))
 }

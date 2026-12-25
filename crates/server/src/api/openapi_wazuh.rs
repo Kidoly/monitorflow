@@ -12,7 +12,7 @@ use super::{wazuh, wazuh_servers};
 #[derive(OpenApi)]
 #[openapi(
     paths(get_wazuh_connection, put_wazuh_connection, delete_wazuh_connection, test_wazuh_connection,
-          list_wazuh_servers,
+          list_wazuh_servers, list_wazuh_agents, put_wazuh_link, delete_wazuh_link, confirm_wazuh_links,
           get_server_wazuh, list_server_wazuh_vulnerabilities, list_server_wazuh_alerts),
     components(schemas(ErrorBody)),
     modifiers(&Common),
@@ -222,6 +222,85 @@ fn reading(more: Value) -> Value {
         (status = 403, description = "`forbidden`: no role; `api_key_scope`", body = ErrorBody),
     ))]
 fn list_wazuh_servers() {}
+
+/// List Wazuh's agents
+///
+/// Every agent the connection's account sees, by name, with the server it
+/// is on. Read from MonitorFlow. Global administrators only, as it names
+/// every customer's machines.
+#[utoipa::path(get, path = "/api/v1/wazuh/agents", tag = "wazuh",
+    responses(
+        (status = 200, description = "The agents", body = wazuh_servers::AgentList, example = json!({
+            "agents": [{
+                "id": "001",
+                "name": "web-01",
+                "addresses": ["192.0.2.4"],
+                "status": "active",
+                "version": "4.14.12",
+                "platform": "debian",
+                "last_keep_alive": "2026-12-24T09:29:51Z",
+                "server_id": "0d3f6a52-8c1b-4e7d-9a20-5b6c7d8e9f01",
+                "server_name": "web-01",
+            }],
+        })),
+        (status = 403, description = "Not a global administrator: `forbidden`; `api_key_scope`", body = ErrorBody),
+    ))]
+fn list_wazuh_agents() {}
+
+/// Choose a server's Wazuh agent
+///
+/// `linked` with an `agent_id`, `none` when no agent of Wazuh is this
+/// server's, or `excluded` when none is expected on it. What a person
+/// chose wins over names and addresses, and follows an agent reinstalled
+/// under the same name. An agent matched automatically to another server
+/// moves here. Global administrators only. Audited as
+/// `wazuh.link.update`. Safe to repeat.
+#[utoipa::path(put, path = "/api/v1/wazuh/links/{server_id}", tag = "wazuh",
+    params(("server_id" = uuid::Uuid, Path, description = "The server")),
+    request_body(content = wazuh_servers::LinkRequest, examples(
+        ("linked" = (summary = "This agent", value = json!({"state": "linked", "agent_id": "001"}))),
+        ("excluded" = (summary = "No agent expected", value = json!({"state": "excluded"}))),
+    )),
+    responses(
+        (status = 200, description = "The server as it stands now", body = wazuh_servers::ServerView, example = json!(coverage())),
+        (status = 400, description = "`invalid`: another `state`, a missing `agent_id`, or an agent Wazuh does not have", body = ErrorBody),
+        (status = 403, description = "Not a global administrator: `forbidden`; `api_key_scope`", body = ErrorBody),
+        (status = 404, description = "`not_found`: no such server, or a device", body = ErrorBody),
+        (status = 409, description = "`conflict`: no connection is set up, or the agent was chosen for another server", body = ErrorBody),
+    ))]
+fn put_wazuh_link() {}
+
+/// Match a server's agent automatically again
+///
+/// Forgets what a person chose. Global administrators only. Audited as
+/// `wazuh.link.delete`.
+#[utoipa::path(delete, path = "/api/v1/wazuh/links/{server_id}", tag = "wazuh",
+    params(("server_id" = uuid::Uuid, Path, description = "The server")),
+    responses(
+        (status = 204, description = "Matched by name and address again"),
+        (status = 403, description = "Not a global administrator: `forbidden`; `api_key_scope`", body = ErrorBody),
+        (status = 404, description = "`not_found`: no such server, or no person had chosen", body = ErrorBody),
+        (status = 409, description = "`conflict`: no connection is set up", body = ErrorBody),
+    ))]
+fn delete_wazuh_link() {}
+
+/// Confirm probable agents
+///
+/// With several customers, an agent of the same name whose address the
+/// server does not report is only probably its own: `to_confirm`, and
+/// nothing of it is shown. This confirms the `candidate` of each server.
+/// Global administrators only. Audited as `wazuh.link.confirm`.
+#[utoipa::path(post, path = "/api/v1/wazuh/links/confirm", tag = "wazuh",
+    request_body(content = wazuh_servers::ConfirmRequest, example = json!({
+        "server_ids": ["0d3f6a52-8c1b-4e7d-9a20-5b6c7d8e9f01"],
+    })),
+    responses(
+        (status = 200, description = "How many were confirmed", body = wazuh_servers::Confirmed, example = json!({"confirmed": 1})),
+        (status = 400, description = "`invalid`: more than 5,000 servers", body = ErrorBody),
+        (status = 403, description = "Not a global administrator: `forbidden`; `api_key_scope`", body = ErrorBody),
+        (status = 409, description = "`conflict`: no connection is set up", body = ErrorBody),
+    ))]
+fn confirm_wazuh_links() {}
 
 /// Read a server's Wazuh agent
 ///

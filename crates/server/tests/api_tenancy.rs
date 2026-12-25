@@ -960,6 +960,15 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             });
             assert_eq!(ctx.status(method, path, body).await, StatusCode::FORBIDDEN);
         }
+        // Agents and matches name every customer's machines.
+        ("GET", "/api/wazuh/agents")
+        | ("PUT", "/api/wazuh/links/{server_id}")
+        | ("DELETE", "/api/wazuh/links/{server_id}")
+        | ("POST", "/api/wazuh/links/confirm") => {
+            let uri = path.replace("{server_id}", &a.server.to_string());
+            let body = Some(json!({ "state": "none" }));
+            assert_eq!(ctx.status(method, &uri, body).await, StatusCode::FORBIDDEN);
+        }
         ("GET", "/api/wazuh/servers") => {
             sqlx::query(
                 "INSERT INTO wazuh_connections (api_url, api_user, api_password)

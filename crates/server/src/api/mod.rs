@@ -394,6 +394,10 @@
 //! | DELETE | `/api/wazuh/connection` | global administrator | 204, 404 when none; audited |
 //! | POST | `/api/wazuh/connection/test` | global administrator | body [`wazuh::ConnectionRequest`], without `api` the stored connection; [`wazuh::TestResult`]: how each service answered and its certificate |
 //! | GET | `/api/wazuh/servers` | read | [`wazuh_servers::ServerList`]: every readable server with an agent and what Wazuh says of it |
+//! | GET | `/api/wazuh/agents` | global administrator | [`wazuh_servers::AgentList`]: Wazuh's agents and the servers they are on |
+//! | PUT | `/api/wazuh/links/{server_id}` | global administrator | body [`wazuh_servers::LinkRequest`]: which agent is this server's, or none; 200 [`wazuh_servers::ServerView`]; audited |
+//! | DELETE | `/api/wazuh/links/{server_id}` | global administrator | 204, 404 when no person had chosen; matches by name and address again; audited |
+//! | POST | `/api/wazuh/links/confirm` | global administrator | body [`wazuh_servers::ConfirmRequest`]; [`wazuh_servers::Confirmed`]; audited |
 //! | GET | `/api/servers/{id}/wazuh` | read | [`wazuh_servers::ServerState`]: the server's agent and counts |
 //! | GET | `/api/servers/{id}/wazuh/vulnerabilities` | read | [`wazuh_servers::VulnerabilityList`], read from Wazuh; 409 without an agent, 502 when Wazuh fails |
 //! | GET | `/api/servers/{id}/wazuh/alerts` | read | [`wazuh_servers::AlertList`], read from Wazuh; 409 without an agent, 502 when Wazuh fails |
@@ -2138,6 +2142,12 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/wazuh/connection/test", post(wazuh::test_connection))
         .route("/api/wazuh/servers", get(wazuh_servers::servers))
+        .route("/api/wazuh/agents", get(wazuh_servers::agents))
+        .route("/api/wazuh/links/confirm", post(wazuh_servers::confirm))
+        .route(
+            "/api/wazuh/links/{server_id}",
+            put(wazuh_servers::put_link).delete(wazuh_servers::delete_link),
+        )
         .route("/api/servers/{id}/wazuh", get(wazuh_servers::server))
         .route(
             "/api/servers/{id}/wazuh/vulnerabilities",

@@ -1,11 +1,12 @@
 //! What Wazuh says of servers through the API (ADR-0247): the coverage,
-//! and a server's page. Ignored without `DATABASE_URL`.
+//! a server's page, and who decides which agent is whose. Ignored without
+//! `DATABASE_URL`.
 
 mod fake_wazuh;
 #[macro_use]
 mod alert_common;
 
-use alert_common::{call, login, server};
+use alert_common::{audited, call, login, server};
 use axum::http::StatusCode;
 use fake_wazuh::{agent, FakeWazuh, PASSWORD, USER};
 use monitorflow_server::api::users::GrantScope;
@@ -26,6 +27,7 @@ struct World {
     acme: String,
     web: Uuid,
     db: Uuid,
+    app: Uuid,
 }
 
 async fn world(pool: &PgPool) -> World {
@@ -91,6 +93,7 @@ async fn world(pool: &PgPool) -> World {
         acme,
         web: ids[0],
         db: ids[1],
+        app: ids[2],
     }
 }
 
@@ -163,6 +166,49 @@ db_tests! {
         assert!(!body.to_string().contains("127.0.0.1"), "{body}");
         let (_, body) = ask(&pool, &w.root, "GET", &list, None).await;
         assert!(body.to_string().contains("127.0.0.1"), "{body}");
+    }
+
+    #[sqlx::test]
+    async fn a_person_settles_which_agent_is_whose(pool: PgPool) {
+        let w = world(&pool).await;
+        let link = |id: Uuid| format!("/api/wazuh/links/{id}");
+        let confirm = Some(json!({ "server_ids": [w.db, w.app] }));
+        let uri = "/api/wazuh/links/confirm";
+        assert_eq!(ask(&pool, &w.acme, "POST", uri, confirm.clone()).await.0, StatusCode::FORBIDDEN);
+        let (_, body) = ask(&pool, &w.root, "POST", uri, confirm).await;
+        assert_eq!(body, json!({ "confirmed": 1 }));
+
+        let linked = |agent: &str| Some(json!({ "state": "linked", "agent_id": agent }));
+        let (status, body) = ask(&pool, &w.root, "PUT", &link(w.app), linked("003")).await;
+        assert_eq!((status, &body["state"]), (StatusCode::OK, &json!("connected")), "{body}");
+        let (status, body) = ask(&pool, &w.root, "PUT", &link(w.web), linked("002")).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        for wrong in [json!({"state": "linked"}), json!({"state": "linked", "agent_id": "999"}),
+                      json!({"state": "auto"}), json!({"state": "none", "agent_id": "001"})] {
+            let (status, _) = ask(&pool, &w.root, "PUT", &link(w.web), Some(wrong)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+        ask(&pool, &w.root, "PUT", &link(w.web), Some(json!({ "state": "excluded" }))).await;
+        read(&pool).await;
+        assert_eq!(
+            coverage(&pool, &w.root).await,
+            ["app-01:connected", "db-01:disconnected", "web-01:excluded"]
+        );
+        // An automatic match gives way to a person's choice.
+        assert_eq!(ask(&pool, &w.root, "DELETE", &link(w.web), None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(ask(&pool, &w.root, "DELETE", &link(w.web), None).await.0, StatusCode::NOT_FOUND);
+        let (status, _) = ask(&pool, &w.root, "PUT", &link(w.app), linked("001")).await;
+        assert_eq!(status, StatusCode::OK);
+        read(&pool).await;
+        assert_eq!(
+            coverage(&pool, &w.root).await,
+            ["app-01:connected", "db-01:disconnected", "web-01:missing"]
+        );
+        let (_, body) = ask(&pool, &w.root, "GET", "/api/wazuh/agents", None).await;
+        let on: Vec<&Value> = body["agents"].as_array().unwrap().iter().map(|a| &a["server_name"]).collect();
+        assert_eq!(on, [&json!("db-01"), &Value::Null, &json!("app-01")]);
+        assert_eq!(audited(&pool, "wazuh.link.update").await.len(), 3);
+        assert_eq!(audited(&pool, "wazuh.link.confirm").await.len(), 1);
     }
 
     #[sqlx::test]

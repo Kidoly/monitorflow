@@ -481,7 +481,7 @@ pub async fn test_connection(
     Ok(Json(test(Ok(api), indexer.map(Ok)).await))
 }
 
-fn not_set_up() -> ApiError {
+pub(super) fn not_set_up() -> ApiError {
     ApiError::Conflict("Set up the Wazuh connection first.".into())
 }
 
