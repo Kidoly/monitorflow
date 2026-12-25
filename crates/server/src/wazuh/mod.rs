@@ -8,6 +8,7 @@ pub mod client;
 pub mod matching;
 pub mod security;
 pub mod store;
+pub mod sync;
 
 use monitorflow_common::redact::Secret;
 use monitorflow_common::time::Timestamp;

@@ -613,6 +613,15 @@ async fn main() -> anyhow::Result<()> {
         events: Some(events.queue()),
         virt: Some(virt.clone()),
     });
+    // What Wazuh says of each server (ADR-0247).
+    let wazuh_pool = pool.clone();
+    let wazuh_registry = registry.clone();
+    let wazuh_alerts = alerts.clone();
+    let wazuh_ingest = Ingest {
+        metrics: Some(metrics.queue()),
+        events: None,
+        virt: None,
+    };
     // Network checks from the central server and from relays (ADR-0148).
     let probes = Probes::new(
         ProbeStore::new(pool.clone()),
@@ -831,6 +840,20 @@ async fn main() -> anyhow::Result<()> {
             cluster::lead(cluster.leadership(), stopped.clone(), |until| {
                 monitorflow_server::psa::assets::AssetSync::new(psa_pool.clone(), psa_web.clone())
                     .run(monitorflow_server::psa::assets::POLL, until)
+            })
+            .await;
+            Ok(())
+        },
+        // The leader reads Wazuh (ADR-0247).
+        async {
+            cluster::lead(cluster.leadership(), stopped.clone(), |until| {
+                monitorflow_server::wazuh::sync::Syncer::new(
+                    wazuh_pool.clone(),
+                    wazuh_registry.clone(),
+                    wazuh_ingest.clone(),
+                    Some(wazuh_alerts.clone()),
+                )
+                .run(monitorflow_server::wazuh::sync::POLL, until)
             })
             .await;
             Ok(())
