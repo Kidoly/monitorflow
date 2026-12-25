@@ -13,6 +13,7 @@ import {
   ON_CALL_PATH,
   SCRIPTS_PATH,
   SETTINGS_PATH,
+  WAZUH_PATH,
 } from "@/lib/routes";
 
 import type { IconName } from "./icons";
@@ -57,6 +58,7 @@ export const NAVIGATION: NavSection[] = [
       { id: "maps", label: "shell.nav.maps", href: MAPS_PATH, icon: "maps" },
       { id: "incidents", label: "shell.nav.incidents", href: "/incidents/", icon: "incidents", incidentCount: true },
       { id: "onCall", label: "shell.nav.onCall", href: ON_CALL_PATH, icon: "users" },
+      { id: "wazuh", label: "wazuh.name", href: WAZUH_PATH, icon: "shield", visible: (me) => me.wazuh ?? false },
     ],
   },
   {
