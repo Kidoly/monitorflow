@@ -393,7 +393,10 @@
 //! | PUT | `/api/wazuh/connection` | global administrator | body [`wazuh::ConnectionRequest`]; sets it up or changes it, an empty password keeps the stored one for the same address; 200 [`wazuh::ConnectionView`]; audited |
 //! | DELETE | `/api/wazuh/connection` | global administrator | 204, 404 when none; audited |
 //! | POST | `/api/wazuh/connection/test` | global administrator | body [`wazuh::ConnectionRequest`], without `api` the stored connection; [`wazuh::TestResult`]: how each service answered and its certificate |
-//! | DELETE | `/api/wazuh/links/{server_id}` | global administrator | 204, 404 when no person had chosen; matches by name and address again; audited |
+//! | GET | `/api/wazuh/servers` | read | [`wazuh_servers::ServerList`]: every readable server with an agent and what Wazuh says of it |
+//! | GET | `/api/servers/{id}/wazuh` | read | [`wazuh_servers::ServerState`]: the server's agent and counts |
+//! | GET | `/api/servers/{id}/wazuh/vulnerabilities` | read | [`wazuh_servers::VulnerabilityList`], read from Wazuh; 409 without an agent, 502 when Wazuh fails |
+//! | GET | `/api/servers/{id}/wazuh/alerts` | read | [`wazuh_servers::AlertList`], read from Wazuh; 409 without an agent, 502 when Wazuh fails |
 //!
 //! # Authentication
 //!
@@ -1015,6 +1018,7 @@ pub mod users;
 pub mod v1;
 pub mod virtualization;
 pub mod wazuh;
+pub mod wazuh_servers;
 pub mod website_checks;
 
 use std::future::Future;
@@ -2133,6 +2137,13 @@ pub fn router(state: ApiState) -> Router {
                 .delete(wazuh::delete_connection),
         )
         .route("/api/wazuh/connection/test", post(wazuh::test_connection))
+        .route("/api/wazuh/servers", get(wazuh_servers::servers))
+        .route("/api/servers/{id}/wazuh", get(wazuh_servers::server))
+        .route(
+            "/api/servers/{id}/wazuh/vulnerabilities",
+            get(wazuh_servers::vulnerabilities),
+        )
+        .route("/api/servers/{id}/wazuh/alerts", get(wazuh_servers::alerts))
         .route(
             "/api/psa/connection",
             get(psa::get_connection)

@@ -960,6 +960,24 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             });
             assert_eq!(ctx.status(method, path, body).await, StatusCode::FORBIDDEN);
         }
+        ("GET", "/api/wazuh/servers") => {
+            sqlx::query(
+                "INSERT INTO wazuh_connections (api_url, api_user, api_password)
+                 VALUES ('https://wazuh.example.com:55000', 'x', 'y') ON CONFLICT DO NOTHING",
+            )
+            .execute(&ctx.pool)
+            .await
+            .unwrap();
+            let (status, body) = ctx.call(method, path, None).await;
+            assert_eq!(status, StatusCode::OK);
+            assert!(Ctx::mentions(&body, a.server) && !Ctx::mentions(&body, b.server));
+        }
+        ("GET", "/api/servers/{id}/wazuh")
+        | ("GET", "/api/servers/{id}/wazuh/vulnerabilities")
+        | ("GET", "/api/servers/{id}/wazuh/alerts") => {
+            let uri = path.replace("{id}", &b.server.to_string());
+            assert_eq!(ctx.status(method, &uri, None).await, not_found);
+        }
         // Personal (ADR-0137): only the signed-in person's own preferences,
         // no customer or site in them.
         ("GET", "/api/me/preferences") => {

@@ -79,6 +79,10 @@ pub enum ApiError {
     /// in its words and is safe to show.
     #[error("{0}")]
     PsaUnavailable(String),
+    /// Wazuh refused or did not answer (ADR-0247); the message is safe to
+    /// show.
+    #[error("{0}")]
+    WazuhUnavailable(String),
     /// A files operation (ADR-0198), or a call of the Processes, Services
     /// or Registry tab (ADR-0241), failed on the agent or its session; the
     /// message says why and is safe to show.
@@ -111,7 +115,9 @@ impl ApiError {
             Self::IdempotencyInProgress => StatusCode::CONFLICT,
             Self::MetricsUnavailable(_) => StatusCode::BAD_GATEWAY,
             Self::MetricsTimeout | Self::LogsTimeout => StatusCode::GATEWAY_TIMEOUT,
-            Self::LogsUnavailable(_) | Self::PsaUnavailable(_) => StatusCode::BAD_GATEWAY,
+            Self::LogsUnavailable(_) | Self::PsaUnavailable(_) | Self::WazuhUnavailable(_) => {
+                StatusCode::BAD_GATEWAY
+            }
             Self::Files { status, .. } => *status,
             Self::Database(_) | Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -141,6 +147,7 @@ impl ApiError {
             Self::LogsUnavailable(_) => "logs_unavailable",
             Self::LogsTimeout => "logs_timeout",
             Self::PsaUnavailable(_) => "psa_unavailable",
+            Self::WazuhUnavailable(_) => "wazuh_unavailable",
             Self::Files { code, .. } => code,
             Self::Database(_) | Self::Internal(_) => "internal",
         }
@@ -148,7 +155,7 @@ impl ApiError {
 }
 
 /// Every code [`ApiError::code`] can give, for the OpenAPI document.
-pub const CODES: [&str; 44] = [
+pub const CODES: [&str; 45] = [
     "invalid_request",
     "invalid",
     "not_found",
@@ -169,6 +176,7 @@ pub const CODES: [&str; 44] = [
     "logs_unavailable",
     "logs_timeout",
     "psa_unavailable",
+    "wazuh_unavailable",
     "internal",
     // Files (ADR-0198).
     "files_off",
@@ -277,6 +285,7 @@ mod tests {
             ApiError::LogsUnavailable(String::new()),
             ApiError::LogsTimeout,
             ApiError::PsaUnavailable(String::new()),
+            ApiError::WazuhUnavailable(String::new()),
             ApiError::Internal(String::new()),
         ];
         let mut codes: std::collections::BTreeSet<_> = errors.iter().map(ApiError::code).collect();

@@ -152,6 +152,9 @@ impl Area {
                 _,
             ) => Self::Updates,
             ("settings", _) if segments.get(1) == Some(&"auto-update") => Self::Updates,
+            // What Wazuh says of servers (ADR-0247); its connection and
+            // the matches are administration.
+            ("wazuh", _) if segments.get(1) == Some(&"servers") => Self::Servers,
             ("remediation", _) => Self::Remediation,
             (
                 "dashboards" | "dashboard-data" | "dashboard-metrics" | "display-links" | "maps",
