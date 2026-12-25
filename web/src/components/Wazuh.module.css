@@ -1,0 +1,110 @@
+/* Wazuh beside monitoring (ADR-0247): its settings, its page, a server's tab. */
+
+/* Labels of one cell or one line, wrapping. */
+.labels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* An agent's state, then what is known of it. */
+.agent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.sub {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.where {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.line {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* A certificate to compare before trusting it. */
+.certificate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  font-size: 13px;
+}
+
+.certificate p {
+  margin: 0;
+}
+
+.fingerprint {
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Choosing an agent, under the row of its server. */
+.choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.choose > :first-child {
+  flex: 1 1 280px;
+  max-width: 460px;
+}
+
+.body {
+  margin: 0;
+  padding: 4px 16px 16px;
+}
+
+/* The fields of one service of Wazuh. */
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sideTitle {
+  padding: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* A CVE's page: the row's own text colour, underlined on hover. */
+.reference {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.reference:hover {
+  text-decoration: underline;
+}
