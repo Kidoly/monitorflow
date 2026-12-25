@@ -37,6 +37,7 @@ const SENSOR_FAMILY: [string, Family][] = [
   ["hyperv", "system"],
   ["virt", "system"],
   ["uptime", "system"],
+  ["wazuh", "system"],
 ];
 
 /** Units in the order two metrics of the same label are listed: the percentage first. */

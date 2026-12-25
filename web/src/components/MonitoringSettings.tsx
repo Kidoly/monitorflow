@@ -34,6 +34,7 @@ import {
 import { type CatalogueEntry, CATALOGUE, entriesFor, mostUsed, pluginEntries } from "@/lib/catalogue";
 import { type RuleErrors, type RuleForm, describeRule, formOfRule, kindOf, requestOf, ruleRequest } from "@/lib/rules";
 import { every, slowAlertNote } from "@/lib/intervals";
+import { useMe } from "@/lib/me";
 import { METRIC_PREFIX, sensorInterval } from "@/lib/metrics";
 import { names } from "@/lib/onCall";
 import { siteHref } from "@/lib/routes";
@@ -184,7 +185,10 @@ function Alerts({ target, data, canEdit, onChanged }: { target: Target; data: Da
   const titleId = useId();
   const [editing, setEditing] = useState<string | null>(null);
   const keyOf = (t: EffectiveThreshold) => `${t.metric}/${t.instance ?? "*"}/${kindOf(t)}`;
-  const metrics = [...new Set(data.thresholds.map((t) => t.metric))].sort();
+  // Built-in alerts about Wazuh say nothing until one is connected (ADR-0247).
+  const wazuh = useMe()?.wazuh ?? false;
+  const thresholds = data.thresholds.filter((t) => wazuh || t.threshold_id !== null || !t.metric.startsWith(`${METRIC_PREFIX}wazuh_`));
+  const metrics = [...new Set(thresholds.map((t) => t.metric))].sort();
   return (
     <section className={admin.section} aria-labelledby={titleId}>
       <div className={admin.sectionHead}>
@@ -208,11 +212,11 @@ function Alerts({ target, data, canEdit, onChanged }: { target: Target; data: Da
           onChanged={onChanged}
         />
       )}
-      {data.thresholds.length === 0 ? (
+      {thresholds.length === 0 ? (
         <p className={admin.sectionNote}>{t("monitoring.noAlerts")}</p>
       ) : (
         <ul className={styles.list}>
-          {data.thresholds.map((rule) => {
+          {thresholds.map((rule) => {
             const key = keyOf(rule);
             const shape = shapeFor(data.sensors, rule);
             return (

@@ -3,7 +3,7 @@ import { type IncidentFilters, NO_FILTERS, filtersToQuery, onSensorPage } from "
 import { shortMetric } from "./metrics";
 
 /** Link to the page of the server `id` (a query parameter, ADR-0020), on `tab` when given. */
-export function serverHref(id: string, tab?: "sensors" | "dependencies" | "updates" | "commands" | "logs" | "inventory"): string {
+export function serverHref(id: string, tab?: "sensors" | "dependencies" | "updates" | "commands" | "logs" | "inventory" | "wazuh"): string {
   return `/servers/view/?id=${encodeURIComponent(id)}${tab ? `&tab=${tab}` : ""}`;
 }
 
@@ -109,6 +109,9 @@ export const REPORTS_PATH = "/reports/";
 /** The fleet's inventory search (ADR-0187). */
 export const INVENTORY_PATH = "/inventory/";
 
+/** What Wazuh says of the servers (ADR-0247). */
+export const WAZUH_PATH = "/wazuh/";
+
 /** Who is on call, and one's own contact (ADR-0081). */
 export const ON_CALL_PATH = "/on-call/";
 
@@ -170,6 +173,8 @@ export const INTEGRATIONS_PATH = "/settings/integrations/";
 export const WEBHOOKS_PATH = "/settings/integrations/webhooks/";
 /** The HaloPSA connection, global administrators only (ADR-0164). */
 export const HALOPSA_PATH = "/settings/integrations/halopsa/";
+/** The Wazuh connection, global administrators only (ADR-0247). */
+export const WAZUH_SETTINGS_PATH = "/settings/integrations/wazuh/";
 /** AI setup, global administrators only (ADR-0064). */
 export const AI_SETTINGS_PATH = "/settings/ai/";
 /** The id of the AI settings' section that turns AI commands on or off on every server (ADR-0173). */
