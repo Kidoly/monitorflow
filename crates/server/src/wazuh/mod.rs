@@ -5,5 +5,6 @@
 //! returned.
 
 pub mod client;
+pub mod security;
 
 pub use client::{Certificate, Endpoint, Generation, Indexer, Reason, ServerApi, WazuhError};
