@@ -159,6 +159,8 @@ db_tests! {
                 Column::WebPushKeys,
                 Column::CloudCredentials,
                 Column::PackageRepositories,
+                Column::WazuhApi,
+                Column::WazuhIndexer,
             ]
         );
         let channels = "SELECT secret FROM notification_channels ORDER BY settings->>'url'";
@@ -193,6 +195,8 @@ db_tests! {
                 "snmp_credentials.secret",
                 "user_contacts.secret",
                 "vmware_credentials.secret",
+                "wazuh_connections.api_password",
+                "wazuh_connections.indexer_password",
                 "web_push_keys.private_key",
             ]
         );

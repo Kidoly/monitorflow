@@ -280,6 +280,9 @@ db_tests! {
                 "virtual_objects",
                 "virtual_sources",
                 "vmware_credentials",
+                "wazuh_agents",
+                "wazuh_connections",
+                "wazuh_links",
                 "web_push_keys"
             ]
         );
