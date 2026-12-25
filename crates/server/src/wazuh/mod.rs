@@ -5,7 +5,9 @@
 //! returned.
 
 pub mod client;
+pub mod matching;
 pub mod security;
+pub mod store;
 
 use monitorflow_common::redact::Secret;
 use monitorflow_common::time::Timestamp;
