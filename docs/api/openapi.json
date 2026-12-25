@@ -66245,6 +66245,583 @@
           }
         }
       }
+    },
+    "/api/v1/wazuh/connection": {
+      "get": {
+        "tags": [
+          "wazuh"
+        ],
+        "summary": "Read the Wazuh connection",
+        "description": "The connection without its passwords, with how each service last\nanswered, or `null` when none is set up. Global administrators only.",
+        "operationId": "get_wazuh_connection",
+        "responses": {
+          "200": {
+            "description": "The connection, or `null`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WazuhConnectionState"
+                },
+                "example": {
+                  "connection": {
+                    "api": {
+                      "error": null,
+                      "error_reason": null,
+                      "failing_since": null,
+                      "fingerprint": "5A:0F:3C:91:7E:22:B8:46:D1:09:EF:73:2C:A4:58:9B:10:67:FD:3E:84:C5:2A:7D:B3:16:E9:40:8F:D2:6B:35",
+                      "last_success_at": "2026-12-24T09:30:00Z",
+                      "password_error": null,
+                      "url": "https://wazuh.example.com:55000",
+                      "user": "monitorflow"
+                    },
+                    "created_at": "2026-12-23T14:00:00Z",
+                    "dashboard_url": "https://wazuh.example.com",
+                    "enabled": true,
+                    "indexer": {
+                      "error": "no answer from wazuh.example.com in time",
+                      "error_reason": "timeout",
+                      "failing_since": "2026-12-24T09:02:00Z",
+                      "fingerprint": null,
+                      "last_success_at": "2026-12-24T09:00:00Z",
+                      "password_error": null,
+                      "url": "https://wazuh.example.com:9200",
+                      "user": "monitorflow"
+                    },
+                    "outage_since": null,
+                    "updated_at": "2026-12-23T14:00:00Z",
+                    "version": "4.14.12"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a global administrator: `forbidden`; `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "wazuh"
+        ],
+        "summary": "Set up or change the Wazuh connection",
+        "description": "Replaces every setting; an `indexer` left out is removed. Saving tests\nnothing: test first with the same body. An empty or absent `password`\nkeeps the stored one, only for the same address. A new address of the\nserver API forgets the agents and the matches no person made. Audited\nas `wazuh.connection.create` or `wazuh.connection.update`, without the\npasswords. Safe to repeat.",
+        "operationId": "put_wazuh_connection",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WazuhConnectionRequest"
+              },
+              "example": {
+                "api": {
+                  "fingerprint": "5A:0F:3C:91:7E:22:B8:46:D1:09:EF:73:2C:A4:58:9B:10:67:FD:3E:84:C5:2A:7D:B3:16:E9:40:8F:D2:6B:35",
+                  "password": "the account's password",
+                  "url": "https://wazuh.example.com:55000",
+                  "user": "monitorflow"
+                },
+                "dashboard_url": "https://wazuh.example.com",
+                "enabled": true,
+                "indexer": {
+                  "password": "the other account's password",
+                  "url": "https://wazuh.example.com:9200",
+                  "user": "monitorflow"
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WazuhConnection"
+                },
+                "example": {
+                  "api": {
+                    "error": null,
+                    "error_reason": null,
+                    "failing_since": null,
+                    "fingerprint": "5A:0F:3C:91:7E:22:B8:46:D1:09:EF:73:2C:A4:58:9B:10:67:FD:3E:84:C5:2A:7D:B3:16:E9:40:8F:D2:6B:35",
+                    "last_success_at": "2026-12-24T09:30:00Z",
+                    "password_error": null,
+                    "url": "https://wazuh.example.com:55000",
+                    "user": "monitorflow"
+                  },
+                  "created_at": "2026-12-23T14:00:00Z",
+                  "dashboard_url": "https://wazuh.example.com",
+                  "enabled": true,
+                  "indexer": {
+                    "error": "no answer from wazuh.example.com in time",
+                    "error_reason": "timeout",
+                    "failing_since": "2026-12-24T09:02:00Z",
+                    "fingerprint": null,
+                    "last_success_at": "2026-12-24T09:00:00Z",
+                    "password_error": null,
+                    "url": "https://wazuh.example.com:9200",
+                    "user": "monitorflow"
+                  },
+                  "outage_since": null,
+                  "updated_at": "2026-12-23T14:00:00Z",
+                  "version": "4.14.12"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`: an address that is not https or holds a user or a path, a missing user, a missing password for a new address, something that is not a SHA-256 fingerprint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a global administrator: `forbidden`; `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "wazuh"
+        ],
+        "summary": "Remove the Wazuh connection",
+        "description": "MonitorFlow stops reading Wazuh and forgets its agents and every match.\nAudited as `wazuh.connection.delete`.",
+        "operationId": "delete_wazuh_connection",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a global administrator: `forbidden`; `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no connection is set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/wazuh/connection/test": {
+      "post": {
+        "tags": [
+          "wazuh"
+        ],
+        "summary": "Test the Wazuh connection",
+        "description": "Signs in to the server API and lists its agents, then searches the\nindexer, read-only. The body's values are tested, so a form can be\ntested before it is saved; a password left out is the stored one, for\nthe same address. `{}` tests the stored connection and records the\noutcome on it. A failure is answered with 200 and its `reason`. On\n`certificate`, nothing was sent to the service: compare the fingerprint\nanswered with the one read on the Wazuh server, then send it back as\n`fingerprint`.",
+        "operationId": "test_wazuh_connection",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WazuhConnectionRequest"
+              },
+              "example": {
+                "api": {
+                  "fingerprint": "5A:0F:3C:91:7E:22:B8:46:D1:09:EF:73:2C:A4:58:9B:10:67:FD:3E:84:C5:2A:7D:B3:16:E9:40:8F:D2:6B:35",
+                  "password": "the account's password",
+                  "url": "https://wazuh.example.com:55000",
+                  "user": "monitorflow"
+                },
+                "dashboard_url": "https://wazuh.example.com",
+                "enabled": true,
+                "indexer": {
+                  "password": "the other account's password",
+                  "url": "https://wazuh.example.com:9200",
+                  "user": "monitorflow"
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "How each service answered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WazuhConnectionTest"
+                },
+                "example": {
+                  "agents": 42,
+                  "api": {
+                    "certificate": {
+                      "expires_at": 1829800000,
+                      "fingerprint": "5A:0F:3C:91:7E:22:B8:46:D1:09:EF:73:2C:A4:58:9B:10:67:FD:3E:84:C5:2A:7D:B3:16:E9:40:8F:D2:6B:35",
+                      "subject": "wazuh.com",
+                      "trusted": false
+                    },
+                    "error": null,
+                    "ok": true,
+                    "reason": null
+                  },
+                  "indexer": {
+                    "certificate": null,
+                    "error": "wazuh.example.com answered 401 to a search",
+                    "ok": false,
+                    "reason": "login"
+                  },
+                  "version": "4.14.12"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`: as when saving",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a global administrator: `forbidden`; `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`conflict`: `{}` was sent and no connection is set up; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -94024,6 +94601,345 @@
           }
         }
       },
+      "WazuhCertificate": {
+        "type": "object",
+        "description": "The certificate a service showed.",
+        "required": [
+          "fingerprint",
+          "subject",
+          "expires_at",
+          "trusted"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it expires, in Unix seconds; 0 when it does not say."
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "Its SHA-256 fingerprint, to send back as `fingerprint` to trust it."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Its common name."
+          },
+          "trusted": {
+            "type": "boolean",
+            "description": "Whether the central server's authorities trust it for this address."
+          }
+        }
+      },
+      "WazuhConnection": {
+        "type": "object",
+        "description": "The connection as the web interface shows it.",
+        "required": [
+          "enabled",
+          "api",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "api": {
+            "$ref": "#/components/schemas/WazuhService",
+            "description": "The server API, which lists the agents."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dashboard_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address of Wazuh's dashboard, for links; `null` when not given."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether MonitorFlow reads Wazuh."
+          },
+          "indexer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WazuhService",
+                "description": "The indexer, which holds alerts and vulnerabilities; `null` when\nnot set up."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outage_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since when most agents have been lost at once, which holds the\nalerts about them; `null` when they are not."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Like `4.14.12`; `null` before the first success."
+          }
+        }
+      },
+      "WazuhConnectionRequest": {
+        "type": "object",
+        "description": "Body of `PUT /api/wazuh/connection` and of\n`POST /api/wazuh/connection/test`.",
+        "properties": {
+          "api": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WazuhServiceRequest",
+                "description": "The server API. On the test, absent means the stored connection as\nit is, indexer included."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dashboard_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where pages link to Wazuh's dashboard; never called."
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether MonitorFlow reads Wazuh; absent means `true`. Ignored by\nthe test."
+          },
+          "indexer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WazuhServiceRequest",
+                "description": "The indexer; absent or `null` for none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "WazuhConnectionState": {
+        "type": "object",
+        "description": "Body of `GET /api/wazuh/connection`.",
+        "properties": {
+          "connection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WazuhConnection",
+                "description": "The connection; `null` when none is set up."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "WazuhConnectionTest": {
+        "type": "object",
+        "description": "Body of the answer of `POST /api/wazuh/connection/test`.",
+        "required": [
+          "api"
+        ],
+        "properties": {
+          "agents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many agents the account sees, when it may list them.",
+            "minimum": 0
+          },
+          "api": {
+            "$ref": "#/components/schemas/WazuhServiceTest"
+          },
+          "indexer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WazuhServiceTest",
+                "description": "`null` when no indexer was given."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version of Wazuh, when the server API said it."
+          }
+        }
+      },
+      "WazuhReason": {
+        "type": "string",
+        "description": "Why Wazuh could not be read, for the web interface to say in the\nreader's language.",
+        "enum": [
+          "connect",
+          "timeout",
+          "certificate",
+          "login",
+          "permission",
+          "no_agents",
+          "answer",
+          "secret"
+        ]
+      },
+      "WazuhService": {
+        "type": "object",
+        "description": "One of the two services as the web interface shows it; never its\npassword.",
+        "required": [
+          "url",
+          "user"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it fails; `null` while it works."
+          },
+          "error_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`connect`, `timeout`, `certificate`, `login`, `permission`,\n`no_agents`, `answer` or `secret`; `null` while it works."
+          },
+          "failing_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since when it fails; `null` while it works."
+          },
+          "fingerprint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The SHA-256 fingerprint of the certificate a person trusted; `null`\nwhen the central server's authorities decide."
+          },
+          "last_success_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The last time it answered; `null` before the first."
+          },
+          "password_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the stored password does not open (ADR-0125), so it must be\nentered again; `null` when it opens."
+          },
+          "url": {
+            "type": "string",
+            "description": "Like `https://wazuh.example.com:55000`."
+          },
+          "user": {
+            "type": "string"
+          }
+        }
+      },
+      "WazuhServiceRequest": {
+        "type": "object",
+        "description": "One service in a request.",
+        "properties": {
+          "fingerprint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The SHA-256 fingerprint of a certificate to trust, as the test\nshows it; absent or `null` leaves it to the central server's\nauthorities."
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Write-only. Absent or empty keeps the stored one, but only for the\nsame address."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "https only; without a port, 55000 for the server API and 9200 for\nthe indexer."
+          },
+          "user": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "WazuhServiceTest": {
+        "type": "object",
+        "description": "How one service answered a test.",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "certificate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WazuhCertificate",
+                "description": "The certificate met; `null` when nothing answered over TLS."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The same in words; `null` when it worked."
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Whether it answered what MonitorFlow will ask."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WazuhReason",
+                "description": "Why not; `null` when it worked."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "WebsiteCheck": {
         "type": "object",
         "description": "One website check and its last run.",
@@ -94451,6 +95367,10 @@
     {
       "name": "psa",
       "description": "The PSA connection: MonitorFlow calls a PSA's API with credentials it keeps, HaloPSA first. One per installation, managed by global administrators (a key with every reach), since one PSA serves every customer. In HaloPSA, create an API application (Configuration, Integrations, HaloPSA API, View Applications) with the authentication method Client ID and Secret (Client Credentials), acting as a dedicated agent, with the permission `all`; MonitorFlow asks for a token on `{base}/auth/token` with the scope `all` and calls `{base}/api`. The Client Secret is write-only: it is sealed at rest and never answered. Each MonitorFlow site is then matched to a PSA client, and optionally one of its sites, chosen from the PSA's lists read through the connection, and each customer to a client, with suggestions by name that an administrator confirms; a site of a matched customer without a match of its own uses the customer's client, and a default client takes the rest, or no ticket is opened. An incident at the chosen severity then opens one ticket for that client, with the chosen ticket type, category and the priority mapped to its severity; a silence covering the incident holds the ticket until it ends. An escalation raises the priority, and the resolution adds a private note and moves the ticket to the chosen status. Every minute the open tickets are read back: one moved to a closed status, or assigned to an agent, acknowledges its incident, and one deleted or merged ends the link. When asset sync is on, servers of matched sites and customers become PSA assets of the chosen type per system family, matched to existing assets by serial number then host name for an administrator to confirm, or created, and updated at most once an hour. MonitorFlow keeps under HaloPSA's limit of 700 requests in 5 minutes and pauses on a 429. When the PSA refuses or does not answer, the answer is 502 `psa_unavailable` with its own words. Every change is in the audit log, with the key's ID. API keys need the `administration` area."
+    },
+    {
+      "name": "wazuh",
+      "description": "Wazuh beside monitoring: MonitorFlow reads a Wazuh deployment, 4.x or 5.x, and never writes to it. One connection per installation, managed by global administrators (a key with every reach), since one Wazuh serves every customer: the server API (port 55000) with an account whose role has the policy `agents_read_agents`, and optionally the indexer (port 9200) with an account that may read `wazuh-alerts-*` and `wazuh-states-vulnerabilities-*` (4.x) or `wazuh-findings-v5-*` and `wazuh-states-vulnerabilities*` (5.x). Passwords are write-only: they are sealed at rest and never answered. Certificates are always checked, by the central server's authorities or by a SHA-256 fingerprint the test shows and the connection keeps."
     },
     {
       "name": "scripts",

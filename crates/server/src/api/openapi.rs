@@ -89,6 +89,7 @@ pub fn build() -> Document {
     doc.merge(super::openapi_inventory::Doc::openapi());
     doc.merge(super::openapi_snmp::Doc::openapi());
     doc.merge(super::openapi_psa::Doc::openapi());
+    doc.merge(super::openapi_wazuh::Doc::openapi());
     doc.merge(super::openapi_scripts::Doc::openapi());
     doc.merge(super::openapi_remote::Doc::openapi());
     doc.merge(super::openapi_files::Doc::openapi());

@@ -187,6 +187,9 @@ pub struct Me {
     /// sites only then, as a single site's name on every row says
     /// nothing. Like `multi_customer`, it changes words, never access.
     pub multi_site: bool,
+    /// Whether Wazuh is connected (ADR-0247): what shows its page and its
+    /// tab on servers.
+    pub wazuh: bool,
     /// The sign-in provider the person signs in through, which keeps their
     /// password; `null` for a password kept by MonitorFlow (ADR-0145).
     pub provider: Option<super::user_admin::AccountProvider>,
@@ -200,6 +203,11 @@ impl Me {
             roles: user.roles.clone(),
             multi_customer: super::customers::several_visible(pool, user).await?,
             multi_site: several_sites(pool, &user.readable_sites()).await?,
+            wazuh: sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM wazuh_connections WHERE enabled)",
+            )
+            .fetch_one(pool)
+            .await?,
             provider: super::user_admin::account_provider(pool, user.id).await?,
         })
     }
