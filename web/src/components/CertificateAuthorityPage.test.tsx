@@ -46,8 +46,8 @@ describe("CertificateAuthorityPage", () => {
     renderPage();
     expect(await screen.findByRole("heading", { name: "Valid" })).toBeInTheDocument();
     // The expiry date is told once, beside the creation date.
-    expect(screen.getByText("until 2036-09-29 · created on 2026-10-01")).toBeInTheDocument();
-    expect(screen.getAllByText(/2036-09-29/)).toHaveLength(1);
+    expect(screen.getByText("until 29 Sep 2036 · created on 1 Oct 2026")).toBeInTheDocument();
+    expect(screen.getAllByText(/29 Sep 2036/)).toHaveLength(1);
     // The fingerprint waits under Details.
     expect(screen.queryByText("a".repeat(64))).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Details" }));
@@ -91,8 +91,8 @@ describe("CertificateAuthorityPage", () => {
       },
     });
     renderPage();
-    expect(await screen.findByText(/The certificate authority expires on 2027-06-01\. Change it now/)).toBeInTheDocument();
-    expect(screen.getByText(/the change starts by itself on 2099-12-03/)).toBeInTheDocument();
+    expect(await screen.findByText(/The certificate authority expires on 1 Jun 2027\. Change it now/)).toBeInTheDocument();
+    expect(screen.getByText(/the change starts by itself on 3 Dec 2099/)).toBeInTheDocument();
   });
 
   it("follows a change: progress, who is waited for, and the next step", async () => {
@@ -110,7 +110,7 @@ describe("CertificateAuthorityPage", () => {
     expect(within(table).getAllByText("Server").length).toBe(2);
     expect(within(table).getByText("Too old to follow: updates itself")).toBeInTheDocument();
     expect(within(table).getByText("never")).toBeInTheDocument();
-    expect(within(table).getAllByText("2026-11-09").length).toBe(3);
+    expect(within(table).getAllByText("9 Nov 2026").length).toBe(3);
 
     await user.click(screen.getByRole("button", { name: "Switch now…" }));
     expect(screen.getByRole("form", { name: "Switch to the new certificate authority now?" })).toHaveTextContent(
@@ -135,7 +135,7 @@ describe("CertificateAuthorityPage", () => {
     expect(await screen.findByText("Emergency change under way")).toBeInTheDocument();
     expect(screen.getByText("Old one stops being trusted")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stop trusting the old authority now…" })).toBeInTheDocument();
-    expect(screen.getByText(/A restore brought back a certificate authority this server retired on 2026-10-20/)).toBeInTheDocument();
+    expect(screen.getByText(/A restore brought back a certificate authority this server retired on 20 Oct 2026/)).toBeInTheDocument();
     const cutOff = screen.getByRole("table", { name: "Needs a new install" });
     expect(within(cutOff).getByText("old-1.example")).toBeInTheDocument();
     expect(screen.getByText(/single-use token for its name/)).toBeInTheDocument();

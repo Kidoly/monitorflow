@@ -1183,9 +1183,11 @@ async fn run(config: AgentConfig, stop: Shutdown) -> anyhow::Result<()> {
             }
         });
     });
+    let hostname = os::watch_hostname(host.hostname.clone(), stop.clone());
     let mut agent = Agent::new(StreamSettings::from_config(&config), identity, host)
         .on_open(record_connected)
         .follow(updates)
+        .with_hostname(hostname)
         .with_sensors(stream_end)
         .with_upload(uplink)
         .with_commands(commands_stream)

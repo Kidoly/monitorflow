@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { RelayListPage } from "@/components/RelayList";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Relays · MonitorFlow" };
+export const metadata = pageMetadata("relays");
 
 export default function RelaysPage() {
   return <RelayListPage />;

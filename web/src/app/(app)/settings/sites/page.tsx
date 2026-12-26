@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { SitesAdminPage } from "@/components/SitesAdmin";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Sites · MonitorFlow" };
+export const metadata = pageMetadata("sites");
 
 export default function SitesPage() {
   return <SitesAdminPage />;

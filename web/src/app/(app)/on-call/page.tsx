@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { OnCallPage } from "@/components/OnCall";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "On call · MonitorFlow" };
+export const metadata = pageMetadata("onCall");
 
 export default function Page() {
   return <OnCallPage />;

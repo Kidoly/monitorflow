@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { AcknowledgeForm } from "@/components/AcknowledgeForm";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Acknowledge · MonitorFlow" };
+export const metadata = pageMetadata("acknowledge");
 
 export default function AcknowledgePage() {
   return <AcknowledgeForm />;

@@ -33,6 +33,7 @@ import * as mobile from "./mobile";
 import * as monitoring from "./monitoring";
 import * as notifications from "./notifications";
 import * as onCall from "./onCall";
+import * as pages from "./pages";
 import * as plugins from "./plugins";
 import * as processes from "./processes";
 import * as psa from "./psa";
@@ -46,6 +47,7 @@ import * as rollback from "./rollback";
 import * as services from "./services";
 import * as rules from "./rules";
 import * as scripts from "./scripts";
+import * as sendErrors from "./sendErrors";
 import * as sensors from "./sensors";
 import * as server from "./server";
 import * as serverUpdate from "./serverUpdate";
@@ -97,6 +99,7 @@ export const en = {
   monitoring: monitoring.en,
   notifications: notifications.en,
   onCall: onCall.en,
+  pages: pages.en,
   plugins: plugins.en,
   processes: processes.en,
   psa: psa.en,
@@ -110,6 +113,7 @@ export const en = {
   rollback: rollback.en,
   rules: rules.en,
   scripts: scripts.en,
+  sendErrors: sendErrors.en,
   sensors: sensors.en,
   server: server.en,
   serverUpdate: serverUpdate.en,
@@ -160,6 +164,7 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   monitoring: monitoring.fr,
   notifications: notifications.fr,
   onCall: onCall.fr,
+  pages: pages.fr,
   plugins: plugins.fr,
   processes: processes.fr,
   psa: psa.fr,
@@ -173,6 +178,7 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   rollback: rollback.fr,
   rules: rules.fr,
   scripts: scripts.fr,
+  sendErrors: sendErrors.fr,
   sensors: sensors.fr,
   server: server.fr,
   serverUpdate: serverUpdate.fr,

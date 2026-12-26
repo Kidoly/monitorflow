@@ -29,7 +29,7 @@ import { InfoTip } from "@/components/ui/Hint";
 import { Page } from "@/components/ui/Page";
 import { Banner, ErrorState, PageHeader } from "@/components/ui/PageState";
 import { Label } from "@/components/ui/StatusLabel";
-import { formatDuration, formatExact } from "@/components/ui/time";
+import { formatDuration, formatMinute } from "@/components/ui/time";
 
 import admin from "./AdminPages.module.css";
 import { Budget, Result, UptimeSection, shownInUptime, useUptime } from "./Uptime";
@@ -39,7 +39,7 @@ import { TagSelect } from "./TagSelect";
 /** Reports are not live: once every five minutes is enough. */
 const REFRESH_MS = 5 * 60_000;
 
-const when = (iso: string) => formatExact(new Date(iso)).slice(0, 16);
+const when = (iso: string) => formatMinute(new Date(iso));
 
 function Section({ title, children, note }: { title: string; children: ReactNode; note?: string }) {
   return (

@@ -1,10 +1,10 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { NewNetworkScanPage } from "@/components/NetworkScanForm";
 import { LoadingBlock } from "@/components/ui/PageState";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "New network scan · MonitorFlow" };
+export const metadata = pageMetadata("newScan");
 
 export default function NewNetworkScanRoute() {
   return (
