@@ -177,4 +177,42 @@ describe("ServerServicesTab", () => {
     render(<ServerServicesTab server={s} />);
     expect(await screen.findByText(/The agent did not answer yet/)).toBeInTheDocument();
   });
+
+  it("lists the failed ones first and hides templates, aliases and static units until asked", async () => {
+    const s = detail();
+    stubFetch({
+      [`GET /api/servers/${s.id}/services`]: {
+        status: 200,
+        body: list([
+          svc("cron.service"),
+          svc("dbus.service", { start: "static", start_detail: "static" }),
+          svc("nightly.service", { state: "failed", start: "static", start_detail: "static" }),
+          svc("sshd.service", { start: "static", start_detail: "alias" }),
+          // A System V script: started at boot, though systemd cannot enable it.
+          svc("zabbix.service", { start: "static", start_detail: "generated" }),
+        ]),
+      },
+    });
+    render(<ServerServicesTab server={s} />);
+    const table = await screen.findByRole("table", { name: `Services of ${s.hostname}` });
+    const names = () => within(table).getAllByText(/^\w+\.service$/).map((e) => e.textContent);
+    expect(names()).toEqual(["nightly.service", "cron.service", "zabbix.service"]);
+    expect(screen.getByText("Services shown: 3 of 3")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Running 2" })).toBeInTheDocument();
+    expect(screen.getByText(/^2 templates, aliases and static units are hidden/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Show everything" }));
+    expect(names()).toEqual(["nightly.service", "cron.service", "dbus.service", "sshd.service", "zabbix.service"]);
+    expect(screen.getByRole("radio", { name: "Running 4" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Hide them" }));
+    expect(names()).toHaveLength(3);
+  });
+
+  it("counts one service in the singular in French", async () => {
+    setActiveLocale("fr");
+    const s = detail();
+    stubFetch({ [`GET /api/servers/${s.id}/services`]: { status: 200, body: list([svc("cron.service")]) } });
+    render(<ServerServicesTab server={s} />);
+    expect(await screen.findByText("1 service affiché sur 1")).toBeInTheDocument();
+  });
 });
