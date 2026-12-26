@@ -324,6 +324,12 @@ fn title_from_name(short: &str, instance: &str) -> Option<String> {
         let unit = if instance.is_empty() { name } else { instance };
         return Some(measured(service(unit), suffix));
     }
+    // A check of several services, as the built-in one of Windows servers.
+    for start in ["services_", "systemd_", "windows_service_"] {
+        if let Some(suffix) = short.strip_prefix(start).filter(|s| SERVICE.contains(s)) {
+            return Some(measured(service(instance).trim_end().into(), suffix));
+        }
+    }
     let (slug, suffix) = ending(short.strip_prefix("http_")?, &WEBSITE)?;
     let host = slug.trim_end_matches('_').replace('_', ".");
     Some(measured(
@@ -442,6 +448,7 @@ mod tests {
             title("monitorflow_service_nginx_active", ""),
             "Service nginx"
         );
+        assert_eq!(title("monitorflow_services_active", "DFSR"), "Service DFSR");
         assert_eq!(
             title("monitorflow_http_127_0_0_1_up", ""),
             "Website 127.0.0.1"

@@ -127,8 +127,8 @@ const hostOf = (slug: string) => slug.replace(/_/g, ".");
 function namedAfterCheck(short: string, instance: string): string | null {
   const port = /^(port|udp)_(\d+)_([a-z_]+)$/.exec(short);
   if (port) return measureTitle(port[1] === "udp" ? t("checks.title.udp", { port: port[2]! }) : t("checks.title.port", { port: port[2]! }), port[3]!);
-  const service = /^service_(.+?)_(active|failed|installed|loaded|restarts|state|state_age_seconds)$/.exec(short);
-  if (service) return measureTitle(t("checks.title.service", { name: serviceName(instance) || service[1]! }), service[2]!);
+  const service = /^(?:service_(.+?)|services|systemd|windows_service)_(active|failed|installed|loaded|restarts|state|state_age_seconds)$/.exec(short);
+  if (service) return measureTitle(t("checks.title.service", { name: serviceName(instance) || (service[1] ?? "") }).trim(), service[2]!);
   const site = /^http(?:_(.+?))?_(up|response_seconds|status_code|content_ok|cert_[a-z_]+)$/.exec(short);
   if (site) return measureTitle(site[1] ? t("checks.title.website", { host: hostOf(site[1]) }) : t("sensors.title.anyWebsite"), site[2]!);
   return null;

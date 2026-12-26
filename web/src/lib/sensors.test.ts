@@ -118,6 +118,9 @@ describe("names of checks", () => {
     expect(title("udp_53_up")).toBe("UDP port 53");
     expect(title("service_nginx_active", "nginx.service")).toBe("Service nginx");
     expect(title("service_nginx_active")).toBe("Service nginx");
+    // The built-in check of a Windows server's services.
+    expect(title("services_active", "DFSR")).toBe("Service DFSR");
+    expect(title("services_active")).toBe("Service");
     expect(title("http_127_0_0_1_up")).toBe("Website 127.0.0.1");
     expect(title("http_up")).toBe("Website");
     expect(title("backup_age_seconds")).toBe("backup_age_seconds");
