@@ -1,0 +1,33 @@
+# Caddy, the stable releases.
+#
+# deb: https://caddyserver.com/docs/install. Fingerprint on the repository's own
+# page, https://cloudsmith.io/~caddy/repos/stable/pub-keys/. rpm: the COPR project
+# @caddy/caddy that page names, whose key is
+# https://download.copr.fedorainfracloud.org/results/@caddy/caddy/pubkey.gpg; COPR
+# gives no fingerprint, and the key signs the packages. `@` is written %40, as a
+# URL here never holds one.
+vendor = "Caddy"
+docs = "https://caddyserver.com/docs/install"
+product = "Caddy"
+about = { en = "Caddy web server, HTTPS by itself", fr = "Serveur web Caddy, HTTPS automatique" }
+
+[[template]]
+key = "caddy-apt"
+name = { en = "Caddy for Debian and Ubuntu", fr = "Caddy pour Debian et Ubuntu" }
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://dl.cloudsmith.io/public/caddy/stable/deb/debian"
+suite = "any-version"
+components = ["main"]
+key_url = "https://dl.cloudsmith.io/public/caddy/stable/gpg.key"
+fingerprint = "65760C51EDEA2017CEA2CA15155B6D79CA56EA34"
+
+[[template]]
+key = "caddy-rpm"
+name = { en = "Caddy for RHEL and derivatives", fr = "Caddy pour RHEL et dérivées" }
+family = "dnf"
+on = ["el-10", "el-9"]
+url = "https://download.copr.fedorainfracloud.org/results/%40caddy/caddy/epel-$releasever-$basearch/"
+key_url = "https://download.copr.fedorainfracloud.org/results/%40caddy/caddy/pubkey.gpg"
+fingerprint = "4A76F92FF6D40440F8FC4F36C52191B1D605147E"
+fingerprint_published = false

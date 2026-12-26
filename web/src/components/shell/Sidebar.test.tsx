@@ -100,6 +100,7 @@ describe("sidebar preferences", () => {
         "Fleet",
         "On call",
         "Campaigns",
+        "Package repositories",
         "Agent updates",
         "Approvals",
         "Scripts",

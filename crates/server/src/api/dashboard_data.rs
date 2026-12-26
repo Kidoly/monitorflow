@@ -1088,6 +1088,15 @@ pub(super) async fn compute(
         &of_kind(&|p| matches!(p.kind, PanelKind::States | PanelKind::Pie) && p.metric.is_none()),
     )
     .await?;
+    let online: BTreeSet<Uuid> = super::servers::online(
+        state,
+        &[],
+        &of_kind(&|p| p.kind == PanelKind::Figure && p.metric.is_none()),
+    )
+    .await?
+    .into_iter()
+    .filter_map(|(id, _, online)| online.then_some(id))
+    .collect();
     let timeline_servers = of_kind(&|p| p.kind == PanelKind::Timeline);
     let incidents: Vec<IncidentRow> = if timeline_servers.is_empty() {
         Vec::new()
@@ -1142,6 +1151,8 @@ pub(super) async fn compute(
                     .chain([Call::Instant(format!("sum({selector})"))])
                     .collect()
             }
+            // Read from the database.
+            _ if panel.kind == PanelKind::Figure && panel.metric.is_none() => Vec::new(),
             _ => {
                 let selector = selection.selector(
                     panel.metric.as_deref().unwrap_or_default(),
@@ -1177,6 +1188,9 @@ pub(super) async fn compute(
             // From the database: states, or a timeline of incidents.
             results.push(Some(match panel.kind {
                 PanelKind::States | PanelKind::Pie => by_state(panel.kind, servers, &states),
+                PanelKind::Figure => PanelResult::Figure {
+                    value: Some(servers.iter().filter(|s| online.contains(&s.id)).count() as f64),
+                },
                 PanelKind::Timeline => timeline(
                     servers,
                     &incidents,

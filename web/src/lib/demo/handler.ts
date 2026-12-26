@@ -29,6 +29,7 @@ import {
   type PanelData,
   type Preferences,
   type PublicAddress,
+  type RepositoryKeyLookup,
   type RemoteAccessSettings,
   type RequestOptions,
   type Server,
@@ -84,11 +85,13 @@ import {
   serverRow,
   summary,
 } from "./fleet";
+import { REPOSITORIES, TEMPLATES, readKey } from "./repositories";
 import { SCANS, networksOf, previewOf, probesOf, scanResults } from "./scans";
 import { RULES, RULE_DETAILS, RUNS, RUN_DETAILS, SCRIPTS, SCRIPT_DETAILS } from "./scripts";
 import { SNMP_LOOKUPS } from "./snmp";
 import { baseKind } from "../dashboards";
 import { ALL_METRICS, instancesOf, rangeSeries, sensorValues, sensorsOf, valueAt } from "./series";
+import { presence } from "../serverState";
 import { DAY, HOUR, ago, later } from "./time";
 import { FILES_HOSTS, filesListing, filesPreview, filesRoots } from "./files";
 import { processesList } from "./processes";
@@ -102,6 +105,7 @@ const READ_POSTS = new Set([
   "/api/display/data",
   "/api/settings/ai/models",
   "/api/network-scans/preview",
+  "/api/repositories/key",
   "/api/campaigns/next-window",
   "/api/acknowledge-link",
 ]);
@@ -467,6 +471,10 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/campaigns\/next-window$/, (_m, _q, body) => demoNextWindow(body)],
   [/^\/api\/campaigns\/([^/]+)$/, ([id]) => found(CAMPAIGNS.find((c) => c.id === id))],
   [/^\/api\/software$/, () => ({ software: SOFTWARE })],
+  [/^\/api\/repositories$/, () => ({ repositories: REPOSITORIES })],
+  [/^\/api\/repositories\/templates$/, () => ({ templates: TEMPLATES })],
+  [/^\/api\/repositories\/key$/, (_m, _q, body) => readKey(body as RepositoryKeyLookup)],
+  [/^\/api\/repositories\/([^/]+)$/, ([id]) => found(REPOSITORIES.find((r) => r.id === id))],
   [/^\/api\/mirrors$/, () => ({ mirrors: MIRRORS, keep_snapshots: 5 })],
   [/^\/api\/mirrors\/catalog$/, () => ({
     tools: { available: true, problem: null },
@@ -716,6 +724,7 @@ function dashboardData(range: string, panels: Panel[]): DashboardData {
             })),
           };
         case "figure": {
+          if (!metric) return { ...base, kind: "figure", value: servers.filter((s) => presence(s) === "online").length };
           const values = servers.flatMap((s) => latest(s, metric, panel.instance)).map((v) => v.value).filter((v): v is number => v !== null);
           return { ...base, kind: "figure", value: combine(values, panel.combine ?? "avg") };
         }

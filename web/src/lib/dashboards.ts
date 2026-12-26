@@ -266,6 +266,9 @@ export function defaultInstance(instances: string[]): string | undefined {
   return instances.includes("total") ? "total" : undefined;
 }
 
+/** A figure without a metric: how many servers are online. */
+const countsOnline = (panel: Panel) => panel.kind === "figure" && !panel.metric;
+
 /** A title from a panel's choices: "CPU usage total, average", "Fullest: Disk used". */
 export function suggestedTitle(panel: Panel): string {
   if (baseKind(panel.kind) === "alerts") return t("dashboards.title.alerts");
@@ -275,6 +278,7 @@ export function suggestedTitle(panel: Panel): string {
   if (panel.kind === "timeline") return t("dashboards.title.timeline");
   if (panel.kind === "states" && !panel.metric) return t("dashboards.title.states");
   if (panel.kind === "pie" && !panel.metric) return t("dashboards.title.pie");
+  if (countsOnline(panel)) return t("dashboards.ready.servers");
   const metric = panel.metric ? metricTitle(panel.metric) : t("dashboards.title.metric");
   const what = panel.instance && panel.instance !== "total" ? `${metric} ${panel.instance}` : metric;
   if (baseKind(panel.kind) === "top") {
@@ -315,6 +319,8 @@ export function withKind(panel: Panel, kind: PanelKind): Panel {
         };
   // States and pies show the servers' states, or a metric when the panel has one.
   if (kind === "states" || kind === "pie") return panel.metric ? { ...base, metric: panel.metric, ...instance, ...options } : base;
+  // From the servers' states, a figure counts those online.
+  if (kind === "figure" && !panel.metric && sourceOf(panel) === "states") return { ...base, combine: "count" };
   if (kind === "timeline") return { ...base, count: Math.min(panel.count ?? 10, 20) };
   if (kind === "heatmap") return { ...base, metric, ...instance, count: Math.min(panel.count ?? 10, 20), ...options };
   switch (baseKind(kind)) {
@@ -548,7 +554,7 @@ export const readyMades = (): ReadyMade[] => [
       version: 1,
       range: "6h",
       panels: [
-        panel("servers", { title: t("dashboards.ready.servers"), kind: "figure", width: 1, metric: CPU, instance: "total", combine: "count" }),
+        panel("servers", { title: t("dashboards.ready.servers"), kind: "figure", width: 1, combine: "count" }),
         panel("cpu", {
           title: t("dashboards.ready.cpu"),
           kind: "gauge",
@@ -638,14 +644,14 @@ export function sourceOf(panel: Panel): PanelSource {
   if (panel.kind === "text") return "text";
   if (panel.kind === "map") return "map";
   if (panel.kind === "alerts" || panel.kind === "timeline") return "alerts";
-  if ((panel.kind === "states" || panel.kind === "pie") && !panel.metric) return "states";
+  if ((panel.kind === "states" || panel.kind === "pie" || countsOnline(panel)) && !panel.metric) return "states";
   return "metric";
 }
 
 /** The ways to draw what a panel shows, the most useful first; `kindChoices` keeps a metric's to those suited to it. */
 export const KINDS_FOR: Record<PanelSource, readonly PanelKind[]> = {
   metric: ["chart", "area", "columns", "heatmap", "gauge", "figure", "bars", "top", "states", "pie", "table"],
-  states: ["states", "pie"],
+  states: ["states", "pie", "figure"],
   alerts: ["alerts", "timeline"],
   text: ["text"],
   map: ["map"],

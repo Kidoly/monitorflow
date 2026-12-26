@@ -235,7 +235,8 @@ pub enum Combine {
     Max,
     Min,
     Sum,
-    /// How many servers report the metric (figures only).
+    /// How many servers report the metric, or are online without a metric
+    /// (figures only).
     Count,
 }
 
@@ -264,7 +265,9 @@ pub struct Panel {
     /// Every server of the dashboard when absent.
     #[serde(default)]
     pub servers: Servers,
-    /// Full name, `monitorflow_…`; not for alerts.
+    /// Full name, `monitorflow_…`; not for alerts. Without one, states and
+    /// pie panels show the servers' states, and a figure with `count` how
+    /// many are online.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metric: Option<String>,
     /// Only this instance (a disk, a core); every one when absent.
@@ -528,6 +531,19 @@ fn check_panel(panel: &Panel) -> Result<(), String> {
             }
             if matches!(panel.combine, None | Some(Combine::Each)) {
                 return Err("say how servers combine: avg, max, min, sum or count.".into());
+            }
+            // How many servers are online, whatever they report.
+            if panel.kind == PanelKind::Figure && panel.metric.is_none() {
+                if panel.combine != Some(Combine::Count)
+                    || panel.instance.is_some()
+                    || has_options(panel)
+                {
+                    return Err(
+                        "without a metric it counts the servers online: it takes `count` and servers only."
+                            .into(),
+                    );
+                }
+                return Ok(());
             }
         }
         PanelKind::Top | PanelKind::Bars => {
@@ -1256,6 +1272,7 @@ mod tests {
                    "instance": "total", "combine": "each", "width": 2}),
             json!({"id": "a", "title": "Servers", "kind": "figure", "metric": "monitorflow_cpu_usage_ratio",
                    "combine": "count", "servers": {"kind": "site", "id": id}}),
+            json!({"id": "a", "title": "Online", "kind": "figure", "combine": "count"}),
             json!({"id": "a", "title": "Disks", "kind": "top", "metric": "monitorflow_disk_used_ratio",
                    "order": "highest", "count": 5, "servers": {"kind": "list", "ids": [id]}}),
             json!({"id": "a", "title": "Alerts", "kind": "alerts", "count": 10,
@@ -1347,6 +1364,9 @@ mod tests {
             chart(json!({"servers": {"kind": "tag", "name": "db"}})),
             chart(json!({"servers": {"kind": "site", "id": Uuid::nil(), "extra": 1}})),
             json!({"id": "a", "title": "x", "kind": "figure", "metric": "monitorflow_cpu_usage_ratio", "combine": "each"}),
+            json!({"id": "a", "title": "x", "kind": "figure", "combine": "avg"}),
+            json!({"id": "a", "title": "x", "kind": "figure", "combine": "count", "color": 2}),
+            json!({"id": "a", "title": "x", "kind": "gauge", "combine": "count"}),
             json!({"id": "a", "title": "x", "kind": "top", "metric": "monitorflow_cpu_usage_ratio", "count": 5}),
             json!({"id": "a", "title": "x", "kind": "top", "metric": "monitorflow_cpu_usage_ratio", "order": "lowest", "count": 21}),
             json!({"id": "a", "title": "x", "kind": "alerts", "count": 0}),

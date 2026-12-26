@@ -357,6 +357,16 @@ pub fn title(metric: &str, instance: &str, check: &Value) -> String {
     format!("{title} {shown}").trim_end().to_owned()
 }
 
+/// The check itself, from its technical name: "Port 80" for `port_80`.
+/// `check` is its [`CheckRef`], if known.
+pub fn check_named(name: &str, check: &Value) -> String {
+    let main = format!("{name}_up");
+    check_title(check, &main, "")
+        .or_else(|| title_from_name(&main, ""))
+        .or_else(|| title_from_name(&format!("{name}_active"), ""))
+        .unwrap_or_else(|| name.to_owned())
+}
+
 /// What a sensor does now, after its title: "is closed", "is 97%".
 pub fn state(metric: &str, value: f64, check: &Value) -> String {
     let short = metric.strip_prefix(PREFIX).unwrap_or(metric);
@@ -460,6 +470,16 @@ mod tests {
         );
         assert_eq!(title("monitorflow_cpu_usage_ratio", "total"), "CPU usage");
         assert_eq!(title("monitorflow_backup_age", "db"), "backup_age db");
+    }
+
+    #[test]
+    fn a_check_is_named_without_a_metric() {
+        let site = check("http", "http", json!({"url": "https://shop.example.com"}));
+        assert_eq!(check_named("http", &site), "Website shop.example.com");
+        let none = Value::Null;
+        assert_eq!(check_named("port_80", &none), "Port 80");
+        assert_eq!(check_named("service_nginx", &none), "Service nginx");
+        assert_eq!(check_named("backup", &none), "backup");
     }
 
     #[test]

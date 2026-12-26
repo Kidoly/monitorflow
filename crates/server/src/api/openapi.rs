@@ -385,7 +385,7 @@ has no pages. Counts leave out removed servers and relays.\n\n\
     responses(
         (status = 200, description = "The sites", body = sites::SiteList,
             example = json!({"sites": [ex::site(), ex::merge(ex::site(), json!({
-                "id": ex::SITE_2, "name": "lyon", "server_count": 4, "relay_count": 0,
+                "id": ex::SITE_2, "name": "lyon", "server_count": 4, "online_count": 4, "relay_count": 0,
                 "agent_auto_update": false, "agent_auto_update_effective": false
             }))]})),
     ))]
@@ -435,7 +435,7 @@ twice is refused with 409.",
     request_body(content = customers::NameRequest, example = json!({"name": "paris"})),
     responses(
         (status = 201, description = "The new site", body = sites::SiteView,
-            example = json!(ex::merge(ex::site(), json!({"server_count": 0, "relay_count": 0})))),
+            example = json!(ex::merge(ex::site(), json!({"server_count": 0, "online_count": 0, "relay_count": 0})))),
         (status = 400, description = "The name is empty, too long, or has control characters or \
 spaces at either end: `invalid`", body = ErrorBody),
         (status = 403, description = "The key sees the customer but may not administer it: \

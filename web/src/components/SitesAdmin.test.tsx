@@ -16,6 +16,7 @@ const site = (id: string, name: string, customer_id: string, customer_name: stri
   id,
   name,
   server_count: 3,
+  online_count: 1,
   relay_count: 1,
   customer_id,
   customer_name,
@@ -23,16 +24,6 @@ const site = (id: string, name: string, customer_id: string, customer_name: stri
   agent_auto_update_effective: false,
 });
 
-const servers = {
-  status: 200,
-  body: {
-    servers: [
-      { id: "a", site_id: "s1", status: "online", revoked_at: null },
-      { id: "b", site_id: "s1", status: "offline", revoked_at: null },
-    ],
-    next_cursor: null,
-  },
-};
 const relays = {
   status: 200,
   body: { relays: [relay({ site_id: "s1", peer_id: "relay-paris-1" })], next_cursor: null },
@@ -44,7 +35,6 @@ describe("SitesAdmin", () => {
     const fetchMock = stubFetch({
       "GET /api/customers": { status: 200, body: { customers: [{ id: "c1", name: "default", site_count: 0 }] } },
       "GET /api/sites": { status: 200, body: { sites: [] } },
-      "GET /api/servers": servers,
       "GET /api/relays": relays,
       "POST /api/customers": { status: 201, body: { id: "c2", name: "Acme Hosting", site_count: 0 } },
       "PUT /api/customers/c1": { status: 409, body: { error: "a customer with this name already exists" } },
@@ -80,7 +70,6 @@ describe("SitesAdmin", () => {
         status: 200,
         body: { sites: [site("s1", "paris", C1, "default"), site("s2", "lyon", C1, "default")] },
       },
-      "GET /api/servers": servers,
       "GET /api/relays": relays,
     };
 
@@ -146,7 +135,6 @@ describe("SitesAdmin", () => {
     stubFetch({
       "GET /api/customers": { status: 200, body: { customers: [{ id: "c1", name: "acme", site_count: 0 }] } },
       "GET /api/sites": { status: 200, body: { sites: [] } },
-      "GET /api/servers": servers,
       "GET /api/relays": relays,
     });
     render(<SitesAdmin me={customerAdmin} />);
@@ -171,7 +159,6 @@ describe("SitesAdmin", () => {
         { status: 200, body: { sites: [paris, site("s2", "lyon", "c2", "globex")] } },
         { status: 200, body: { sites: [paris, site("s3", "nice", "c1", "acme")] } },
       ],
-      "GET /api/servers": servers,
       "GET /api/relays": relays,
       "POST /api/customers/c1/sites": { status: 201, body: site("s3", "nice", "c1", "acme") },
     });
@@ -217,7 +204,6 @@ describe("SitesAdmin", () => {
         },
       },
       "GET /api/sites": { status: 200, body: { sites: [] } },
-      "GET /api/servers": servers,
       "GET /api/relays": relays,
       "POST /api/customers/c2/sites": { status: 201, body: site("s3", "nice", "c2", "globex") },
     });
@@ -237,7 +223,6 @@ describe("SitesAdmin", () => {
     stubFetch({
       "GET /api/customers": { status: 200, body: { customers: [{ id: C1, name: "acme", site_count: 1 }] } },
       "GET /api/sites": { status: 200, body: { sites: [site("s1", "paris", C1, "acme")] } },
-      "GET /api/servers": servers,
       "GET /api/relays": relays,
     });
     render(<SitesAdmin me={single(customerAdmin)} />);
@@ -254,7 +239,6 @@ describe("SitesAdmin", () => {
     stubFetch({
       "GET /api/customers": { status: 200, body: { customers: [{ id: C1, name: "acme", site_count: 1 }] } },
       "GET /api/sites": { status: 200, body: { sites: [site("6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1c02", "paris", C1, "acme")] } },
-      "GET /api/servers": servers,
       "GET /api/relays": relays,
     });
     render(<SitesAdmin me={customerAdmin} />);
@@ -268,7 +252,6 @@ describe("SitesAdmin", () => {
     const fetchMock = stubFetch({
       "GET /api/customers": { status: 200, body: { customers: [{ id: "c1", name: "acme", site_count: 0 }] } },
       "GET /api/sites": { status: 200, body: { sites: [] } },
-      "GET /api/servers": servers,
       "GET /api/relays": relays,
     });
     const user = userEvent.setup();
@@ -287,7 +270,6 @@ describe("SitesAdmin", () => {
     stubFetch({
       "GET /api/customers": { status: 200, body: { customers: [{ id: "c1", name: "acme", site_count: 0 }] } },
       "GET /api/sites": { status: 200, body: { sites: [] } },
-      "GET /api/servers": servers,
       "GET /api/relays": relays,
       "POST /api/customers/c1/sites": { status: 409, body: { error: "a site with this name already exists" } },
     });
@@ -317,7 +299,6 @@ describe("SitesAdmin", () => {
         { status: 200, body: { sites: [paris, site("s2", "lyon", "c2", "globex")] } },
         { status: 200, body: { sites: [{ ...paris, agent_auto_update: true, agent_auto_update_effective: true }, site("s2", "lyon", "c2", "globex")] } },
       ],
-      "GET /api/servers": servers,
       "GET /api/relays": relays,
       "PUT /api/sites/s1/agent-auto-update": { status: 200, body: { ...paris, agent_auto_update: true, agent_auto_update_effective: true } },
     });
@@ -347,7 +328,6 @@ describe("SitesAdmin", () => {
         { status: 200, body: { sites: [paris] } },
         { status: 200, body: { sites: [{ ...paris, offline_alerts: false }] } },
       ],
-      "GET /api/servers": servers,
       "GET /api/relays": relays,
       "PUT /api/sites/s1/offline-alerts": { status: 200, body: { enabled: false } },
     });

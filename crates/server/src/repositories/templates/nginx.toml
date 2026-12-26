@@ -1,0 +1,30 @@
+# nginx, the stable branch.
+#
+# Repositories, key file and fingerprints:
+# https://nginx.org/en/linux_packages.html. nginx_signing.key holds three keys;
+# the one below signs the indexes and packages today, and is taken alone.
+vendor = "nginx"
+docs = "https://nginx.org/en/linux_packages.html"
+product = "nginx"
+about = { en = "nginx web server, stable branch", fr = "Serveur web nginx, branche stable" }
+
+[[template]]
+key = "nginx-apt"
+name = { en = "nginx for Debian and Ubuntu", fr = "nginx pour Debian et Ubuntu" }
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://nginx.org/packages/{os}"
+suite = "{codename}"
+components = ["nginx"]
+architectures = ["amd64", "arm64"]
+key_url = "https://nginx.org/keys/nginx_signing.key"
+fingerprint = "8540A6F18833A80E9C1653A42FD21310B49F6B46"
+
+[[template]]
+key = "nginx-rpm"
+name = { en = "nginx for RHEL and derivatives", fr = "nginx pour RHEL et dérivées" }
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://nginx.org/packages/rhel/$releasever/$basearch/"
+key_url = "https://nginx.org/keys/nginx_signing.key"
+fingerprint = "8540A6F18833A80E9C1653A42FD21310B49F6B46"

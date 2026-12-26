@@ -225,13 +225,34 @@ fn incident_text(event: &str, details: &Value) -> String {
 }
 
 /// What the dispatcher counted behind a parent that is down (ADR-0152):
-/// "; 14 behind it are unreachable", or nothing.
+/// "; 14 behind it are unreachable", or nothing; and the checks of its own
+/// server that fail with it (ADR-0249): "; Port 80 and Service nginx fail
+/// with it".
 fn behind(incident: &Value) -> String {
-    match incident.get("behind").and_then(Value::as_u64) {
+    let mut text = match incident.get("behind").and_then(Value::as_u64) {
         Some(1) => "; 1 behind it is unreachable".into(),
         Some(n) if n > 1 => format!("; {n} behind it are unreachable"),
         _ => String::new(),
+    };
+    let listed = |key: &str| {
+        let list = incident.get(key).and_then(Value::as_array);
+        list.into_iter().flatten().filter_map(Value::as_str)
+    };
+    let mut names: Vec<String> = listed("also_failing_titles").map(str::to_owned).collect();
+    if names.is_empty() {
+        names = listed("also_failing")
+            .map(|name| crate::check_names::check_named(name, &Value::Null))
+            .collect();
     }
+    match &names[..] {
+        [] => {}
+        [one] => text.push_str(&format!("; {one} fails with it")),
+        [first, second] => text.push_str(&format!("; {first} and {second} fail with it")),
+        [first, rest @ ..] => {
+            text.push_str(&format!("; {first} and {} others fail with it", rest.len()));
+        }
+    }
+    text
 }
 
 fn update_text(details: &Value) -> String {
@@ -626,6 +647,26 @@ mod tests {
         // Its resolution says nothing of it.
         let up = render(&event("incident.resolved", details), WEB);
         assert_eq!(up.text, "Resolved: Ping on sw-core (paris)");
+        // The checks of its own server that fail with it, by name.
+        let title = |names: &[&str]| {
+            let mut details = incident("monitorflow_service_nginx_active", "critical", None);
+            details["incident"]["instance"] = "".into();
+            details["incident"]["also_failing"] = names.into();
+            render(&event("incident.opened", details), WEB).text
+        };
+        let start = "Critical: Service nginx on web-1 (paris)";
+        assert_eq!(
+            title(&["port_80"]),
+            format!("{start}; Port 80 fails with it")
+        );
+        assert_eq!(
+            title(&["port_80", "http"]),
+            format!("{start}; Port 80 and Website fail with it")
+        );
+        assert_eq!(
+            title(&["port_80", "port_443", "http"]),
+            format!("{start}; Port 80 and 2 others fail with it")
+        );
     }
 
     #[test]

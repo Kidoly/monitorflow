@@ -356,7 +356,7 @@ export function PanelForm({
               }}
             />
           )}
-          {(baseKind(panel.kind) === "chart" || baseKind(panel.kind) === "figure") && panel.kind !== "heatmap" && (
+          {panel.metric && (baseKind(panel.kind) === "chart" || baseKind(panel.kind) === "figure") && panel.kind !== "heatmap" && (
             <label className={admin.field}>
               {t("dashboards.form.combine")}
               <select className={fieldClass} value={panel.combine} onChange={(e) => change({ ...panel, combine: e.target.value as Combine })}>

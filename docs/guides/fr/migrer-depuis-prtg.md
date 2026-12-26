@@ -69,7 +69,7 @@ Le jeton, le passhash et le mot de passe du proxy ne servent qu’à cette lectu
 
 MonitorFlow lit les sondes, groupes, équipements et capteurs, les limites des canaux qu’il peut reprendre, les dépendances, la découverte automatique, les fenêtres de maintenance, plannings et pauses, et les modèles de notification. Une grosse installation prend une minute : les requêtes partent quelques-unes à la fois pour ne pas ralentir PRTG.
 
-L’aperçu liste tout en trois parties : ce qui est repris exactement, ce qui est approché (avec la différence) et ce qui ne peut pas être repris (avec la raison). Décochez ce que vous ne voulez pas : décocher un serveur décoche ses contrôles, seuils et silences. Importer de nouveau ne crée rien deux fois : ce que MonitorFlow a déjà affiche **Déjà là**.
+L’aperçu liste tout en trois parties : ce qui est repris exactement, ce qui est approché (avec la différence) et ce qui ne peut pas être repris (avec la raison). Décochez ce que vous ne voulez pas : décocher un serveur décoche ses contrôles, seuils et silences. Chaque groupe montre ses 50 premières lignes : **En afficher 50 de plus** ouvre les suivantes, la recherche trouve une ligne par serveur, contrôle ou nom dans la source, et la case à côté du titre d’un groupe le coche ou le décoche en entier, ou seulement ce que la recherche a trouvé. Importer de nouveau ne crée rien deux fois : ce que MonitorFlow a déjà affiche **Déjà là**.
 
 ## Confirmer, puis installer les agents
 

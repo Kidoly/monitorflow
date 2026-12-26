@@ -28,7 +28,7 @@ use super::roles::Role;
 use super::sensors::{body, parse_id};
 use super::{ApiError, ApiState};
 use crate::import::store::{self, Outcome, Run, StoreError};
-use crate::import::{self, Item, List, PREVIEW_HOURS};
+use crate::import::{self, Item, MAX_ITEMS, PREVIEW_HOURS};
 
 /// Longest file name an upload may have, in characters.
 const MAX_FILE_NAME: usize = 255;
@@ -46,6 +46,10 @@ fn clip(text: &str, max: usize) -> String {
 /// Largest request body of a preview. The web interface compresses files,
 /// so this carries PRTG's largest, which shrinks more than ten times.
 pub const MAX_BODY: usize = 96 * 1024 * 1024;
+
+/// Largest request body of a confirmation: `skip` may name every item of
+/// the largest preview, by IDs of up to 600 bytes.
+pub const MAX_CONFIRM_BODY: usize = MAX_ITEMS * 640;
 
 /// One upload is decompressed and read at a time: a few kilobytes of gzip
 /// can stand for hundreds of megabytes, and several at once would take the
@@ -165,8 +169,9 @@ pub struct ConfirmRequest {
     pub skip: Vec<String>,
 }
 
+// Counted by `import_counts` in the database, when a preview is stored.
 /// How many items fall in each list.
-#[derive(Debug, Default, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, utoipa::ToSchema)]
 #[schema(as = ImportCounts)]
 pub struct Counts {
     pub exact: u32,
@@ -225,24 +230,6 @@ impl From<StoreError> for ApiError {
     }
 }
 
-fn counts(items: &[Item]) -> Counts {
-    let mut counts = Counts::default();
-    for item in items {
-        match item.list {
-            List::Exact => counts.exact += 1,
-            List::Approximated => counts.approximated += 1,
-            List::NotMovable => counts.not_movable += 1,
-        }
-        if item.present {
-            counts.present += 1;
-        }
-        if item.creates() {
-            counts.to_create += 1;
-        }
-    }
-    counts
-}
-
 async fn view(state: &ApiState, run: Run, with_items: bool) -> Result<RunView, ApiError> {
     let (site_name, created_by): (String, Option<String>) = sqlx::query_as(
         "SELECT s.name, (SELECT username FROM users WHERE id = $2) FROM sites s WHERE s.id = $1",
@@ -254,7 +241,6 @@ async fn view(state: &ApiState, run: Run, with_items: bool) -> Result<RunView, A
     let source_name = source::source(&run.source)
         .map(|s| s.info().name.to_owned())
         .unwrap_or_else(|| run.source.clone());
-    let items = run.items.0;
     Ok(RunView {
         id: run.id,
         source: run.source,
@@ -269,8 +255,8 @@ async fn view(state: &ApiState, run: Run, with_items: bool) -> Result<RunView, A
         created_by,
         confirmed_at: run.confirmed_at,
         undone_at: run.undone_at,
-        counts: counts(&items),
-        items: with_items.then_some(items),
+        counts: run.counts.0,
+        items: with_items.then_some(run.items.0),
         result: run.result.map(|r| r.0),
     })
 }
@@ -498,7 +484,12 @@ pub async fn preview(
         user.id,
     )
     .await?;
-    let counts = counts(&planned.items);
+    let mut conn = state.pool.acquire().await?;
+    let run = store::get(&mut conn, id, false)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    drop(conn);
+    let counts = &run.counts;
     audit::record(
         &state.pool,
         Event {
@@ -519,10 +510,6 @@ pub async fn preview(
     )
     .await?;
     tracing::info!(user = %user.id, import = %id, source = source_id, items = planned.items.len(), "import previewed");
-    let mut conn = state.pool.acquire().await?;
-    let run = store::get(&mut conn, id, false)
-        .await?
-        .ok_or(ApiError::NotFound)?;
     Ok((StatusCode::CREATED, Json(view(&state, run, true).await?)))
 }
 

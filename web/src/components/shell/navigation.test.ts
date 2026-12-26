@@ -21,6 +21,8 @@ describe("visibleNavigation", () => {
     expect(labels(as(null))).toContain("Agent updates");
     expect(customerAdmin).not.toContain("Agent updates");
     expect(customerAdmin).toContain("Campaigns");
+    // A customer's administrators add direct repositories for their servers (ADR-0238).
+    expect(customerAdmin).toContain("Package repositories");
   });
 
   it("holds daily work only: administration is under Settings", () => {
@@ -52,7 +54,7 @@ describe("arrangedNavigation", () => {
     const sections = ids(as(null), { hidden: ["silences", "approvals", "audit", "scripts", "automation"] });
     expect(sections).toEqual([
       ["fleet", "dashboards", "maps", "incidents", "onCall"],
-      ["mirrors", "automaticUpdates", "campaigns"],
+      ["mirrors", "repositories", "automaticUpdates", "campaigns"],
     ]);
   });
 
