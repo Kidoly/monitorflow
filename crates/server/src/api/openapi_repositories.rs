@@ -124,7 +124,7 @@ have the fingerprint confirmed or is not the template's, or the template's login
 a global administrator for a mirror's: `forbidden`"),
         (status = 404, body = ErrorBody, description = "No such customer: `not_found`"),
         (status = 409, body = ErrorBody, description = "Its short name is taken, by another repository \
-of the customer or by a mirror, or the mirror tools are not available: `conflict`"),
+of the customer or by a mirror: `name_taken`; or the mirror tools are not available: `conflict`"),
     ))]
 fn create_repository() {}
 
