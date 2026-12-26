@@ -6986,6 +6986,7 @@
                   "id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
                   "name": "paris",
                   "offline_alerts": true,
+                  "online_count": 0,
                   "relay_count": 0,
                   "server_count": 0
                 }
@@ -57733,6 +57734,7 @@
                       "id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
                       "name": "paris",
                       "offline_alerts": true,
+                      "online_count": 11,
                       "relay_count": 1,
                       "server_count": 12
                     },
@@ -57744,6 +57746,7 @@
                       "id": "5a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
                       "name": "lyon",
                       "offline_alerts": true,
+                      "online_count": 4,
                       "relay_count": 0,
                       "server_count": 4
                     }
@@ -57894,6 +57897,7 @@
                   "id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
                   "name": "paris",
                   "offline_alerts": true,
+                  "online_count": 11,
                   "relay_count": 1,
                   "server_count": 12
                 }
@@ -82862,7 +82866,7 @@
               "string",
               "null"
             ],
-            "description": "Full name, `monitorflow_…`; not for alerts."
+            "description": "Full name, `monitorflow_…`; not for alerts. Without one, states and\npie panels show the servers' states, and a figure with `count` how\nmany are online."
           },
           "min": {
             "type": [
@@ -91437,6 +91441,7 @@
           "id",
           "name",
           "server_count",
+          "online_count",
           "relay_count",
           "customer_id",
           "customer_name",
@@ -91473,6 +91478,11 @@
           "offline_alerts": {
             "type": "boolean",
             "description": "Whether servers and relays of the site open incidents when offline\n(ADR-0072)."
+          },
+          "online_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those of them that are online: an agent while it is connected, a\ndevice unless its ping fails."
           },
           "relay_count": {
             "type": "integer",

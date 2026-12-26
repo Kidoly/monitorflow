@@ -88,6 +88,7 @@ import { RULES, RULE_DETAILS, RUNS, RUN_DETAILS, SCRIPTS, SCRIPT_DETAILS } from 
 import { SNMP_LOOKUPS } from "./snmp";
 import { baseKind } from "../dashboards";
 import { ALL_METRICS, instancesOf, rangeSeries, sensorValues, sensorsOf, valueAt } from "./series";
+import { presence } from "../serverState";
 import { DAY, HOUR, ago, later } from "./time";
 import { FILES_HOSTS, filesListing, filesPreview, filesRoots } from "./files";
 import { processesList } from "./processes";
@@ -703,6 +704,7 @@ function dashboardData(range: string, panels: Panel[]): DashboardData {
             })),
           };
         case "figure": {
+          if (!metric) return { ...base, kind: "figure", value: servers.filter((s) => presence(s) === "online").length };
           const values = servers.flatMap((s) => latest(s, metric, panel.instance)).map((v) => v.value).filter((v): v is number => v !== null);
           return { ...base, kind: "figure", value: combine(values, panel.combine ?? "avg") };
         }

@@ -87,7 +87,7 @@ const OPTIONS = [
 export function kindChangeNote(before: Panel, after: Panel): string | null {
   const parts: string[] = [];
   // From a list of servers to one line per server is no news; to one value is.
-  if (after.combine !== undefined && after.combine !== before.combine && !(before.combine === undefined && after.combine === "each")) {
+  if (after.metric && after.combine !== undefined && after.combine !== before.combine && !(before.combine === undefined && after.combine === "each")) {
     const combine = combineLabel(after.combine);
     parts.push(
       after.kind === "gauge"
