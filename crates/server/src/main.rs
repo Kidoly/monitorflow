@@ -643,6 +643,11 @@ async fn main() -> anyhow::Result<()> {
     );
     let flows_pool = pool.clone();
     let tags_pool = pool.clone();
+    let repositories = monitorflow_server::repositories::apply::Context {
+        pool: pool.clone(),
+        live: api_settings.live.clone(),
+        mirrors: Some(mirrors.clone()),
+    };
     let service = service.with_probes(probes.clone());
     let probe_registry = registry.clone();
     // Network scans run on the instance that reaches their probe
@@ -904,6 +909,14 @@ async fn main() -> anyhow::Result<()> {
         async {
             cluster::lead(cluster.leadership(), stopped.clone(), |until| {
                 monitorflow_server::flows::maintain(flows_pool.clone(), until)
+            })
+            .await;
+            Ok(())
+        },
+        // Repositories servers do not have yet (ADR-0238).
+        async {
+            cluster::lead(cluster.leadership(), stopped.clone(), |until| {
+                monitorflow_server::repositories::apply::run(repositories.clone(), until)
             })
             .await;
             Ok(())

@@ -23,6 +23,7 @@ use uuid::Uuid;
 use super::{CommandRow, CommandStore, PackageStore, State};
 use crate::ca::CertificateAuthority;
 use crate::grpc::Registry;
+use crate::repositories::apply;
 
 /// Agents waiting to be looked at, each at most once: a second wake of an
 /// agent already waiting adds nothing, so the queue never holds more than
@@ -295,10 +296,19 @@ impl Dispatcher {
     /// Signs and queues `row` on the stream of `peer_id`. A failure leaves
     /// it in flight, to be sent again.
     async fn send(&self, peer_id: &str, row: &CommandRow) -> bool {
+        // The logins of repositories are in the signed command, never in
+        // the row (ADR-0238).
+        let payload = match apply::with_logins(self.store.pool(), &row.kind, &row.payload).await {
+            Ok(payload) => payload,
+            Err(error) => {
+                tracing::warn!(command_id = %row.id, %error, "could not read the logins of a command; will retry");
+                return false;
+            }
+        };
         let mut command = Command {
             command_id: row.id.to_string(),
             kind: row.kind.clone(),
-            payload: row.payload.clone(),
+            payload,
             signature: Vec::new(),
             issued_at_unix_ms: row.issued_at.as_millisecond(),
             expires_at_unix_ms: row.expires_at.as_millisecond(),

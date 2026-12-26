@@ -112,9 +112,12 @@ pub struct CommandView {
     /// [{"id", "source"}], "allow_reboot"}` for `software`, `{"version", "base_urls",
     /// "allow_downgrade", "health_timeout_seconds"}` for `self_update`,
     /// `{"mirror_base_url", "family", "mode", "repositories",
-    /// "key_fingerprints", "replaces"}` for `configure_sources` (`replaces`:
-    /// in `replace` mode, the addresses whose entries the server switches
-    /// off, ADR-0228), `{}` for
+    /// "key_fingerprints", "replaces", "direct"}` for `configure_sources`
+    /// (`replaces`: in `replace` mode, the addresses whose entries the
+    /// server switches off, ADR-0228; `direct`: repositories the server
+    /// downloads from itself, each `{"repository_id", "name", "url",
+    /// "suite", "components", "key_fingerprint", "credentials"}`, the last
+    /// saying only whether it has a login, ADR-0238), `{}` for
     /// `revert_sources`, `{"command", "timeout_seconds"}` for `shell`,
     /// `{"on"}` for `ai_commands`, `{"action", "command"}` for
     /// `root_action` (ADR-0181), `{"from", "to", "impact"}` for
@@ -226,6 +229,16 @@ pub(crate) fn parameters(kind: &str, payload: &[u8]) -> Value {
                     "repositories": repositories,
                     "key_fingerprints": p.keys.iter().map(|k| &k.fingerprint).collect::<Vec<_>>(),
                     "replaces": p.replaces,
+                    // Never the login itself: the row does not hold it.
+                    "direct": p.direct.iter().map(|r| json!({
+                        "repository_id": r.repository_id,
+                        "name": r.name,
+                        "url": r.url,
+                        "suite": r.suite,
+                        "components": r.components,
+                        "key_fingerprint": r.key.as_ref().map(|k| &k.fingerprint),
+                        "credentials": r.login,
+                    })).collect::<Vec<_>>(),
                 })
             }
             Err(_) => Value::Null,

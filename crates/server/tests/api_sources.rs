@@ -303,6 +303,7 @@ db_tests! {
                     "https://http.debian.net/debian",
                     "https://security.debian.org",
                 ],
+                "direct": [],
             })
         );
         let spec = ConfigureSources::decode(h.payload(&created["id"]).await.as_slice()).unwrap();

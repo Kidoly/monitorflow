@@ -21,7 +21,6 @@
 //! Debian's sources move to the new release's mirrors in the upgrade
 //! itself and get none of this.
 
-use monitorflow_common::command::CONFIGURE_SOURCES;
 use monitorflow_common::major_upgrade::{self, Method};
 use serde_json::json;
 use sqlx::{PgConnection, PgPool};
@@ -41,12 +40,12 @@ pub(super) fn needed(spec: &MajorUpgradeSpec) -> bool {
     major_upgrade::step(&spec.from, &spec.to).is_some_and(|u| u.method != Method::Apt)
 }
 
-/// The servers among `servers` whose packages come from the mirrors now.
+/// The servers among `servers` with packages from any mirror now.
 pub(super) async fn on_mirror(
     conn: &mut PgConnection,
     servers: &[Uuid],
 ) -> Result<std::collections::HashSet<Uuid>, sqlx::Error> {
-    package_sources::using_mirror(&mut *conn, servers).await
+    package_sources::on_any_mirror(&mut *conn, servers).await
 }
 
 impl Pending {
@@ -81,7 +80,6 @@ impl Pending {
 struct Ended {
     server_id: Uuid,
     peer_id: String,
-    os_family: String,
     os_version: Option<String>,
     sources_command_id: Uuid,
 }
@@ -100,7 +98,7 @@ pub(super) async fn mirrors_back(
         return Ok(Vec::new());
     }
     let due: Vec<Ended> = sqlx::query_as(
-        "SELECT t.server_id, s.peer_id, s.os_family, s.os_version, t.sources_command_id
+        "SELECT t.server_id, s.peer_id, s.os_version, t.sources_command_id
          FROM campaign_targets t
          JOIN servers s ON s.id = t.server_id
          JOIN commands cfg ON cfg.id = t.sources_command_id
@@ -139,19 +137,18 @@ pub(super) async fn mirrors_back(
             let built = match key {
                 Ok(key) => {
                     let public_url = context.and_then(|c| c.live.mirror_public_url());
-                    package_sources::mirror_spec(
+                    package_sources::after_upgrade(
                         pool,
                         public_url.as_deref(),
                         key,
                         ended.server_id,
-                        &ended.os_family,
                         &os_version,
                     )
                     .await?
                 }
                 Err(why) => Err(why.clone()),
             };
-            built.map(|payload| (CONFIGURE_SOURCES.to_owned(), payload))
+            built.map(|(kind, payload)| (kind.to_owned(), payload))
         } else {
             Ok(previous(&mut *conn, ended.server_id).await?)
         };

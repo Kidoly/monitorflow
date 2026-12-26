@@ -7,18 +7,17 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use monitorflow_common::command;
 use monitorflow_common::proto::v1::configure_sources::Mode;
-use monitorflow_common::proto::v1::RevertSources;
-use prost::Message;
 use serde::Deserialize;
 
 use super::auth::CurrentUser;
 use super::commands::{queue, ttl, CommandDetail, Target};
+use super::package_sources::command_for;
 use super::sensors::body;
 use super::{ApiError, ApiState};
 use crate::commands::sources::{self, ArchiveKey, KeyLookupError, CURRENT, MAX_MIRRORS};
-use crate::mirror::{relays, Mirrors};
+use crate::mirror::Mirrors;
+use crate::repositories::apply::Base;
 
 /// Body of `POST /api/servers/{id}/sources`.
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -104,36 +103,21 @@ pub async fn configure(
         let found = sources::select(&state.pool, &choice.name, &choice.snapshot).await?;
         selected.push(found.map_err(ApiError::Invalid)?);
     }
-    let relay = relays::for_server(&mut *state.pool.acquire().await?, target.id).await?;
-    let base = sources::base_url(
-        state.settings.live.mirror_public_url().as_deref(),
-        relay.as_ref(),
-        &selected,
-    )
-    .ok_or_else(|| ApiError::Conflict("mirror_public_url is not configured".into()))?;
     let key = signing_key(mirrors).await?;
-    let spec = sources::build(
-        &base,
-        request.mode.into(),
-        &target.os_family,
-        &selected,
-        &key,
-    )
-    .map_err(ApiError::Invalid)?;
-    let payload = spec.encode_to_vec();
-    queue(
-        &state,
-        &user,
-        &target,
-        command::CONFIGURE_SOURCES,
-        payload,
-        ttl,
-    )
-    .await
+    let base = Base {
+        selected,
+        mode: request.mode.into(),
+    };
+    // Checked first, to say what is wrong with the request itself.
+    sources::build("", base.mode, &target.os_family, &base.selected, &key)
+        .map_err(ApiError::Invalid)?;
+    let (kind, payload) = command_for(&state, target.id, Some(base), Some(&key)).await?;
+    queue(&state, &user, &target, kind, payload, ttl).await
 }
 
-/// `DELETE /api/servers/{id}/sources`: 202 with the queued
-/// `revert_sources` command.
+/// `DELETE /api/servers/{id}/sources`: 202 with the queued command,
+/// `revert_sources`, or `configure_sources` when repositories assigned to
+/// the server stay (ADR-0238).
 pub async fn revert(
     State(state): State<ApiState>,
     user: CurrentUser,
@@ -141,16 +125,8 @@ pub async fn revert(
 ) -> Result<(StatusCode, Json<CommandDetail>), ApiError> {
     let target = Target::find(&state, &user, &id).await?;
     target.check_sources()?;
-    let payload = RevertSources {}.encode_to_vec();
-    let (_, command) = queue(
-        &state,
-        &user,
-        &target,
-        command::REVERT_SOURCES,
-        payload,
-        ttl(None)?,
-    )
-    .await?;
+    let (kind, payload) = command_for(&state, target.id, None, None).await?;
+    let (_, command) = queue(&state, &user, &target, kind, payload, ttl(None)?).await?;
     Ok((StatusCode::ACCEPTED, command))
 }
 
