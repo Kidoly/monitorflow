@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { setActiveLocale } from "@/i18n/locale";
 
-import { durationParts, formatAgo, formatDate, formatDay, formatDuration, formatSince } from "./time";
+import { durationParts, formatAgo, formatCivilDate, formatDate, formatDay, formatDuration, formatExact, formatMinute, formatSince } from "./time";
 
 describe("durations and days", () => {
   it("writes durations in the two largest units", () => {
@@ -27,7 +27,7 @@ describe("durations and days", () => {
     expect(formatDay(new Date(2026, 9, 22, 10, 12), now)).toBe("10:12 today");
     expect(formatDay(new Date(2026, 9, 21, 23, 10), now)).toBe("Yesterday 23:10");
     expect(formatDay(new Date(2026, 9, 20, 8, 0), now)).toBe("20 Oct 08:00");
-    expect(formatDay(new Date(2025, 11, 30, 8, 0), now)).toBe("2025-12-30 08:00");
+    expect(formatDay(new Date(2025, 11, 30, 8, 0), now)).toBe("30 Dec 2025 08:00");
     expect(formatSince(new Date(2026, 9, 22, 11, 40), now)).toBe("11:40");
     expect(formatSince(new Date(2026, 9, 21, 22, 5), now)).toBe("Yesterday 22:05");
   });
@@ -47,5 +47,15 @@ describe("durations and days", () => {
     expect(formatDate(new Date(2026, 10, 4, 19, 21))).toBe("4 Nov 2026");
     setActiveLocale("fr");
     expect(formatDate(new Date(2026, 10, 4, 19, 21))).toBe("4 nov. 2026");
+  });
+
+  it("writes exact times the way people read them, never as 2026-11-04", () => {
+    const date = new Date(2026, 10, 4, 5, 8, 9);
+    expect(formatExact(date)).toBe("4 Nov 2026 05:08:09");
+    setActiveLocale("fr");
+    expect(formatExact(date)).toBe("4 nov. 2026 05:08:09");
+    expect(formatMinute(date)).toBe("4 nov. 2026 05:08");
+    expect(formatCivilDate("2026-11-04")).toBe("4 nov. 2026");
+    expect(formatCivilDate("11/04/2026")).toBe("11/04/2026");
   });
 });

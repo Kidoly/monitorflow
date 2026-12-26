@@ -524,6 +524,17 @@ describe("CampaignForm", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/^0 servers$/);
   });
 
+  it("asks for the dates of a window switched to once, instead of showing broken ones", async () => {
+    const user = userEvent.setup();
+    stubFetch(inventory);
+    const { container } = render(<CampaignForm me={customerAdmin} />);
+    await screen.findByLabelText("Name");
+    await user.click(screen.getByRole("button", { name: "Add window" }));
+    await user.selectOptions(screen.getByLabelText("Repeats"), "once");
+    expect(screen.getByText("Once, dates not chosen yet")).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/NaN|Invalid/);
+  });
+
   it("makes a window a card that repeats every week, month or year", async () => {
     const user = userEvent.setup();
     const fetchMock = stubFetch({ ...inventory, "POST /api/campaigns": { status: 201, body: detail() } });

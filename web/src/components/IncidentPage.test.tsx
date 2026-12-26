@@ -184,9 +184,9 @@ describe("IncidentPage", () => {
     render(<Shown />);
     const tiles = await screen.findByRole("group", { name: "Summary" });
     expect(within(tiles).getAllByText("2 d left").length).toBeGreaterThan(0);
-    expect(tiles).toHaveTextContent(/Expected.*2026-10-21/);
+    expect(tiles).toHaveTextContent(/Expected.*21 Oct 2026/);
     expect(screen.getByText(/Warn 3 d before .* reaches 100%/)).toBeInTheDocument();
-    expect(screen.getByText(/Expected around 2026-10-21/)).toBeInTheDocument();
+    expect(screen.getByText(/Expected around 21 Oct 2026/)).toBeInTheDocument();
   });
 
   it("speaks French", async () => {

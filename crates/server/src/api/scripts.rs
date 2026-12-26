@@ -658,13 +658,26 @@ async fn target_servers(
         if wanted.len() != servers.len() || servers.iter().any(|s| !readable.contains(s.site_id)) {
             return Err(ApiError::NotFound);
         }
+        let without: Vec<&str> = servers
+            .iter()
+            .filter(|s| !s.has_agent)
+            .map(|s| s.hostname.as_str())
+            .collect();
+        if !without.is_empty() {
+            return Err(ApiError::Invalid(format!(
+                "Scripts run only where a MonitorFlow agent is installed; there is none on: {}.",
+                without.join(", ")
+            )));
+        }
     }
     let servers: Vec<TargetServer> = servers
         .into_iter()
         .filter(|s| readable.contains(s.site_id))
         .collect();
     if servers.is_empty() {
-        return Err(ApiError::Invalid("There is no server to run it on.".into()));
+        return Err(ApiError::Invalid(
+            "There is no server with a MonitorFlow agent to run it on.".into(),
+        ));
     }
     if servers.len() > run::MAX_SERVERS {
         return Err(ApiError::Invalid(format!(
@@ -1021,11 +1034,13 @@ pub async fn approve(
     let id = parse_id(&id)?;
     let row = run_row(&state, &user, id).await?;
     // Classified again: the rules may have changed since.
-    let servers: Vec<TargetServer> = sqlx::query_as(
-        "SELECT s.id, s.site_id, st.customer_id, s.os_family FROM script_run_targets t
-         JOIN servers s ON s.id = t.server_id JOIN sites st ON st.id = s.site_id
-         WHERE t.run_id = $1",
-    )
+    // SQL-safe: interpolates only the constant TARGET_COLUMNS.
+    let servers: Vec<TargetServer> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {} FROM script_run_targets r
+         JOIN servers s ON s.id = r.server_id JOIN sites t ON t.id = s.site_id
+         WHERE r.run_id = $1",
+        run::TARGET_COLUMNS
+    )))
     .bind(id)
     .fetch_all(&state.pool)
     .await?;

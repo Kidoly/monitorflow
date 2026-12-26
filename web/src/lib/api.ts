@@ -5478,10 +5478,13 @@ export interface AiForm {
 }
 
 /**
- * What a write answers in the static demo (docs/demo.md): an `ApiError`
- * with this message, which `describeError` shows in the reader's language.
+ * What a write answers in the static demo (docs/demo.md): an `ApiError` in
+ * the reader's language. Like the server's own messages it has no full
+ * stop, as some pages show those words inside a sentence of theirs.
  */
-export const DEMO_REFUSAL = "This is a demo: changes are not saved.";
+export function demoRefusal(): ApiError {
+  return new ApiError(405, t("common.error.demo"), { code: "demo" });
+}
 
 /** What made something down for a while in an availability report (ADR-0155). */
 export interface AvailabilityCause {
@@ -5893,8 +5896,8 @@ export function describeError(error: unknown): string {
   if (!(error instanceof ApiError)) {
     return t("common.error.unknown");
   }
-  if (error.message === DEMO_REFUSAL) {
-    return t("common.error.demo");
+  if (error.code === "demo") {
+    return `${error.message}.`;
   }
   switch (error.status) {
     case 0:

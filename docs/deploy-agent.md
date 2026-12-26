@@ -77,6 +77,12 @@ While the central server or the relay cannot be reached, the agent keeps up to 5
 
 An agent that stays stopped or cut off until its certificate expires cannot connect again, and its log says "the certificate has expired and can no longer be renewed". Remove the server on its page, run the uninstall command it then shows, and run the site's install command again: the server comes back under its name, in the same site, with its history[^0062]. Removing a server revokes its certificate at once.
 
+## Renaming a server
+
+The server shows the host name the agent reports. Rename the machine itself, with `hostnamectl set-hostname web-02` on Linux: the agent looks every minute, and the new name shows in the web interface soon after, with the same history, checks and alerts. While a remote terminal, desktop or files session is open on that server, the new name waits until it closes. On Windows a rename takes effect when the machine restarts.
+
+Agents before 0.18.2 read the name only when they start: run `sudo systemctl restart monitorflow-agent` there. Renaming a virtual machine or container in Proxmox or VMware does not rename the system inside it.
+
 ## System logs
 
 On Linux, the agent forwards the warnings and errors of the systemd journal (priority warning and above, every unit and the kernel) to the central server, where they show in the Logs tab of the server's page and in the context AI remediation reads[^0091]. There is nothing to set up. The unit puts the agent's user in the `systemd-journal` group, which may read the journal and nothing else. An agent installed before this release forwards only its own lines and says so in the Logs tab until you run the install command again, or `usermod -aG systemd-journal monitorflow` and restart it.
@@ -529,7 +535,7 @@ sudo systemctl restart monitorflow-agent
 Restart-Service MonitorFlowAgent
 ```
 
-`remote-access files off` takes it back. Files are seen as the account terminals run as: the agent's user, or on Linux the `terminal-user` you chose, through the root helper `remote-files`, which checks the signed command as `remote-shell` does. The explorer reaches what that account may, as its terminal would. Each request and each part of a file is sealed between the central server and the agent, so relays cannot read or change them. Every download, upload, rename, move, new folder and deletion is in the audit log with its path and size, never what the file holds; a transfer is no larger than the largest transfer set on the central server, 1 GiB by default, and moves at most 2 MiB a second so the agent's samples keep flowing.
+`remote-access files off` takes it back. Files are seen as the account terminals run as: the agent's user, or on Linux the `terminal-user` you chose, through the root helper `remote-files`, which checks the signed command as `remote-shell` does. The explorer reaches what that account may, as its terminal would; a folder it may not read says so and names the account. The address of the page keeps the open folder, so a reload stays there and the browser's Back button returns to the last one. Each request and each part of a file is sealed between the central server and the agent, so relays cannot read or change them. Every download, upload, rename, move, new folder and deletion is in the audit log with its path and size, never what the file holds; a transfer is no larger than the largest transfer set on the central server, 1 GiB by default, and moves at most 2 MiB a second so the agent's samples keep flowing.
 
 ### Processes, services and registry
 

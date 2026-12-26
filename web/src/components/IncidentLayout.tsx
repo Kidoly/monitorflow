@@ -38,7 +38,7 @@ import { Label, StatusLabel } from "@/components/ui/StatusLabel";
 import { type StatTile, StatTiles } from "@/components/ui/StatTiles";
 import type { Band, Marker, Threshold } from "@/components/ui/TimeChart";
 import { cx } from "@/components/ui/cx";
-import { durationParts, formatClock, formatDay, formatDuration, formatExact, formatShortDate, formatSince } from "@/components/ui/time";
+import { durationParts, formatClock, formatDay, formatDuration, formatExact, formatMinute, formatShortDate, formatSince } from "@/components/ui/time";
 import type { Tone } from "@/components/ui/tone";
 
 import { AcknowledgeButton } from "./AcknowledgeButton";
@@ -246,7 +246,7 @@ export function IncidentLayout({
                         { label: t("incidents.tile.last"), value: judged(incident.last_value) },
                         { label: t("incidents.tile.peak"), value: judged(incident.peak_value) },
                         ...(incident.expected_at
-                          ? [{ label: t("rules.incident.tileExpected"), value: formatExact(new Date(incident.expected_at)).slice(0, 16) }]
+                          ? [{ label: t("rules.incident.tileExpected"), value: formatMinute(new Date(incident.expected_at)) }]
                           : []),
                       ]),
                   openedTile(new Date(incident.opened_at), now),
@@ -509,7 +509,7 @@ function richFacts(incident: Incident) {
     { label: t("rules.incident.alertsOn"), value: describeRule(shapeOf([], incident.metric, incident.instance || null), rule) },
   ];
   if (incident.expected_at) {
-    facts.push({ label: t("rules.incident.tileExpected"), value: t("rules.incident.expected", { when: formatExact(new Date(incident.expected_at)).slice(0, 16) }) });
+    facts.push({ label: t("rules.incident.tileExpected"), value: t("rules.incident.expected", { when: formatMinute(new Date(incident.expected_at)) }) });
   }
   return facts;
 }

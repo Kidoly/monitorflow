@@ -1469,8 +1469,8 @@ async fn targets(conn: &mut PgConnection, new: &NewCampaign) -> Result<Vec<Uuid>
             return Err(CampaignError::Invalid(format!("unknown tag {tag}")));
         }
     }
-    let named: Vec<(Uuid, bool)> = sqlx::query_as(
-        "SELECT s.id, s.revoked_at IS NOT NULL FROM servers s JOIN sites t ON t.id = s.site_id
+    let named: Vec<(Uuid, bool, bool, String)> = sqlx::query_as(
+        "SELECT s.id, s.revoked_at IS NOT NULL, s.kind = 'device', s.hostname FROM servers s JOIN sites t ON t.id = s.site_id
          WHERE s.id = ANY($1) AND t.customer_id = $2",
     )
     .bind(&new.server_ids)
@@ -1480,13 +1480,24 @@ async fn targets(conn: &mut PgConnection, new: &NewCampaign) -> Result<Vec<Uuid>
     if let Some(missing) = new
         .server_ids
         .iter()
-        .find(|id| !named.iter().any(|(n, _)| n == *id))
+        .find(|id| !named.iter().any(|(n, ..)| n == *id))
     {
         return Err(CampaignError::Invalid(format!("unknown server {missing}")));
     }
-    if let Some((revoked, _)) = named.iter().find(|(_, revoked)| *revoked) {
+    if let Some((revoked, ..)) = named.iter().find(|(_, revoked, ..)| *revoked) {
         return Err(CampaignError::Invalid(format!(
             "server {revoked} is revoked"
+        )));
+    }
+    let devices: Vec<&str> = named
+        .iter()
+        .filter(|(_, _, device, _)| *device)
+        .map(|(.., name)| name.as_str())
+        .collect();
+    if !devices.is_empty() {
+        return Err(CampaignError::Invalid(format!(
+            "there is no MonitorFlow agent on these network devices: {}",
+            devices.join(", ")
         )));
     }
     // A major upgrade names only servers of its release; a site's others
@@ -1522,7 +1533,7 @@ async fn targets(conn: &mut PgConnection, new: &NewCampaign) -> Result<Vec<Uuid>
     let software = new.software.is_some();
     let targets: Vec<Uuid> = sqlx::query_scalar(
         "SELECT s.id FROM servers s JOIN sites t ON t.id = s.site_id
-         WHERE t.customer_id = $1 AND s.revoked_at IS NULL
+         WHERE t.customer_id = $1 AND s.revoked_at IS NULL AND s.kind = 'agent'
            AND (s.id = ANY($2) OR s.site_id = $3
                 OR s.id IN (SELECT server_id FROM server_tags WHERE tag_id = $9))
            AND (s.package_updates OR $4 OR NOT $5)

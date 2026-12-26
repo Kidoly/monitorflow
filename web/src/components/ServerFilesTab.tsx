@@ -4,8 +4,7 @@ import { type DragEvent, type FormEvent, useCallback, useEffect, useRef, useStat
 
 import { t } from "@/i18n";
 import {
-  ApiError,
-  DEMO_REFUSAL,
+  demoRefusal,
   type FileEntry,
   type FileListing,
   type FilePreview,
@@ -30,6 +29,7 @@ import {
   validName,
 } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
+import { pushParams, useUrlParams } from "@/lib/urlState";
 import { BulkBar } from "@/components/ui/BulkBar";
 import { Button, fieldClass } from "@/components/ui/Button";
 import { type Column, DataTable } from "@/components/ui/DataTable";
@@ -43,10 +43,32 @@ import styles from "./ServerFilesTab.module.css";
 import pageStyles from "./ServerPage.module.css";
 
 /** Why a request failed, in the reader's words; the agent's own sentence otherwise. */
-function explain(error: unknown): string {
-  if (errorCode(error) === "agent_busy") return t("files.busy");
-  return describeError(error);
+function explain(error: unknown, account: string): string {
+  switch (errorCode(error)) {
+    case "agent_busy":
+      return t("files.busy");
+    // The account on the server lacks the right, not the person's role in MonitorFlow (`forbidden`).
+    case "permission_denied":
+      return t("files.error.denied", { account });
+    case "not_found":
+      return t("files.error.notFound");
+    case "exists":
+      return t("files.error.exists");
+    case "not_a_folder":
+      return t("files.error.notFolder");
+    case "not_a_file":
+      return t("files.error.notFile");
+    case "not_empty":
+      return t("files.error.notEmpty");
+    case "cross_device":
+      return t("files.error.crossDevice");
+    default:
+      return describeError(error);
+  }
 }
+
+/** `explain` for the account the tab reads as. */
+type Explain = (error: unknown) => string;
 
 /** An action chosen on rows: in place, one at a time. */
 type Action = { kind: "rename"; entry: FileEntry } | { kind: "delete"; entries: FileEntry[] } | { kind: "move"; entries: FileEntry[] };
@@ -63,7 +85,7 @@ interface Sending {
 
 /** Starts the browser's own download of a file, which streams to disk (ADR-0198). */
 function startDownload(serverId: string, entry: FileEntry) {
-  if (process.env.NEXT_PUBLIC_MONITORFLOW_DEMO === "1") throw new ApiError(405, DEMO_REFUSAL);
+  if (process.env.NEXT_PUBLIC_MONITORFLOW_DEMO === "1") throw demoRefusal();
   const link = document.createElement("a");
   link.href = downloadUrl(serverId, entry.path!);
   link.download = entry.name;
@@ -76,7 +98,8 @@ function startDownload(serverId: string, entry: FileEntry) {
 export function ServerFilesTab({ server }: { server: ServerDetail }) {
   // What came back for each try and each folder, so a new one shows as loading without resetting state.
   const [rooted, setRooted] = useState<{ attempt: number; roots?: FilesRoots; error?: unknown } | null>(null);
-  const [path, setPath] = useState<string | null>(null);
+  // The folder is in the address, so a reload keeps it and the browser's Back button goes back to it.
+  const [params] = useUrlParams();
   const [listed, setListed] = useState<{ path: string; listing?: FileListing; error?: unknown } | null>(null);
   const [preview, setPreview] = useState<{ entry: FileEntry; data?: FilePreview; error?: unknown } | null>(null);
   const [action, setAction] = useState<Action | null>(null);
@@ -95,12 +118,22 @@ export function ServerFilesTab({ server }: { server: ServerDetail }) {
     api.filesRoots(server.id, abort.signal).then(
       (found) => {
         setRooted({ attempt, roots: found });
-        setPath((p) => p ?? found.roots[0]?.path ?? "/");
       },
       (error) => !abort.signal.aborted && setRooted({ attempt, error }),
     );
     return () => abort.abort();
   }, [server.id, attempt]);
+
+  const path = rooted?.roots ? (cleanPath(params.get("path") ?? "", system) ?? rooted.roots.roots[0]?.path ?? "/") : null;
+
+  // Another folder, by a click or by Back: what was chosen in the last one no longer applies.
+  const [shownPath, setShownPath] = useState(path);
+  if (path !== shownPath) {
+    setShownPath(path);
+    selection.clear();
+    setAction(null);
+    setPreview(null);
+  }
 
   const load = useCallback(
     (at: string, signal?: AbortSignal) =>
@@ -125,18 +158,16 @@ export function ServerFilesTab({ server }: { server: ServerDetail }) {
 
   const roots = rooted?.attempt === attempt ? rooted.roots : undefined;
   if (rooted?.attempt === attempt && rooted.error) {
-    return <ErrorState what={t("files.what")} error={explain(rooted.error)} onRetry={() => setAttempt((n) => n + 1)} />;
+    return <ErrorState what={t("files.what")} error={explain(rooted.error, t("files.account"))} automatic={false} onRetry={() => setAttempt((n) => n + 1)} />;
   }
   if (!roots || !path) return <SkeletonLines />;
+  const why = (error: unknown) => explain(error, roots.account);
   const listing = listed?.path === path ? listed.listing : undefined;
   const listError = listed?.path === path ? listed.error : undefined;
 
-  /** Opens another folder: what was chosen here no longer applies. */
+  /** Opens another folder, as a step the browser's Back button undoes. */
   function navigate(to: string) {
-    setPath(to);
-    selection.clear();
-    setAction(null);
-    setPreview(null);
+    if (to !== path) pushParams({ path: to });
   }
 
   const entries = listing?.entries ?? [];
@@ -191,7 +222,7 @@ export function ServerFilesTab({ server }: { server: ServerDetail }) {
       refresh();
     } catch (e) {
       if (errorCode(e) === "exists") update({ state: "exists" });
-      else update({ state: "failed", error: t("files.upload.failed", { name: item.file.name, error: explain(e) }) });
+      else update({ state: "failed", error: t("files.upload.failed", { name: item.file.name, error: why(e) }) });
     }
   }
 
@@ -220,6 +251,7 @@ export function ServerFilesTab({ server }: { server: ServerDetail }) {
           <RenameField
             entry={e}
             system={system}
+            explain={why}
             onCancel={() => setAction(null)}
             onRename={async (name) => {
               await api.moveFile(server.id, e.path!, joinPath(path, name, system));
@@ -278,6 +310,7 @@ export function ServerFilesTab({ server }: { server: ServerDetail }) {
         path={path}
         system={system}
         roots={roots}
+        explain={why}
         onOpen={navigate}
         onRefresh={refresh}
         onSend={() => fileInput.current?.click()}
@@ -310,6 +343,7 @@ export function ServerFilesTab({ server }: { server: ServerDetail }) {
         <MoveChooser
           serverId={server.id}
           system={system}
+          explain={why}
           from={path}
           entries={action.entries}
           onCancel={() => setAction(null)}
@@ -342,7 +376,7 @@ export function ServerFilesTab({ server }: { server: ServerDetail }) {
                 ? t("files.delete.confirmFolder", { name: action.entries[0]!.name })
                 : t("files.delete.confirm", { name: action.entries[0]!.name })
           }
-          describeError={explain}
+          describeError={why}
           onClose={() => setAction(null)}
           onConfirm={async () => {
             const removing = action.entries;
@@ -361,9 +395,9 @@ export function ServerFilesTab({ server }: { server: ServerDetail }) {
           }}
         />
       )}
-      {preview && <PreviewPanel preview={preview} onClose={() => setPreview(null)} onDownload={() => download(preview.entry)} />}
+      {preview && <PreviewPanel preview={preview} explain={why} onClose={() => setPreview(null)} onDownload={() => download(preview.entry)} />}
       {listError ? (
-        <ErrorState what={t("files.what")} error={explain(listError)} onRetry={refresh} />
+        <ErrorState what={t("files.what")} error={why(listError)} automatic={false} onRetry={refresh} />
       ) : !listing ? (
         <DataTable label={t("files.table.label", { folder: here })} columns={columns} rows={[]} rowKey={(e) => e.name} loading />
       ) : (
@@ -441,6 +475,7 @@ function PathBar({
   path,
   system,
   roots,
+  explain,
   onOpen,
   onRefresh,
   onSend,
@@ -449,6 +484,7 @@ function PathBar({
   path: string;
   system: PathSystem;
   roots: FilesRoots;
+  explain: Explain;
   onOpen: (path: string) => void;
   onRefresh: () => void;
   onSend: () => void;
@@ -585,11 +621,13 @@ function PathBar({
 function RenameField({
   entry,
   system,
+  explain,
   onRename,
   onCancel,
 }: {
   entry: FileEntry;
   system: PathSystem;
+  explain: Explain;
   onRename: (name: string) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -635,6 +673,7 @@ function RenameField({
 function MoveChooser({
   serverId,
   system,
+  explain,
   from,
   entries,
   onMove,
@@ -642,6 +681,7 @@ function MoveChooser({
 }: {
   serverId: string;
   system: PathSystem;
+  explain: Explain;
   from: string;
   entries: FileEntry[];
   onMove: (to: string) => Promise<void>;
@@ -712,10 +752,12 @@ function MoveChooser({
 /** A text file, read only, the whole of what was read: the page scrolls, not the panel. */
 function PreviewPanel({
   preview,
+  explain,
   onClose,
   onDownload,
 }: {
   preview: { entry: FileEntry; data?: FilePreview; error?: unknown };
+  explain: Explain;
   onClose: () => void;
   onDownload: () => void;
 }) {
