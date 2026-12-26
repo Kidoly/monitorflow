@@ -13,9 +13,13 @@
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use tokio::sync::watch;
 
 use crate::hardware::{self, Hardware};
 use crate::packages::Tools;
+use crate::shutdown::Shutdown;
 
 /// `os-release` locations, in the order systemd documents them.
 const OS_RELEASE: [&str; 2] = ["/etc/os-release", "/usr/lib/os-release"];
@@ -208,6 +212,9 @@ pub fn windows_version(
     version.chars().take(MAX_VERSION).collect()
 }
 
+/// What [`hostname`] says when no name can be read.
+const UNKNOWN: &str = "unknown";
+
 /// The kernel's host name, or `unknown` if it cannot be read.
 #[cfg(unix)]
 pub fn hostname() -> String {
@@ -216,7 +223,7 @@ pub fn hostname() -> String {
         .filter_map(|path| std::fs::read_to_string(path).ok())
         .map(|name| name.trim().to_owned())
         .find(|name| !name.is_empty())
-        .unwrap_or_else(|| "unknown".into())
+        .unwrap_or_else(|| UNKNOWN.into())
 }
 
 /// The DNS host name from the TCP/IP parameters, else `COMPUTERNAME`
@@ -231,7 +238,51 @@ pub fn hostname() -> String {
         .chain(std::env::var("COMPUTERNAME").ok())
         .map(|name| name.trim().to_owned())
         .find(|name| !name.is_empty())
-        .unwrap_or_else(|| "unknown".into())
+        .unwrap_or_else(|| UNKNOWN.into())
+}
+
+/// How often [`watch_hostname`] looks. A rename is rare, and a minute is
+/// soon enough to see it on the server.
+const HOSTNAME_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Follows the host's name from `current`, so that a rename reaches the
+/// server without restarting the agent.
+pub fn watch_hostname(current: String, stop: Shutdown) -> watch::Receiver<String> {
+    follow_hostname(current, stop, HOSTNAME_INTERVAL, hostname)
+}
+
+fn follow_hostname(
+    current: String,
+    mut stop: Shutdown,
+    every: Duration,
+    read: impl Fn() -> String + Clone + Send + 'static,
+) -> watch::Receiver<String> {
+    let (sender, receiver) = watch::channel(current);
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                () = tokio::time::sleep(every) => {}
+                () = stop.wait() => return,
+                () = sender.closed() => return,
+            }
+            let Ok(name) = tokio::task::spawn_blocking(read.clone()).await else {
+                continue;
+            };
+            // A name that cannot be read for a moment is not a rename.
+            if name == UNKNOWN {
+                continue;
+            }
+            sender.send_if_modified(|current| {
+                let changed = *current != name;
+                if changed {
+                    tracing::info!(from = %current, to = %name, "this host was renamed");
+                    *current = name;
+                }
+                changed
+            });
+        }
+    });
+    receiver
 }
 
 /// Family and `<ID> <VERSION_ID>` from `os-release` text. `ID` decides
@@ -427,5 +478,28 @@ mod tests {
     #[test]
     fn hostname_is_never_empty() {
         assert!(!hostname().is_empty());
+    }
+
+    #[tokio::test]
+    async fn follows_a_rename_but_not_an_unreadable_name() {
+        use std::sync::{Arc, Mutex};
+
+        let (_trigger, stop) = crate::shutdown::channel();
+        let now = Arc::new(Mutex::new(UNKNOWN.to_owned()));
+        let read = {
+            let now = now.clone();
+            move || now.lock().unwrap().clone()
+        };
+        let mut names = follow_hostname("web-01".into(), stop, Duration::from_millis(5), read);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!names.has_changed().unwrap());
+        assert_eq!(*names.borrow(), "web-01");
+
+        *now.lock().unwrap() = "web-02".into();
+        tokio::time::timeout(Duration::from_secs(10), names.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(*names.borrow(), "web-02");
     }
 }
