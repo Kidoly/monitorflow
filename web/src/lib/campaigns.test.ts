@@ -189,6 +189,12 @@ describe("toRequest", () => {
     expect(campaignTargets(servers, "c1", "site-1", ["b"]).map((s) => s.id)).toEqual(["a"]);
     expect(campaignTargets(servers, "c1", "site-1", [], true).map((s) => s.id)).toEqual(["a", "b"]);
   });
+
+  it("never targets a network device, even to update agents", () => {
+    const servers = [server({ id: "a" }), server({ id: "sw", kind: "device", os_family: "device" })];
+    expect(campaignTargets(servers, "c1", "site-1", ["sw"], true).map((s) => s.id)).toEqual(["a"]);
+    expect(campaignTargets(servers, "c1", "site-1", [], false, ["flatpak"]).map((s) => s.id)).toEqual(["a"]);
+  });
 });
 
 describe("third-party apps (ADR-0138)", () => {

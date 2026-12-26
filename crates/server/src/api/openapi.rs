@@ -735,7 +735,8 @@ exclusions of the update, or every package named excluded: `invalid`", body = Er
 outside the key's areas: `api_key_scope`", body = ErrorBody),
         (status = 404, description = "No such server, or outside the key's reach: `not_found`",
             body = ErrorBody),
-        (status = 409, description = "The server is removed, has no package manager MonitorFlow \
+        (status = 409, description = "The server is removed, is a network device \
+without an agent, has no package manager MonitorFlow \
 can drive (`apply_updates`), or does not take software from the catalogue (`software`: its \
 administrator did not allow it, or its agent is too old): `conflict`", body = ErrorBody),
     ))]

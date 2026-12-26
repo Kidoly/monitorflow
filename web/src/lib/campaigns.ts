@@ -640,6 +640,7 @@ export function campaignTargets(
       (s) =>
         s.customer_id === customerId &&
         s.revoked_at === null &&
+        s.kind !== "device" &&
         (families
           ? families.includes(s.os_family)
           : appsOnly

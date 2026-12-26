@@ -484,4 +484,85 @@ db_tests! {
         let (_, kept) = h.send("GET", &run_uri, &admin, None).await;
         assert_eq!(hosts(&kept), ["web-1"]);
     }
+
+    #[sqlx::test]
+    async fn hosts_without_an_agent_take_no_script(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let admin = h.login("alice", Role::Administrator, GrantScope::Customer(h.customer)).await;
+        let switch: Uuid = sqlx::query_scalar(
+            "INSERT INTO servers (peer_id, site_id, hostname, os_family, kind, address, package_updates)
+             VALUES ('sw-01', $1, 'sw-01', 'device', 'device', '192.0.2.10', false) RETURNING id")
+            .bind(h.site).fetch_one(&pool).await.unwrap();
+        let waiting: Uuid = sqlx::query_scalar(
+            "INSERT INTO servers (peer_id, site_id, hostname, os_family, awaiting_agent)
+             VALUES ('db-1', $1, 'db-1', 'debian', true) RETURNING id")
+            .bind(h.site).fetch_one(&pool).await.unwrap();
+        let (_, script) = h.send("POST", "/api/remediation/scripts", &admin, Some(h.script("disk", "df -h\n", "operator"))).await;
+        let script = script["script"]["id"].as_str().unwrap().to_owned();
+        let runs = format!("/api/remediation/scripts/{script}/runs");
+        let run = |target: Value| Some(json!({"target": target, "parameters": {"days": "1"}}));
+
+        // Named: refused, with their names.
+        let (status, refused) = h.send("POST", &runs, &admin,
+            run(json!({"kind": "servers", "server_ids": [h.web1, switch, waiting]}))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(refused["error"].as_str().unwrap().ends_with("db-1, sw-01."), "{refused}");
+
+        // A site, a tag or a business service: left out.
+        let (_, tag) = h.send("POST", "/api/tags", &admin, Some(json!({"customer_id": h.customer, "name": "net"}))).await;
+        let service: Uuid = sqlx::query_scalar(
+            "INSERT INTO business_services (customer_id, name) VALUES ($1, 'shop') RETURNING id")
+            .bind(h.customer).fetch_one(&pool).await.unwrap();
+        for server in [h.web1, switch, waiting] {
+            sqlx::query("INSERT INTO server_tags (server_id, tag_id, by_hand) VALUES ($1, $2::uuid, true)")
+                .bind(server).bind(Uuid::parse_str(tag["id"].as_str().unwrap()).unwrap())
+                .execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO business_service_members (service_id, server_id) VALUES ($1, $2)")
+                .bind(service).bind(server).execute(&pool).await.unwrap();
+        }
+        let hosts = |detail: &Value| -> Vec<String> {
+            detail["servers"].as_array().unwrap().iter()
+                .map(|s| s["hostname"].as_str().unwrap().to_owned()).collect()
+        };
+        for (target, expected) in [
+            (json!({"kind": "site", "site_id": h.site}), vec!["web-1", "web-2"]),
+            (json!({"kind": "tag", "tag_id": tag["id"]}), vec!["web-1"]),
+            (json!({"kind": "business_service", "business_service_id": service}), vec!["web-1"]),
+        ] {
+            let (status, made) = h.send("POST", &runs, &admin, run(target)).await;
+            assert_eq!(status, StatusCode::CREATED, "{made}");
+            assert_eq!(hosts(&made), expected);
+        }
+
+        // Nothing but hosts without an agent: refused.
+        sqlx::query("DELETE FROM business_service_members WHERE server_id = $1")
+            .bind(h.web1).execute(&pool).await.unwrap();
+        let (status, refused) = h.send("POST", &runs, &admin,
+            run(json!({"kind": "business_service", "business_service_id": service}))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+
+        // A run made before, or by an earlier version, skips them when due.
+        let made: Uuid = sqlx::query_scalar("SELECT id FROM script_runs ORDER BY created_at LIMIT 1")
+            .fetch_one(&pool).await.unwrap();
+        sqlx::query("UPDATE script_runs SET state = 'scheduled', dispatched_at = NULL WHERE id = $1").bind(made).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO script_run_targets (run_id, server_id) VALUES ($1, $2)")
+            .bind(made).bind(switch).execute(&pool).await.unwrap();
+        monitorflow_server::scripts::run::dispatch(&pool, None, made).await.unwrap();
+        let (_, detail) = h.send("GET", &format!("/api/remediation/script-runs/{made}"), &admin, None).await;
+        assert_eq!(detail["servers"][0]["hostname"], "sw-01");
+        assert_eq!(detail["servers"][0]["status"], "skipped", "{detail}");
+        assert!(h.commands(switch).await.is_empty());
+
+        // A rule skips an incident of a device and says why.
+        let (status, rule) = h.send("POST", "/api/remediation/automation-rules", &admin, Some(json!({
+            "name": "Ping", "customer_id": h.customer, "event": "check_failed",
+            "metric": "monitorflow_ping_up", "script_id": script, "parameters": {"days": "2"},
+        }))).await;
+        assert_eq!(status, StatusCode::CREATED, "{rule}");
+        h.incident_opened(switch, "monitorflow_ping_up").await;
+        assert_eq!(automation::fire(&pool, None).await.unwrap(), 0);
+        let (_, detail) = h.send("GET",
+            &format!("/api/remediation/automation-rules/{}", rule["rule"]["id"].as_str().unwrap()), &admin, None).await;
+        assert!(detail["firings"][0]["skipped"].as_str().unwrap().contains("no MonitorFlow agent"), "{detail}");
+    }
 }

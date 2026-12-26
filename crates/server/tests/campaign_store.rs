@@ -136,6 +136,30 @@ async fn audit_actions(pool: &PgPool, campaign: Uuid) -> Vec<String> {
 
 db_tests! {
     #[sqlx::test]
+    async fn devices_are_never_targets(pool: PgPool) {
+        let t = tenant(&pool, "acme").await;
+        let store = CampaignStore::new(pool.clone());
+        let device: Uuid = sqlx::query_scalar(
+            "INSERT INTO servers (peer_id, site_id, hostname, os_family, kind, address, package_updates)
+             VALUES ('sw-01', $1, 'sw-01', 'device', 'device', '192.0.2.10', false) RETURNING id",
+        )
+        .bind(t.site)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        // An agent update would take any system: a site leaves the device out.
+        let mut agents = campaign(&t);
+        agents.agent_version = Some("0.3.0".parse().unwrap());
+        agents.spec = UpdateSpec::default();
+        let made = store.create(&agents, USER).await.unwrap();
+        assert_eq!(waves(&pool, made.id).await.concat(), t.servers);
+        // Named, it is refused by name.
+        agents.server_ids = vec![device];
+        let error = store.create(&agents, USER).await.unwrap_err();
+        assert!(matches!(&error, CampaignError::Invalid(m) if m.contains("sw-01")), "{error}");
+    }
+
+    #[sqlx::test]
     async fn targets_are_frozen_into_waves(pool: PgPool) {
         let t = tenant(&pool, "acme").await;
         let store = CampaignStore::new(pool.clone());

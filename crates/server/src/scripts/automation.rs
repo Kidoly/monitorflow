@@ -27,6 +27,7 @@ use uuid::Uuid;
 use super::run::{self, NewRun, RunState, Target, TargetServer};
 use super::store;
 use crate::api::audit::{self, Event};
+use crate::commands::acceptance::NO_AGENT;
 use crate::commands::Commands;
 use crate::remediation::risk::Tier;
 
@@ -89,6 +90,8 @@ struct Candidate {
     site_id: Uuid,
     customer_id: Uuid,
     os_family: String,
+    hostname: String,
+    has_agent: bool,
     incident_id: Option<String>,
     metric: Option<String>,
 }
@@ -99,7 +102,9 @@ pub async fn fire(pool: &PgPool, commands: Option<&Commands>) -> Result<usize, s
     let candidates: Vec<Candidate> = sqlx::query_as(
         "SELECT r.id AS rule_id, r.name AS rule_name, r.script_id, r.parameters,
                 r.cooldown_minutes, e.id AS event_id, e.event, s.id AS server_id, s.site_id,
-                st.customer_id, s.os_family, e.details #>> '{incident,id}' AS incident_id,
+                st.customer_id, s.os_family, s.hostname,
+                s.kind = 'agent' AND NOT s.awaiting_agent AS has_agent,
+                e.details #>> '{incident,id}' AS incident_id,
                 e.details #>> '{incident,metric}' AS metric
          FROM integration_events e
          JOIN servers s ON s.id = (e.details #>> '{server,id}')::uuid
@@ -177,6 +182,7 @@ async fn take(
     .await?;
     let script = store::get(&mut *tx, c.script_id).await?;
     let skipped = match &script {
+        _ if !c.has_agent => Some(NO_AGENT.into()),
         _ if recent => Some(format!(
             "the rule ran on this server less than {} minutes ago",
             c.cooldown_minutes
@@ -207,6 +213,8 @@ async fn take(
         site_id: c.site_id,
         customer_id: c.customer_id,
         os_family: c.os_family.clone(),
+        hostname: c.hostname.clone(),
+        has_agent: c.has_agent,
     }];
     let decision =
         run::classify_on(pool, script.interpreter, &script.body, &values, &servers).await?;

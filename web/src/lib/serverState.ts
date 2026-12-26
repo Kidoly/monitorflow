@@ -2,6 +2,13 @@ import type { Server, ServerState } from "./api";
 import type { Tone } from "@/components/ui/tone";
 import { t } from "@/i18n";
 
+/**
+ * Whether an agent runs there and takes commands: not on a network device,
+ * nor on a server still waiting for its agent.
+ */
+export const runsAgent = (server: Pick<Server, "kind" | "awaiting_agent">): boolean =>
+  server.kind !== "device" && !server.awaiting_agent;
+
 /** The states in the order of the status strip (ADR-0130). */
 export const SERVER_STATES: readonly ServerState[] = [
   "critical",

@@ -269,11 +269,12 @@ a site (`site`), of a business service (`business_service`) or of one customer w
 ADR-0240; `customer_id` is needed for a global tag), all of one customer, now or at `scheduled_at`. \
 The servers of a site, a service or a tag are those of the moment the run is made: the run keeps \
 them, approved or not, whatever the tag does later. A tag gives no right: only the servers the caller \
-reads are taken. The risk rules classify it for each server's site: forbidden is 400; otherwise it is \
+reads are taken. Network devices and servers without an agent run nothing: named, they are refused, \
+and they are left out of a site, a service or a tag. The risk rules classify it for each server's site: forbidden is 400; otherwise it is \
 `scheduled` when the caller may approve its tier on every site (approver for `read_only` and \
 `low_impact`, administrator for `high_impact`), else `awaiting_approval` until an approver decides, \
 for 24 hours at most. When its time comes, each server gets a signed `run_script` command; a server \
-that removed, runs another system, has scripts turned off, or that a rule now forbids is `skipped` \
+that was removed, runs another system, has scripts turned off, or that a rule now forbids is `skipped` \
 with the reason. A command waits an hour for an offline server.\n\n\
 **Who**: the script's `run_role` on every server's site. **Area**: `remediation`. Audited as \
 `script.run`.",
@@ -292,7 +293,7 @@ with the reason. A command waits an hour for an offline server.\n\n\
     responses(
         (status = 201, description = "Made", body = scripts::RunDetail,
             example = json!(run_detail("awaiting_approval"))),
-        (status = 400, description = "No server, servers of several customers, another customer's \
+        (status = 400, description = "No server, one without an agent, servers of several customers, another customer's \
 script, a global tag without `customer_id` or a customer's tag with another, a missing or bad \
 parameter, an unknown version, a time over a year ahead, or forbidden by the risk rules: `invalid`",
             body = ErrorBody),
