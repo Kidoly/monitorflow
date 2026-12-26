@@ -218,7 +218,7 @@ db_tests! {
         dispatcher(&pool).pass().await.unwrap();
         assert_eq!(
             titles(&chat),
-            ["Critical: ping_up on sw-core (acme / paris); 1 behind it is unreachable"]
+            ["Critical: Ping from the central server on sw-core (acme / paris); 1 behind it is unreachable"]
         );
         let hidden: Option<Uuid> = sqlx::query_scalar("SELECT hidden_by FROM incidents WHERE id = $1")
             .bind(child)
@@ -244,7 +244,7 @@ db_tests! {
             .unwrap();
         dispatcher(&pool).pass().await.unwrap();
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: ping_up is 0 on printer (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Ping from the central server does not answer on printer (acme / paris)"]);
         let hidden: Option<Uuid> = sqlx::query_scalar("SELECT hidden_by FROM incidents WHERE id = $1")
             .bind(child)
             .fetch_one(&pool)
@@ -258,7 +258,7 @@ db_tests! {
             .unwrap();
         event(&pool, child, "resolved", None).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Resolved: ping_up on printer (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Resolved: Ping from the central server on printer (acme / paris)"]);
         // A child hidden that recovers before is never told at all.
         let again = ping_down(&pool, switch).await;
         let child = ping_down(&pool, printer).await;
@@ -291,7 +291,7 @@ db_tests! {
             .unwrap();
         event(&pool, told, "resolved", None).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Resolved: ping_up on printer (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Resolved: Ping from the central server on printer (acme / paris)"]);
     }
 
     #[sqlx::test]
@@ -313,7 +313,7 @@ db_tests! {
             .await
             .unwrap();
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: ping_up on printer (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Ping from the central server on printer (acme / paris)"]);
         let hidden: Option<Uuid> = sqlx::query_scalar("SELECT hidden_by FROM incidents WHERE id = $1")
             .bind(child)
             .fetch_one(&pool)
