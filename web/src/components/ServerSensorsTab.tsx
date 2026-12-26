@@ -22,7 +22,7 @@ import { oncePer, useBulkRunner, useSelection } from "@/lib/bulk";
 import { modifiesSite, useMe } from "@/lib/me";
 import { sensorHref, serverHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
-import { perInstance, ruleCompact, ruleLabel, ruleLevel, ruleSummary, rowRule } from "@/lib/sensorRules";
+import { perInstance, ruleCompact, ruleLabel, ruleMeasure, ruleLevel, ruleSummary, rowRule } from "@/lib/sensorRules";
 import { type SensorRow, formatSensorValue } from "@/lib/sensors";
 import { PHONE, useMediaQuery } from "@/lib/useMediaQuery";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/Button";
 import { BulkBar } from "@/components/ui/BulkBar";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Banner, EmptyState } from "@/components/ui/PageState";
+import { reasonText } from "@/lib/serverWords";
 import { Reason } from "@/components/ui/Reason";
 import { Tooltip } from "@/components/ui/Hint";
 import { type RowMenuItem, RowMenu } from "@/components/ui/RowMenu";
@@ -201,7 +202,7 @@ export function ServerSensorsTab({
             sub={
               !row.incident && row.status !== "ok" && (row.reason ?? row.error) ? (
                 <span className={styles.why}>
-                  <Reason short text={row.reason ?? row.error} />
+                  <Reason short text={row.reason ? reasonText(row.reason) : row.error} />
                 </span>
               ) : undefined
             }
@@ -403,9 +404,10 @@ function RuleCell({
   const shape = rule ? shapeFor(sensors, rule) : shapeOf(sensors, row.metric, row.instance || null);
   const several = perInstance(row.sensor, row.instance);
   const level = ruleLevel(row.sensor, rule, several);
+  const measure = ruleMeasure(rule, row.metric);
   return (
     <span className={styles.rule}>
-      <Tooltip text={ruleSummary(shape, rule, row.sensor.interval_ms)}>{ruleCompact(shape, rule, row.sensor.interval_ms)}</Tooltip>
+      <Tooltip text={ruleSummary(shape, rule, row.sensor.interval_ms, measure)}>{ruleCompact(shape, rule, row.sensor.interval_ms, measure)}</Tooltip>
       <Label tone="neutral" small>
         {device && level === "server" ? t("devices.level") : ruleLabel(row.sensor, rule, several)}
       </Label>

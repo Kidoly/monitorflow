@@ -193,25 +193,41 @@ export function seriesTitle(sensor: EffectiveSensor | undefined, metric: string,
   return `${metricTitle(metric)}${shown ? ` ${shown}` : ""}`;
 }
 
+/** The words of a metric that is a state, for 0 and for 1: "closed" and "open"; null for a metric that is a quantity. */
+export function stateWords(metric: string): [zero: string, one: string] | null {
+  const short = shortMetric(metric);
+  if (short === "wazuh_agent_connected") return [t("sensors.value.disconnected"), t("sensors.value.connected")];
+  if (short.endsWith("_active")) return [t("sensors.value.inactive"), t("sensors.value.active")];
+  if (short.endsWith("oper_up") || short.endsWith("admin_up")) return [t("sensors.value.down"), t("sensors.value.up")];
+  if (short.endsWith("_on_battery") || short.endsWith("_battery_low")) return [t("sensors.value.no"), t("sensors.value.yes")];
+  if ((short.startsWith("ping") || short.startsWith("snmp")) && short.endsWith("_up")) return [t("sensors.value.noAnswer"), t("sensors.value.answers")];
+  // A website check: "http_shop_example_com_up" (ADR-0150).
+  if (short.startsWith("http_") && short.endsWith("_up")) return [t("sensors.value.fails"), t("sensors.value.answers")];
+  if (short.endsWith("_up")) return [t("sensors.value.closed"), t("sensors.value.open")];
+  if (short.endsWith("_loaded")) return [t("sensors.value.notLoaded"), t("sensors.value.loaded")];
+  if (short.endsWith("_installed")) return [t("sensors.value.notInstalled"), t("sensors.value.installed")];
+  // One container's or node's state (ADR-0235).
+  switch (stateOf(short)) {
+    case "running":
+      return [t("sensors.value.stopped"), t("sensors.value.running")];
+    case "ready":
+      return [t("sensors.value.notReady"), t("sensors.value.ready")];
+    case "online":
+      return [t("sensors.value.offline"), t("sensors.value.online")];
+    case null:
+      return null;
+  }
+}
+
+/** Whether `metric` is one of two states, 0 or 1, not a quantity. */
+export const isState = (metric: string): boolean => stateWords(metric) !== null;
+
 /** A value as a sensor list shows it: unit states in words, others in their unit. */
 export function formatSensorValue(metric: string, value: number | null | undefined): string {
   if (value === null || value === undefined) return "–";
-  const short = shortMetric(metric);
-  if (short === "wazuh_agent_connected") return value === 1 ? t("sensors.value.connected") : t("sensors.value.disconnected");
-  if (short.endsWith("_active")) return value === 1 ? t("sensors.value.active") : t("sensors.value.inactive");
-  if (short.endsWith("oper_up") || short.endsWith("admin_up")) return value === 1 ? t("sensors.value.up") : t("sensors.value.down");
-  if (short.endsWith("_on_battery") || short.endsWith("_battery_low")) return value === 1 ? t("sensors.value.yes") : t("sensors.value.no");
-  if ((short.startsWith("ping") || short.startsWith("snmp")) && short.endsWith("_up")) return value === 1 ? t("sensors.value.answers") : t("sensors.value.noAnswer");
-  // A website check: "http_shop_example_com_up" (ADR-0150).
-  if (short.startsWith("http_") && short.endsWith("_up")) return value === 1 ? t("sensors.value.answers") : t("sensors.value.fails");
-  if (short.endsWith("_up")) return value === 1 ? t("sensors.value.open") : t("sensors.value.closed");
-  if (short.endsWith("_loaded")) return value === 1 ? t("sensors.value.loaded") : t("sensors.value.notLoaded");
-  if (short.endsWith("_installed")) return value === 1 ? t("sensors.value.installed") : t("sensors.value.notInstalled");
-  // One container's or node's state (ADR-0235).
-  const state = value === 0 || value === 1 ? stateOf(short) : null;
-  if (state === "running") return value === 1 ? t("sensors.value.running") : t("sensors.value.stopped");
-  if (state === "ready") return value === 1 ? t("sensors.value.ready") : t("sensors.value.notReady");
-  if (state === "online") return value === 1 ? t("sensors.value.online") : t("sensors.value.offline");
+  const words = stateWords(metric);
+  // A container's or node's metric with another value is a number of its own (ADR-0235).
+  if (words && (value === 0 || value === 1 || stateOf(shortMetric(metric)) === null)) return words[value === 1 ? 1 : 0];
   return formatValue(value, unitOf(metric));
 }
 

@@ -37,6 +37,9 @@ const SUFFIXES: &[&str] = &[
 /// own staleness.
 const MIN_LOOKBACK: i64 = 300;
 
+/// The samples of one run carry one time; seconds, for rounding.
+const SAME_RUN: f64 = 0.5;
+
 /// Body of `GET /api/servers/{id}/website-checks`.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct WebsiteChecks {
@@ -78,6 +81,8 @@ pub struct WebsiteCheck {
     /// Why not: `dns`, `connect`, `timeout`, `tls`, `certificate`,
     /// `status`, `content`, `redirects`, `refused` or `protocol`.
     pub reason: Option<String>,
+    /// Null, like the fields below, when the last run found none: nothing
+    /// answered. Never the value of an earlier run.
     pub status_code: Option<u16>,
     pub response_seconds: Option<f64>,
     pub redirects: Option<u32>,
@@ -118,14 +123,18 @@ fn selector(sensors: &[&EffectiveSensor], target: &Target) -> String {
 }
 
 fn check(sensor: &EffectiveSensor, newest: &Newest, probes: &Probes) -> WebsiteCheck {
-    let get = |suffix: &str| {
+    let last = |suffix: &str| {
         let metric = format!("{METRIC_PREFIX}{}_{suffix}", sensor.name);
         newest.get(&(metric, sensor.instance.clone()))
     };
+    let up = last("up");
+    // A run that failed to connect has no status, time or certificate:
+    // the ones of an earlier run are still in the window, and say nothing
+    // of now.
+    let get = |suffix: &str| last(suffix).filter(|l| up.is_none_or(|up| l.at >= up.at - SAME_RUN));
     let value = |suffix: &str| get(suffix).map(|l| l.value);
     let label = |suffix: &str, name: &str| get(suffix).and_then(|l| l.labels.get(name).cloned());
     let flag = |suffix: &str| value(suffix).map(|v| v >= 1.0);
-    let up = get("up");
     let certificate = get("cert_ok").map(|ok| Certificate {
         ok: ok.value >= 1.0,
         reason: ok.labels.get("reason").cloned(),
@@ -395,6 +404,35 @@ mod tests {
         assert_eq!(cert.not_after.unwrap().as_second(), 1_763_000_000);
         assert_eq!(cert.issuer.as_deref(), Some("Test CA"));
         assert_eq!(cert.subject.as_deref(), Some("shop.test"));
+    }
+
+    #[test]
+    fn a_failed_run_does_not_show_what_an_earlier_one_found() {
+        let of = |name: &str, extra: &[(&str, &str)], at, value| {
+            let metric = format!("monitorflow_http_{name}");
+            let labels = [
+                &[("__name__", metric.as_str()), ("instance", "shop")],
+                extra,
+            ]
+            .concat();
+            series(&labels, at, value)
+        };
+        let lines = [
+            of("up", &[], 100.0, 1.0),
+            of("up", &[("reason", "connect")], 160.0, 0.0),
+            of("status_code", &[], 100.0, 200.0),
+            of("response_seconds", &[], 100.0, 0.0004),
+            of("redirects", &[("final_url", "https://x/")], 100.0, 1.0),
+            of("cert_ok", &[], 100.0, 1.0),
+        ];
+        let (values, times): (Vec<_>, Vec<_>) = lines.into_iter().unzip();
+        let check = check(&sensor(&[]), &newest(values, times), &Probes::new());
+        assert_eq!(check.up, Some(false));
+        assert_eq!(check.reason.as_deref(), Some("connect"));
+        assert_eq!(check.status_code, None);
+        assert_eq!(check.response_seconds, None);
+        assert_eq!((check.redirects, check.final_url), (None, None));
+        assert!(check.certificate.is_none());
     }
 
     #[test]

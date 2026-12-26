@@ -261,15 +261,16 @@ describe("CheckRecommendations", () => {
     expect(body!.accept[0]!.changes[0]!.params).toMatchObject({ host: "127.0.0.1", password: "s3cret" });
   });
 
-  it("speaks French, leaving the agent's findings as they came", async () => {
+  it("speaks French, what the agent found included", async () => {
     setActiveLocale("fr");
     stubFetch({ [ROUTE]: { status: 200, body: { reported_at: new Date().toISOString(), recommendations: [postgres, share] } } });
     render(<CheckRecommendations {...props} canEdit />);
     expect(await screen.findByRole("heading", { name: "Contrôles recommandés" })).toBeInTheDocument();
-    expect(screen.getByText("PostgreSQL is running")).toBeInTheDocument();
+    expect(screen.getByText("PostgreSQL fonctionne")).toBeInTheDocument();
+    expect(screen.getByText("postgresql@16-main.service fonctionne, le port 5432 est à l’écoute.")).toBeInTheDocument();
     expect(screen.getByText("Ajoute : Service postgresql@16-main.service, Port 5432, chacun avec son alerte.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ajouter 2 contrôles pour PostgreSQL is running" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Modifier avant d’ajouter : PostgreSQL is running" })).toHaveTextContent("Modifier…");
+    expect(screen.getByRole("button", { name: "Ajouter 2 contrôles pour « PostgreSQL fonctionne »" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Modifier avant d’ajouter : PostgreSQL fonctionne" })).toHaveTextContent("Modifier…");
     expect(screen.getByRole("button", { name: "Afficher les écartés (1)" })).toBeInTheDocument();
   });
 

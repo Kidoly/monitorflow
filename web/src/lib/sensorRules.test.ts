@@ -15,6 +15,7 @@ import {
   ruleLevel,
   ruleOf,
   ruleCompact,
+  ruleMeasure,
   ruleSummary,
   rowRule,
   thresholdInstance,
@@ -82,6 +83,12 @@ describe("sensor rules", () => {
   it("shows disk activity's wait alert on its busy row", () => {
     const wait = rule({ metric: "monitorflow_diskio_wait_seconds", warning: 0.2, critical: null });
     expect(rowRule([diskio], [wait], diskio, "monitorflow_diskio_busy_ratio", "sda")).toBe(wait);
+    // The row shows how busy the disk is, in %: the rule says it is about its wait.
+    const measure = ruleMeasure(wait, "monitorflow_diskio_busy_ratio");
+    const shape = shapeOf([diskio], wait.metric, null);
+    expect(ruleCompact(shape, wait, 60_000, measure)).toBe("1 min · disk wait > 200 ms · 5 min");
+    expect(ruleSummary(shape, wait, 60_000, measure)).toBe("every 1 min · disk wait · warn > 200 ms · for 5 min");
+    expect(ruleMeasure(wait, wait.metric)).toBe("");
   });
 
   it("badges the most specific level of the timing and the alert", () => {

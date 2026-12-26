@@ -36,6 +36,7 @@ fn recommendation() -> serde_json::Value {
     json!({
         "key": "postgresql",
         "title": "PostgreSQL is running",
+        "name": {"en": "PostgreSQL", "fr": "PostgreSQL"},
         "evidence": ["postgresql@16-main.service is running", "port 5432 is listening"],
         "checks": [
             {"kind": "systemd", "params": {"units": "postgresql@16-main.service"}, "interval_ms": null,

@@ -48234,6 +48234,10 @@
                         "port 5432 is listening"
                       ],
                       "key": "postgresql",
+                      "name": {
+                        "en": "PostgreSQL",
+                        "fr": "PostgreSQL"
+                      },
                       "note": {
                         "en": "The PostgreSQL check signs in with a read-only account. Create it as a superuser with `CREATE ROLE monitorflow LOGIN PASSWORD 'choose-a-long-password';` and `GRANT pg_monitor TO monitorflow;`, then give its password in the form.",
                         "fr": "Le contrôle PostgreSQL se connecte avec un compte en lecture seule. Créez-le en superutilisateur avec `CREATE ROLE monitorflow LOGIN PASSWORD 'un-long-mot-de-passe';` et `GRANT pg_monitor TO monitorflow;`, puis donnez son mot de passe dans le formulaire."
@@ -85855,6 +85859,17 @@
             "type": "string",
             "description": "Stable for what it is about, for dismissals: `postgresql`,\n`share:/mnt/backup`."
           },
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecommendationNote",
+                "description": "The software as `title` names it, in each language of the interface;\nnull for a share."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "note": {
             "oneOf": [
               {
@@ -85888,7 +85903,7 @@
       },
       "RecommendationNote": {
         "type": "object",
-        "description": "A rule's note in each language of the interface.",
+        "description": "A rule's note or name in each language of the interface.",
         "required": [
           "en",
           "fr"
@@ -96705,6 +96720,7 @@
               "null"
             ],
             "format": "int32",
+            "description": "Null, like the fields below, when the last run found none: nothing\nanswered. Never the value of an earlier run.",
             "minimum": 0
           },
           "up": {

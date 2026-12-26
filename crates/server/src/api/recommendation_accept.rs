@@ -527,6 +527,7 @@ mod tests {
         Recommendation {
             key: "postgresql".into(),
             title: "PostgreSQL is running".into(),
+            name: None,
             evidence: Vec::new(),
             checks: vec![
                 proposed(

@@ -55,6 +55,33 @@ const MORE_EVENTS: Record<string, { suffix: string; words: EventWords; compariso
 /** A port check's host, when it is not this server. */
 const remoteHost = (params: Record<string, string>) => (params.host && params.host !== "127.0.0.1" ? params.host : null);
 
+/** What a check watches, as its parameters name it: "db.example.com:5432", "nginx.service", an address; empty when they do not. */
+export function watchedTarget({ kind, params }: EffectiveSensor): string {
+  switch (kind) {
+    case "port": {
+      if (!params.port) return "";
+      const host = params.host || "127.0.0.1";
+      return `${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${params.port}${params.protocol === "udp" ? " (UDP)" : ""}`;
+    }
+    case "ping":
+      return params.host ?? "";
+    case "systemd":
+      return params.units ?? "";
+    case "windows_service":
+      return params.services ?? "";
+    case "log":
+      return params.path ?? "";
+    case "eventlog":
+      return params.channel ?? "";
+    case "script":
+      return params.script ?? "";
+    case "http":
+      return websiteLabel(params.url);
+    default:
+      return "";
+  }
+}
+
 /** "port 443", "service nginx", "/var/log/syslog": what a check watches, in words. */
 function checkNoun(sensor: EffectiveSensor): string {
   const { params } = sensor;
