@@ -13,7 +13,7 @@ about = { en = "MariaDB database", fr = "Base de données MariaDB" }
 [[template]]
 key = "mariadb-12.3-apt"
 name = { en = "MariaDB 12.3 for Debian and Ubuntu", fr = "MariaDB 12.3 pour Debian et Ubuntu" }
-product = "MariaDB 12.3"
+product = "MariaDB"
 family = "apt"
 on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
 url = "https://deb.mariadb.org/12.3/{os}"
@@ -25,7 +25,7 @@ fingerprint = "177F4010FE56CA3336300305F1656F24C74CD1D8"
 [[template]]
 key = "mariadb-12.3-rpm"
 name = { en = "MariaDB 12.3 for RHEL and derivatives", fr = "MariaDB 12.3 pour RHEL et dérivées" }
-product = "MariaDB 12.3"
+product = "MariaDB"
 family = "dnf"
 on = ["el-10", "el-9", "centos-10", "centos-9"]
 url = "https://rpm.mariadb.org/12.3/rhel/$releasever/$basearch"
@@ -35,7 +35,7 @@ fingerprint = "177F4010FE56CA3336300305F1656F24C74CD1D8"
 [[template]]
 key = "mariadb-11.8-apt"
 name = { en = "MariaDB 11.8 for Debian and Ubuntu", fr = "MariaDB 11.8 pour Debian et Ubuntu" }
-product = "MariaDB 11.8"
+product = "MariaDB"
 family = "apt"
 on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
 url = "https://deb.mariadb.org/11.8/{os}"
@@ -47,7 +47,7 @@ fingerprint = "177F4010FE56CA3336300305F1656F24C74CD1D8"
 [[template]]
 key = "mariadb-11.8-rpm"
 name = { en = "MariaDB 11.8 for RHEL and derivatives", fr = "MariaDB 11.8 pour RHEL et dérivées" }
-product = "MariaDB 11.8"
+product = "MariaDB"
 family = "dnf"
 on = ["el-10", "el-9", "centos-10", "centos-9"]
 url = "https://rpm.mariadb.org/11.8/rhel/$releasever/$basearch"

@@ -13,7 +13,7 @@ fingerprint_published = false
 [[template]]
 key = "nodesource-26-apt"
 name = { en = "Node.js 26 for Debian and Ubuntu", fr = "Node.js 26 pour Debian et Ubuntu" }
-product = "Node.js 26"
+product = "Node.js"
 family = "apt"
 on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
 url = "https://deb.nodesource.com/node_26.x"
@@ -25,7 +25,7 @@ fingerprint = "6F71F525282841EEDAF851B42F59B5F99B1BE0B4"
 [[template]]
 key = "nodesource-26-rpm"
 name = { en = "Node.js 26 for RHEL and derivatives", fr = "Node.js 26 pour RHEL et dérivées" }
-product = "Node.js 26"
+product = "Node.js"
 family = "dnf"
 on = ["el-10", "el-9", "centos-10", "centos-9"]
 url = "https://rpm.nodesource.com/pub_26.x/nodistro/nodejs/$basearch"
@@ -35,7 +35,7 @@ fingerprint = "242B813831AF09562B6C46F76B88DA4E3AF28A14"
 [[template]]
 key = "nodesource-24-apt"
 name = { en = "Node.js 24 for Debian and Ubuntu", fr = "Node.js 24 pour Debian et Ubuntu" }
-product = "Node.js 24"
+product = "Node.js"
 family = "apt"
 on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
 url = "https://deb.nodesource.com/node_24.x"
@@ -47,7 +47,7 @@ fingerprint = "6F71F525282841EEDAF851B42F59B5F99B1BE0B4"
 [[template]]
 key = "nodesource-24-rpm"
 name = { en = "Node.js 24 for RHEL and derivatives", fr = "Node.js 24 pour RHEL et dérivées" }
-product = "Node.js 24"
+product = "Node.js"
 family = "dnf"
 on = ["el-10", "el-9", "centos-10", "centos-9"]
 url = "https://rpm.nodesource.com/pub_24.x/nodistro/nodejs/$basearch"
@@ -57,7 +57,7 @@ fingerprint = "242B813831AF09562B6C46F76B88DA4E3AF28A14"
 [[template]]
 key = "nodesource-22-apt"
 name = { en = "Node.js 22 for Debian and Ubuntu", fr = "Node.js 22 pour Debian et Ubuntu" }
-product = "Node.js 22"
+product = "Node.js"
 family = "apt"
 on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
 url = "https://deb.nodesource.com/node_22.x"
@@ -69,7 +69,7 @@ fingerprint = "6F71F525282841EEDAF851B42F59B5F99B1BE0B4"
 [[template]]
 key = "nodesource-22-rpm"
 name = { en = "Node.js 22 for RHEL and derivatives", fr = "Node.js 22 pour RHEL et dérivées" }
-product = "Node.js 22"
+product = "Node.js"
 family = "dnf"
 on = ["el-10", "el-9", "centos-10", "centos-9"]
 url = "https://rpm.nodesource.com/pub_22.x/nodistro/nodejs/$basearch"

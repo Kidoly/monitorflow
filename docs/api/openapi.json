@@ -88231,7 +88231,7 @@
           },
           "product": {
             "$ref": "#/components/schemas/RepositoryTemplateText",
-            "description": "What it installs, such as `Docker CE`: the templates of one product\ndiffer by the distributions they serve."
+            "description": "What it installs, such as `Docker CE`: the templates of one product\ndiffer by version or by the distributions they serve."
           },
           "releases": {
             "type": "array",

@@ -13,7 +13,7 @@ fingerprint_published = false
 [[template]]
 key = "kubernetes-1.38-apt"
 name = { en = "Kubernetes 1.38 for Debian and Ubuntu", fr = "Kubernetes 1.38 pour Debian et Ubuntu" }
-product = "Kubernetes 1.38"
+product = "Kubernetes"
 family = "apt"
 on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
 url = "https://pkgs.k8s.io/core:/stable:/v1.38/deb"
@@ -24,7 +24,7 @@ fingerprint = "DE15B14486CD377B9E876E1A234654DA9A296436"
 [[template]]
 key = "kubernetes-1.38-rpm"
 name = { en = "Kubernetes 1.38 for RHEL and derivatives", fr = "Kubernetes 1.38 pour RHEL et dérivées" }
-product = "Kubernetes 1.38"
+product = "Kubernetes"
 family = "dnf"
 on = ["el-10", "el-9", "centos-10", "centos-9"]
 url = "https://pkgs.k8s.io/core:/stable:/v1.38/rpm/"
@@ -34,7 +34,7 @@ fingerprint = "DE15B14486CD377B9E876E1A234654DA9A296436"
 [[template]]
 key = "kubernetes-1.37-apt"
 name = { en = "Kubernetes 1.37 for Debian and Ubuntu", fr = "Kubernetes 1.37 pour Debian et Ubuntu" }
-product = "Kubernetes 1.37"
+product = "Kubernetes"
 family = "apt"
 on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
 url = "https://pkgs.k8s.io/core:/stable:/v1.37/deb"
@@ -45,7 +45,7 @@ fingerprint = "DE15B14486CD377B9E876E1A234654DA9A296436"
 [[template]]
 key = "kubernetes-1.37-rpm"
 name = { en = "Kubernetes 1.37 for RHEL and derivatives", fr = "Kubernetes 1.37 pour RHEL et dérivées" }
-product = "Kubernetes 1.37"
+product = "Kubernetes"
 family = "dnf"
 on = ["el-10", "el-9", "centos-10", "centos-9"]
 url = "https://pkgs.k8s.io/core:/stable:/v1.37/rpm/"
@@ -55,7 +55,7 @@ fingerprint = "DE15B14486CD377B9E876E1A234654DA9A296436"
 [[template]]
 key = "kubernetes-1.36-apt"
 name = { en = "Kubernetes 1.36 for Debian and Ubuntu", fr = "Kubernetes 1.36 pour Debian et Ubuntu" }
-product = "Kubernetes 1.36"
+product = "Kubernetes"
 family = "apt"
 on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
 url = "https://pkgs.k8s.io/core:/stable:/v1.36/deb"
@@ -66,7 +66,7 @@ fingerprint = "DE15B14486CD377B9E876E1A234654DA9A296436"
 [[template]]
 key = "kubernetes-1.36-rpm"
 name = { en = "Kubernetes 1.36 for RHEL and derivatives", fr = "Kubernetes 1.36 pour RHEL et dérivées" }
-product = "Kubernetes 1.36"
+product = "Kubernetes"
 family = "dnf"
 on = ["el-10", "el-9", "centos-10", "centos-9"]
 url = "https://pkgs.k8s.io/core:/stable:/v1.36/rpm/"

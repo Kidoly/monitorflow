@@ -10,7 +10,7 @@ about = { en = "Elasticsearch, Kibana, Logstash and Beats", fr = "Elasticsearch,
 [[template]]
 key = "elastic-9.x-apt"
 name = { en = "Elastic 9.x for Debian and Ubuntu", fr = "Elastic 9.x pour Debian et Ubuntu" }
-product = "Elastic 9.x"
+product = "Elastic"
 family = "apt"
 on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
 url = "https://artifacts.elastic.co/packages/9.x/apt"
@@ -22,7 +22,7 @@ fingerprint = "46095ACC8548582C1A2699A9D27D666CD88E42B4"
 [[template]]
 key = "elastic-9.x-rpm"
 name = { en = "Elastic 9.x for RHEL and derivatives", fr = "Elastic 9.x pour RHEL et dérivées" }
-product = "Elastic 9.x"
+product = "Elastic"
 family = "dnf"
 on = ["el-10", "el-9", "centos-10", "centos-9"]
 url = "https://artifacts.elastic.co/packages/9.x/yum"
@@ -32,7 +32,7 @@ fingerprint = "46095ACC8548582C1A2699A9D27D666CD88E42B4"
 [[template]]
 key = "elastic-8.x-apt"
 name = { en = "Elastic 8.x for Debian and Ubuntu", fr = "Elastic 8.x pour Debian et Ubuntu" }
-product = "Elastic 8.x"
+product = "Elastic"
 family = "apt"
 on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
 url = "https://artifacts.elastic.co/packages/8.x/apt"
@@ -44,7 +44,7 @@ fingerprint = "46095ACC8548582C1A2699A9D27D666CD88E42B4"
 [[template]]
 key = "elastic-8.x-rpm"
 name = { en = "Elastic 8.x for RHEL and derivatives", fr = "Elastic 8.x pour RHEL et dérivées" }
-product = "Elastic 8.x"
+product = "Elastic"
 family = "dnf"
 on = ["el-10", "el-9", "centos-10", "centos-9"]
 url = "https://artifacts.elastic.co/packages/8.x/yum"

@@ -12,7 +12,7 @@ about = { en = "Security monitoring: agent, manager, indexer and dashboard", fr 
 [[template]]
 key = "wazuh-5.x-apt"
 name = { en = "Wazuh 5.x for Debian and Ubuntu", fr = "Wazuh 5.x pour Debian et Ubuntu" }
-product = "Wazuh 5.x"
+product = "Wazuh"
 family = "apt"
 on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
 url = "https://packages.wazuh.com/production/5.x/apt"
@@ -26,7 +26,7 @@ note.fr = "Un agent ne doit pas être plus récent que son gestionnaire Wazuh."
 [[template]]
 key = "wazuh-5.x-rpm"
 name = { en = "Wazuh 5.x for RHEL and derivatives", fr = "Wazuh 5.x pour RHEL et dérivées" }
-product = "Wazuh 5.x"
+product = "Wazuh"
 family = "dnf"
 on = ["el-10", "el-9", "centos-10", "centos-9"]
 url = "https://packages.wazuh.com/production/5.x/yum/"
@@ -38,7 +38,7 @@ note.fr = "Un agent ne doit pas être plus récent que son gestionnaire Wazuh."
 [[template]]
 key = "wazuh-4.x-apt"
 name = { en = "Wazuh 4.x for Debian and Ubuntu", fr = "Wazuh 4.x pour Debian et Ubuntu" }
-product = "Wazuh 4.x"
+product = "Wazuh"
 family = "apt"
 on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
 url = "https://packages.wazuh.com/4.x/apt"
@@ -52,7 +52,7 @@ note.fr = "Un agent ne doit pas être plus récent que son gestionnaire Wazuh."
 [[template]]
 key = "wazuh-4.x-rpm"
 name = { en = "Wazuh 4.x for RHEL and derivatives", fr = "Wazuh 4.x pour RHEL et dérivées" }
-product = "Wazuh 4.x"
+product = "Wazuh"
 family = "dnf"
 on = ["el-10", "el-9", "centos-10", "centos-9"]
 url = "https://packages.wazuh.com/4.x/yum/"

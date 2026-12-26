@@ -78,7 +78,7 @@ pub struct Template {
     /// Who publishes it, such as `Proxmox`.
     pub vendor: String,
     /// What it installs, such as `Docker CE`: the templates of one product
-    /// differ by the distributions they serve.
+    /// differ by version or by the distributions they serve.
     pub product: Text,
     /// What the product is, in a few words.
     pub about: Text,
