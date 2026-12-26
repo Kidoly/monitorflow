@@ -18,6 +18,8 @@ function cause(detail: string): string {
 }
 
 const FIXED: Record<string, PlainKey> = {
+  "No email channel can send it yet. An administrator adds one under Notifications; its mail server also writes to people on call.":
+    "sendErrors.noEmailChannel",
   "This channel has no webhook URL: edit it and paste one.": "sendErrors.noWebhookUrl",
   "Slack no longer knows this webhook: it was removed, or its app was. Create a new one and paste its URL.": "sendErrors.slackGone",
   "The Slack channel of this webhook is archived. Unarchive it or create a new webhook.": "sendErrors.slackArchived",
