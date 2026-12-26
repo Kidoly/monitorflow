@@ -179,7 +179,9 @@ export function DataTable<T>({
   const [ownSort, setOwnSort] = useState<SortState | null>(null);
   const sort = controlledSort === undefined ? ownSort : controlledSort;
   const setSort = onSortChange ?? setOwnSort;
-  const [limit, setLimit] = useState(pageSize);
+  // Counted past `pageSize`, which may grow with the rows: a new file in a folder shows at once.
+  const [extra, setExtra] = useState(0);
+  const limit = pageSize + extra;
   const focusFrom = useRef<number | null>(null);
   const body = useRef<HTMLTableSectionElement>(null);
 
@@ -200,7 +202,7 @@ export function DataTable<T>({
     if (onLoadMore) {
       onLoadMore();
     } else {
-      setLimit((n) => n + pageSize);
+      setExtra((n) => n + pageSize);
     }
   }
 
