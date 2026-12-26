@@ -1365,7 +1365,8 @@ fn platform_handlers(
             (command::CONFIGURE_SOURCES, SourcesAction::Apply),
             (command::REVERT_SOURCES, SourcesAction::Revert),
         ] {
-            let handler = SourcesHandler::new(action, host.os_family, tools.clone());
+            let handler = SourcesHandler::new(action, host.os_family, tools.clone())
+                .with_reports(reports.clone());
             handlers.register(kind, Arc::new(handler));
         }
         for (kind, action) in [

@@ -57,16 +57,46 @@ message ConfigureSources {
     // A key with another fingerprint is refused.
     string fingerprint = 3;
   }
+  // A repository the host downloads from its upstream itself (ADR-0238).
+  // It trusts its own key and no other.
+  message DirectRepository {
+    // The repository on the central server, for its own reading.
+    string repository_id = 1;
+    // Names its files: `monitorflow-<slug>`. Unique in the message, the
+    // names of `keys` and the `repo_id` of `dnf` included.
+    string slug = 2;
+    // Human-readable name.
+    string name = 3;
+    // http or https, without login, query or fragment. For dnf it may
+    // hold `$releasever`, `$releasever_major`, `$releasever_minor`,
+    // `$basearch` and `$arch`.
+    string url = 4;
+    // apt only: a suite, or a flat repository's path ending with `/`.
+    string suite = 5;
+    // apt only: at least one, none for a flat repository.
+    repeated string components = 6;
+    // apt only. Empty means apt's default.
+    repeated string architectures = 7;
+    // Its `name` is ignored: the slug names the file.
+    SigningKey key = 8;
+    // It needs a login. The command kept on the central server says so
+    // without the login, which is filled in when the command is signed
+    // to be sent; an agent refuses one that arrives without it.
+    bool login = 9;
+    string username = 10;
+    string password = 11;
+  }
 
   // Like `https://mirror.example.net`, without the trailing path.
   string mirror_base_url = 1;
   Family family = 2;
   Mode mode = 3;
-  // Repositories of `family`; the other list must be empty.
+  // Repositories of `family`; the other list must be empty. Both may be
+  // with `direct`.
   repeated AptRepository apt = 4;
   repeated DnfRepository dnf = 5;
-  // Keys repositories are signed with: all of them are trusted for every
-  // repository of this message.
+  // Keys mirrors are signed with: all of them are trusted for every
+  // repository of `apt` and `dnf`, and for none of `direct`.
   repeated SigningKey keys = 6;
   // In replace mode, the addresses of the distribution the mirrors stand
   // in for, as URL prefixes like `https://deb.debian.org/debian`: only the
@@ -77,6 +107,18 @@ message ConfigureSources {
   // it; the path matches whole segments; a bare scheme like `cdrom:`
   // matches every URI of that scheme. Ignored in add mode.
   repeated string replaces = 7;
+  // Repositories the host downloads from itself, of `family`, next to
+  // `apt` or `dnf` or alone, then in add mode. Only for agents that say
+  // `Hello.direct_repositories`: others would skip it and report success.
+  repeated DirectRepository direct = 8;
+  // For the central server's own reading of the commands it sent
+  // (ADR-0238); agents ignore both. The `mirror` of the entries of `apt`
+  // and `dnf` that are repositories assigned to the server rather than
+  // the mirrors of its distribution.
+  repeated string repository_mirrors = 9;
+  // What was assigned to the server, repositories and their content, as
+  // one digest. Empty when nothing was.
+  string repositories_revision = 10;
 }
 
 // Restores the files `ConfigureSources` changed and removes MonitorFlow's

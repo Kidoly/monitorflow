@@ -536,6 +536,7 @@ impl Agent {
             // The Linux update helper applies `ApplyUpdates.exclude`;
             // Windows gets exclusions as holds instead (ADR-0237).
             applies_exclusions: !cfg!(windows),
+            direct_repositories: !cfg!(windows) && self.host.package_manager,
         }
     }
 

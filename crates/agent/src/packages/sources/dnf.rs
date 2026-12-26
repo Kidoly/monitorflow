@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use super::replaces::Replaces;
-use super::{list_dir, Error, Spec, HEADER};
+use super::{list_dir, Error, File, Spec, FILE_MODE, HEADER};
 
 pub(super) const REPOS: &str = "/etc/yum.repos.d";
 pub(super) const KEYS: &str = "/etc/pki/rpm-gpg";
@@ -21,12 +21,9 @@ pub(super) fn key_path(name: &str) -> PathBuf {
 }
 
 /// MonitorFlow's files: the keys, then a `.repo` file per repository.
-pub(super) fn files(spec: &Spec) -> Vec<(PathBuf, Vec<u8>)> {
-    let mut files: Vec<_> = spec
-        .keys
-        .iter()
-        .map(|(name, key)| (key_path(name), key.armored.clone().into_bytes()))
-        .collect();
+pub(super) fn files(spec: &Spec) -> Vec<File> {
+    let mut files = spec.key_files(key_path);
+    files.extend(spec.direct.iter().flat_map(|repo| repo.dnf_files()));
     let gpgkey = spec
         .keys
         .iter()
@@ -52,7 +49,11 @@ pub(super) fn files(spec: &Spec) -> Vec<(PathBuf, Vec<u8>)> {
             text.push_str(&format!("gpgkey={gpgkey}\n"));
         }
         let path = Path::new(REPOS).join(format!("{id}.repo"));
-        files.push((path, text.into_bytes()));
+        files.push(File {
+            path,
+            content: text.into_bytes(),
+            mode: FILE_MODE,
+        });
     }
     files
 }

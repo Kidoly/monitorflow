@@ -5,7 +5,7 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::panic::{self, AssertUnwindSafe};
 
-use monitorflow_common::proto::v1::configure_sources::SigningKey;
+use monitorflow_common::proto::v1::configure_sources::{DirectRepository, SigningKey};
 
 use super::*;
 
@@ -31,6 +31,8 @@ fn set_hook(hook: impl FnMut(&Path) -> io::Result<()> + 'static) {
 fn clear_hook() {
     HOOK.with(|slot| *slot.borrow_mut() = None);
 }
+
+mod direct;
 
 struct Check {
     result: Result<(), String>,

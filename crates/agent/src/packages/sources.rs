@@ -6,8 +6,9 @@
 //! before touching any of them. In `replace` mode it switches off only the
 //! host's entries at the addresses the spec `replaces` (ADR-0228), or
 //! every other source when the spec names none. A failure midway, or of the
-//! [`PostCheck`] after the change, reverts to the originals. Applying
-//! the same spec again changes nothing. [`revert`] restores the originals
+//! [`PostCheck`] after the change, puts the host back as it was before:
+//! the originals, or what an earlier spec had set up. Applying the same
+//! spec again changes nothing. [`revert`] restores the originals
 //! byte for byte, with their modes and owners, and removes MonitorFlow's
 //! files.
 //!
@@ -18,9 +19,11 @@
 mod apt;
 mod backup;
 mod check;
+mod direct;
 mod dnf;
 mod key;
 mod replaces;
+mod saved;
 #[cfg(test)]
 mod tests;
 
@@ -37,12 +40,15 @@ use serde::{Deserialize, Serialize};
 
 use backup::{disk_path, io_error, read_regular, Action, Backup};
 pub use check::SystemCheck;
+pub use direct::NOTE as DIRECT_NOTE;
 use replaces::Replaces;
+use saved::Saved;
 
 /// First lines of every file MonitorFlow writes.
 const HEADER: &str = "# Managed by MonitorFlow (ADR-0032). Changes are overwritten;\n\
                       # `monitorflow-agent sources revert` restores the previous sources.\n";
-/// Mode of MonitorFlow's files and directories.
+/// Mode of MonitorFlow's files, but those holding a login, and
+/// directories.
 const FILE_MODE: u32 = 0o644;
 const DIR_MODE: u32 = 0o755;
 const MAX_TOKEN: usize = 128;
@@ -96,9 +102,16 @@ pub struct Outcome {
 }
 
 /// Checks the package manager works with the new sources, like
-/// `apt-get update`. A failure reverts the change.
+/// `apt-get update`. A failure undoes the change.
 pub trait PostCheck {
     fn check(&self, family: Family) -> Result<(), String>;
+
+    /// Whether the package manager still reads all its sources, the
+    /// host's own included, after a direct repository joined them: apt
+    /// stops at the same repository given twice with two keys.
+    fn check_together(&self, _family: Family) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// The checked spec.
@@ -110,15 +123,23 @@ struct Spec {
     apt: Vec<AptRepository>,
     dnf: Vec<DnfRepository>,
     keys: Vec<(String, key::PublicKey)>,
+    direct: Vec<direct::Direct>,
     /// In `replace` mode, the addresses whose entries are switched off;
     /// empty for every other source.
     replaces: Replaces,
 }
 
+/// A file MonitorFlow writes.
+struct File {
+    path: PathBuf,
+    content: Vec<u8>,
+    mode: u32,
+}
+
 /// One change to the host, recorded in the backup before it runs.
 enum Step {
     Mkdir(PathBuf),
-    Write(PathBuf, Vec<u8>),
+    Write(File),
     /// Set aside: the copy in the backup is the only one left.
     Remove(PathBuf),
     /// An original rewritten, keeping its mode and owner.
@@ -133,41 +154,79 @@ pub fn apply(
 ) -> Result<Outcome, Error> {
     let spec = Spec::check(spec)?;
     let _lock = backup::lock(root)?;
-    let mut changed = Vec::new();
-    let replaces = &spec.replaces.given;
-    let mut backup = match Backup::active(root)? {
-        Some(active) if active.is_for(spec.family, spec.mode, replaces) => active,
-        Some(active) => {
-            // Another family, mode or set of addresses starts again from
-            // the originals: a host whose sources were all set aside gets
-            // its third-party ones back (ADR-0228).
-            changed = active.restore()?;
-            Backup::new(root, spec.family, spec.mode, replaces)
-        }
-        None => Backup::new(root, spec.family, spec.mode, replaces),
+    let new = || Backup::new(root, spec.family, spec.mode, &spec.replaces.given);
+    let Some(active) = Backup::active(root)? else {
+        let mut backup = new();
+        return attempt(&spec, root, checker, &mut backup, None, Vec::new());
     };
-    let steps = plan(&spec, root, &mut backup)?;
-    if steps.is_empty() {
-        return Ok(Outcome {
-            changed,
-            backup: backup.dir(),
-        });
+    let mut saved = Saved::of(root, &active)?;
+    if active.is_for(spec.family, spec.mode, &spec.replaces.given) {
+        let mut backup = active;
+        return attempt(
+            &spec,
+            root,
+            checker,
+            &mut backup,
+            Some(&mut saved),
+            Vec::new(),
+        );
     }
-    backup.save()?;
-    let result = steps
-        .iter()
-        .try_for_each(|step| run(root, step))
-        .and_then(|()| checker.check(spec.family).map_err(Error::PostCheck));
-    if let Err(cause) = result {
-        return Err(match backup.restore() {
-            Ok(_) => cause,
-            Err(rollback) => Error::RollbackFailed {
-                cause: Box::new(cause),
-                rollback: Box::new(rollback),
-            },
-        });
+    // Another family, mode or set of addresses starts again from the
+    // originals: a host whose sources were all set aside gets its
+    // third-party ones back (ADR-0228).
+    let changed = active.restore()?;
+    let mut backup = new();
+    attempt(&spec, root, checker, &mut backup, Some(&mut saved), changed)
+}
+
+/// Applies `spec` and checks it. A failure puts back what `saved` holds,
+/// or the originals when nothing was applied before.
+fn attempt(
+    spec: &Spec,
+    root: &Path,
+    checker: &dyn PostCheck,
+    backup: &mut Backup,
+    mut saved: Option<&mut Saved>,
+    mut changed: Vec<PathBuf>,
+) -> Result<Outcome, Error> {
+    let result = (|| {
+        let steps = plan(spec, root, backup)?;
+        if steps.is_empty() {
+            return Ok(steps);
+        }
+        if let Some(saved) = saved.as_deref_mut() {
+            saved.add(root, steps.iter().map(Step::path))?;
+        }
+        backup.save()?;
+        steps.iter().try_for_each(|step| run(root, step))?;
+        checker
+            .check(spec.family)
+            .and_then(|()| match spec.direct.is_empty() {
+                true => Ok(()),
+                false => checker.check_together(spec.family),
+            })
+            .map_err(|reason| Error::PostCheck(spec.redact(reason)))?;
+        Ok(steps)
+    })();
+    let steps = match result {
+        Ok(steps) => steps,
+        Err(cause) => {
+            let undone = match saved {
+                Some(saved) => saved.put_back(root, backup),
+                None => backup.restore().map(drop),
+            };
+            return Err(match undone {
+                Ok(()) => cause,
+                Err(rollback) => Error::RollbackFailed {
+                    cause: Box::new(cause),
+                    rollback: Box::new(rollback),
+                },
+            });
+        }
+    };
+    if !steps.is_empty() {
+        tracing::info!(changed = steps.len(), "package sources applied");
     }
-    tracing::info!(changed = steps.len(), "package sources applied");
     changed.extend(steps.iter().map(|step| step.path().to_owned()));
     Ok(Outcome {
         changed,
@@ -175,7 +234,6 @@ pub fn apply(
     })
 }
 
-/// Restores the sources `apply` changed. Nothing to revert is a success.
 /// Rewrites the saved originals of the active backup with `rewrite`, so
 /// that a later revert restores sources of the release a major upgrade
 /// moved the host to (ADR-0182). Nothing when no backup is active.
@@ -190,6 +248,7 @@ pub fn rewrite_originals(
     }
 }
 
+/// Restores the sources `apply` changed. Nothing to revert is a success.
 pub fn revert(root: &Path) -> Result<Outcome, Error> {
     let _lock = backup::lock(root)?;
     let Some(active) = Backup::active(root)? else {
@@ -206,18 +265,23 @@ pub fn revert(root: &Path) -> Result<Outcome, Error> {
 /// The steps from the host's current state to `spec`'s, recording in
 /// `backup` the paths they change that it has not seen yet.
 fn plan(spec: &Spec, root: &Path, backup: &mut Backup) -> Result<Vec<Step>, Error> {
-    let (files, dirs, others) = match spec.family {
+    let (files, mut dirs, others, logins) = match spec.family {
         Family::Apt => (
             apt::files(spec),
-            [apt::PARTS, apt::KEYRINGS],
+            vec![apt::PARTS, apt::KEYRINGS],
             apt::others(root)?,
+            direct::APT_AUTH,
         ),
         Family::Dnf => (
             dnf::files(spec),
-            [dnf::REPOS, dnf::KEYS],
+            vec![dnf::REPOS, dnf::KEYS],
             dnf::others(root)?,
+            direct::DNF_VARS,
         ),
     };
+    if spec.direct.iter().any(|repo| repo.has_login()) {
+        dirs.push(logins);
+    }
     let mut steps = Vec::new();
     for dir in dirs {
         // Outermost first, so revert removes them innermost first.
@@ -230,7 +294,7 @@ fn plan(spec: &Spec, root: &Path, backup: &mut Backup) -> Result<Vec<Step>, Erro
             steps.push(Step::Mkdir(dir.to_owned()));
         }
     }
-    let wanted: BTreeSet<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
+    let wanted: BTreeSet<PathBuf> = files.iter().map(|file| file.path.clone()).collect();
     // MonitorFlow files an earlier spec had and this one has not; an
     // original under one stays in the backup.
     let stale: Vec<PathBuf> = backup
@@ -238,18 +302,21 @@ fn plan(spec: &Spec, root: &Path, backup: &mut Backup) -> Result<Vec<Step>, Erro
         .filter(|path| !wanted.contains(*path) && disk_path(root, path).exists())
         .map(Path::to_owned)
         .collect();
-    for (path, content) in files {
-        match read_regular(&disk_path(root, &path))? {
-            Some((current, meta)) if current == content && meta.mode() & 0o7777 == FILE_MODE => {
+    for file in files {
+        let path = &file.path;
+        match read_regular(&disk_path(root, path))? {
+            Some((current, meta))
+                if current == file.content && meta.mode() & 0o7777 == file.mode =>
+            {
                 continue
             }
-            Some(_) if backup.entry(&path).is_none() => {
-                backup.record_original(&path, Action::Overwritten)?
+            Some(_) if backup.entry(path).is_none() => {
+                backup.record_original(path, Action::Overwritten)?
             }
-            None if backup.entry(&path).is_none() => backup.record_created(&path, Action::Created),
+            None if backup.entry(path).is_none() => backup.record_created(path, Action::Created),
             _ => {}
         }
-        steps.push(Step::Write(path, content));
+        steps.push(Step::Write(file));
     }
     let own: BTreeSet<PathBuf> = wanted.into_iter().chain(stale.iter().cloned()).collect();
     steps.extend(stale.into_iter().map(Step::Remove));
@@ -301,7 +368,7 @@ fn run(root: &Path, step: &Step) -> Result<(), Error> {
             std::fs::set_permissions(&disk, std::fs::Permissions::from_mode(DIR_MODE))
                 .map_err(io_error(&disk))
         }
-        Step::Write(_, content) => backup::write_atomic(&disk, content, FILE_MODE, None),
+        Step::Write(file) => backup::write_atomic(&disk, &file.content, file.mode, None),
         Step::Remove(_) => backup::remove_file(&disk).map(drop),
         Step::Rewrite(_, content) => {
             let meta = std::fs::metadata(&disk).map_err(io_error(&disk))?;
@@ -314,8 +381,8 @@ fn run(root: &Path, step: &Step) -> Result<(), Error> {
 impl Step {
     fn path(&self) -> &Path {
         match self {
-            Self::Mkdir(path) | Self::Write(path, _) | Self::Remove(path) => path,
-            Self::Rewrite(path, _) => path,
+            Self::Mkdir(path) | Self::Remove(path) | Self::Rewrite(path, _) => path,
+            Self::Write(file) => &file.path,
         }
     }
 }
@@ -366,15 +433,22 @@ impl Spec {
         let scheme_ok = base.starts_with("https://") || base.starts_with("http://");
         let host = base.split_once("://").map_or("", |(_, rest)| rest);
         let bad_char = |c: char| c.is_whitespace() || c.is_control() || "?#\"'\\".contains(c);
-        if !scheme_ok || host.is_empty() || host.starts_with('/') || base.contains(bad_char) {
-            return invalid(format!("mirror base URL `{base}` is not an http(s) URL"));
-        }
         let (count, other) = match family {
             Family::Apt => (spec.apt.len(), spec.dnf.len()),
             Family::Dnf => (spec.dnf.len(), spec.apt.len()),
         };
-        if count == 0 || other != 0 {
+        if other != 0 || (count == 0 && spec.direct.is_empty()) {
             return invalid("repositories must be given for the family only".into());
+        }
+        let bad_base =
+            !scheme_ok || host.is_empty() || host.starts_with('/') || base.contains(bad_char);
+        // Only mirrors are under it.
+        if bad_base && !(count == 0 && base.is_empty()) {
+            return invalid(format!("mirror base URL `{base}` is not an http(s) URL"));
+        }
+        // Without a mirror nothing stands in for the host's own sources.
+        if count == 0 && mode == Mode::Replace {
+            return invalid("direct repositories alone are added, they replace nothing".into());
         }
         for repo in &spec.apt {
             for (field, value) in [
@@ -403,7 +477,7 @@ impl Spec {
                 return invalid(format!("repository name of {} is invalid", repo.repo_id));
             }
         }
-        if family == Family::Apt && spec.keys.is_empty() {
+        if !spec.apt.is_empty() && spec.keys.is_empty() {
             return invalid("apt repositories need a signing key".into());
         }
         let replaces = match mode {
@@ -424,6 +498,15 @@ impl Spec {
             })?;
             keys.push((signing.name.clone(), key));
         }
+        let direct = direct::check(family, &spec.direct)?;
+        for (i, repo) in direct.iter().enumerate() {
+            let taken = direct[..i].iter().any(|other| other.slug == repo.slug)
+                || keys.iter().any(|(name, _)| *name == repo.slug)
+                || ids.contains(&repo.slug);
+            if taken {
+                return invalid(format!("repository slug `{}` is repeated", repo.slug));
+            }
+        }
         Ok(Self {
             family,
             mode,
@@ -431,8 +514,28 @@ impl Spec {
             apt: spec.apt.clone(),
             dnf: spec.dnf.clone(),
             keys,
+            direct,
             replaces,
         })
+    }
+
+    /// The keys mirrors are signed with, at `path` of their names.
+    fn key_files(&self, path: impl Fn(&str) -> PathBuf) -> Vec<File> {
+        self.keys
+            .iter()
+            .map(|(name, key)| File {
+                path: path(name),
+                content: key.armored.clone().into_bytes(),
+                mode: FILE_MODE,
+            })
+            .collect()
+    }
+
+    /// `text` without the passwords of the spec.
+    fn redact(&self, text: String) -> String {
+        self.direct
+            .iter()
+            .fold(text, |text, repo| repo.redact(text))
     }
 }
 

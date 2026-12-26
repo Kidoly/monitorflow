@@ -41,9 +41,15 @@ A repository is assigned to a site or a server, from the section "Additional rep
 
 ### Protocol
 
-Mirrored repositories need nothing new: they are mirrors, in `apt` and `dnf` of `ConfigureSources`. Direct ones are `ConfigureSources.direct` (field 8): URL, suite, components, architectures, their own key and optional credentials. Each direct repository trusts its own key only (`Signed-By` of its stanza, `gpgkey` of its file). Credentials go to `/etc/apt/auth.conf.d/monitorflow-<slug>.conf` (`machine`, `login`, `password`), or into the dnf repository file, in both cases mode 0600 and owned by root. Fields 9 to 12 are kept for this decision.
+Mirrored repositories need nothing new: they are mirrors, in `apt` and `dnf` of `ConfigureSources`. Direct ones are `ConfigureSources.direct` (field 8): URL, suite, components, architectures, their own key and optional credentials. Each direct repository trusts its own key only (`Signed-By` of its stanza, `gpgkey` of its file). Credentials go to files of mode 0600 owned by root: `/etc/apt/auth.conf.d/monitorflow-<slug>.conf` (`machine`, `login`, `password`), or two dnf variables in `/etc/dnf/vars` that the repository file names (`username=$monitorflow_…`). The dnf repository file itself stays readable: the agent is not root, and dnf leaves out a repository whose file it cannot read, so its updates would never be reported.
 
-The command queued in `commands` carries the repository's ID and login placeholder, never the password: the dispatcher fills it in from the sealed column when it signs the command (ADR-0031), so the signed command holds it and the stored row does not. A repository removed before its command is sent leaves the password empty, which the agent refuses before touching anything.
+Fields 9 and 10 are the central server's own reading of what it sent: which mirrors are assigned repositories rather than the distribution's, and a digest of what was assigned. Agents ignore them. Fields 11 and 12 are kept for this decision.
+
+A repository that does not work must not take the others with it: when the post-check fails, the agent puts the server back as the change found it, mirrors and other repositories included, and not only back to its original sources as before (ADR-0032). After a direct repository is added, apt must also still read all the server's sources together: the same repository already there by hand with another key would stop apt altogether, and is refused with apt's own words.
+
+A major upgrade (ADR-0182) treats a direct repository like any third-party one.
+
+The command queued in `commands` carries the repository's ID and says it needs a login, never the login itself: the dispatcher fills it in from the sealed column when it signs the command (ADR-0031), so the signed command holds it and the stored row does not. A repository removed before its command is sent leaves the login empty, which the agent refuses before touching anything.
 
 An agent that does not know field 8 would skip it and report success. The agent says it writes direct repositories in `Hello.direct_repositories` (field 14), and the server sends them only to agents that say so; the Updates tab tells why otherwise.
 

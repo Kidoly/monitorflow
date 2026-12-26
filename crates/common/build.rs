@@ -12,6 +12,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Keeps tool answers small, so a refusal is cheap to return
         // (ADR-0241): what a change did is the largest of them.
         .boxed(".monitorflow.v1.ToolAnswer.body.changed")
+        // Holds a password: written by hand in `lib.rs`, without it.
+        .skip_debug([".monitorflow.v1.ConfigureSources.DirectRepository"])
         .compile_protos(
             &[
                 format!("{proto_root}/monitorflow/v1/agent.proto"),

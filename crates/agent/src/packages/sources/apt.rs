@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 
 use super::replaces::Replaces;
-use super::{list_dir, Error, Spec, HEADER};
+use super::{list_dir, Error, File, Spec, FILE_MODE, HEADER};
 
 pub(super) const SOURCES_LIST: &str = "/etc/apt/sources.list";
 pub(super) const PARTS: &str = "/etc/apt/sources.list.d";
@@ -21,13 +21,10 @@ pub(super) fn key_path(name: &str) -> PathBuf {
     Path::new(KEYRINGS).join(format!("monitorflow-{name}.asc"))
 }
 
-/// MonitorFlow's files: the keyrings, then the sources file.
-pub(super) fn files(spec: &Spec) -> Vec<(PathBuf, Vec<u8>)> {
-    let mut files: Vec<_> = spec
-        .keys
-        .iter()
-        .map(|(name, key)| (key_path(name), key.armored.clone().into_bytes()))
-        .collect();
+/// MonitorFlow's files: the keyrings and logins, then the sources file.
+pub(super) fn files(spec: &Spec) -> Vec<File> {
+    let mut files = spec.key_files(key_path);
+    files.extend(spec.direct.iter().flat_map(|repo| repo.apt_files()));
     let signed_by = spec
         .keys
         .iter()
@@ -52,7 +49,14 @@ pub(super) fn files(spec: &Spec) -> Vec<(PathBuf, Vec<u8>)> {
         }
         text.push_str(&format!("Signed-By: {signed_by}\n"));
     }
-    files.push((PathBuf::from(SOURCES), text.into_bytes()));
+    for repo in &spec.direct {
+        text.push_str(&repo.stanza());
+    }
+    files.push(File {
+        path: PathBuf::from(SOURCES),
+        content: text.into_bytes(),
+        mode: FILE_MODE,
+    });
     files
 }
 

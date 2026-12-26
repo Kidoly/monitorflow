@@ -29,7 +29,21 @@ impl Default for SystemCheck {
 
 impl PostCheck for SystemCheck {
     fn check(&self, family: Family) -> Result<(), String> {
-        run(command(family), family, self.timeout)
+        run(command(family), family == Family::Apt, self.timeout)
+    }
+
+    /// apt only, offline: dnf reads each repository on its own.
+    fn check_together(&self, family: Family) -> Result<(), String> {
+        if family != Family::Apt {
+            return Ok(());
+        }
+        let mut command = Command::new("apt-get");
+        command
+            .args(["indextargets", "-q"])
+            .env("LC_ALL", "C")
+            .stdin(Stdio::null());
+        run(command, false, self.timeout)
+            .map_err(|error| format!("apt cannot read this server's sources together: {error}"))
     }
 }
 
@@ -66,7 +80,8 @@ fn command(family: Family) -> Command {
     command
 }
 
-fn run(mut command: Command, family: Family, timeout: Duration) -> Result<(), String> {
+/// Runs `command`; with `warnings_fail`, a warning is a failure too.
+fn run(mut command: Command, warnings_fail: bool, timeout: Duration) -> Result<(), String> {
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -92,7 +107,7 @@ fn run(mut command: Command, family: Family, timeout: Duration) -> Result<(), St
         output.push_str(&reader.join().unwrap_or_default());
     }
     // apt before 2.1 exits 0 when an index fails to download.
-    let warned = family == Family::Apt
+    let warned = warnings_fail
         && output
             .lines()
             .any(|line| ["W:", "E:", "Err:"].iter().any(|p| line.starts_with(p)));
@@ -129,31 +144,27 @@ mod tests {
     #[test]
     fn succeeds_on_a_clean_exit() {
         assert_eq!(
-            run(sh("echo Hit: ok"), Family::Apt, Duration::from_secs(5)),
+            run(sh("echo Hit: ok"), true, Duration::from_secs(5)),
             Ok(())
         );
     }
 
     #[test]
     fn fails_on_an_exit_code_with_the_output() {
-        let error = run(
-            sh("echo boom >&2; exit 1"),
-            Family::Dnf,
-            Duration::from_secs(5),
-        );
+        let error = run(sh("echo boom >&2; exit 1"), false, Duration::from_secs(5));
         assert!(error.unwrap_err().contains("boom"));
     }
 
     #[test]
     fn apt_warnings_fail_even_with_exit_zero() {
         let script = "echo 'W: Failed to fetch https://mirror/apt/x/current/InRelease'";
-        assert!(run(sh(script), Family::Apt, Duration::from_secs(5)).is_err());
-        assert!(run(sh(script), Family::Dnf, Duration::from_secs(5)).is_ok());
+        assert!(run(sh(script), true, Duration::from_secs(5)).is_err());
+        assert!(run(sh(script), false, Duration::from_secs(5)).is_ok());
     }
 
     #[test]
     fn a_hung_command_times_out() {
-        let error = run(sh("exec sleep 10"), Family::Apt, Duration::from_millis(200));
+        let error = run(sh("exec sleep 10"), true, Duration::from_millis(200));
         assert!(error.unwrap_err().contains("timed out"));
     }
 

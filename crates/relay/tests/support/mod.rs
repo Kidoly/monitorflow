@@ -483,6 +483,7 @@ pub fn hello(agent_id: &str) -> Envelope {
             system_uuid: String::new(),
             mac_addresses: Vec::new(),
             applies_exclusions: false,
+            direct_repositories: false,
             ..Hello::default()
         })),
     }
