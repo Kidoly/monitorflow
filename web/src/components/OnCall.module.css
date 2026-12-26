@@ -488,6 +488,8 @@
 
 .chainItem {
   flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: stretch;
   gap: 10px;
@@ -501,6 +503,7 @@
 
 .link {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
