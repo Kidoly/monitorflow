@@ -6,7 +6,7 @@ import { t } from "@/i18n";
 import { type ServerDetail, type ServiceAction, type ServiceEntry, api, describeError } from "@/lib/api";
 import { errorCode } from "@/lib/files";
 import { formatNumber } from "@/lib/format";
-import { type Asked, type StateFilter, actionsFor, asks, matchesService } from "@/lib/services";
+import { type Asked, type StateFilter, actionsFor, asks, failedFirst, isSupporting, matchesService } from "@/lib/services";
 import { usePolledData } from "@/lib/usePolledData";
 import { Button } from "@/components/ui/Button";
 import { type Column, DataTable } from "@/components/ui/DataTable";
@@ -48,6 +48,7 @@ const TONES: Record<ServiceEntry["state"], Tone> = {
 export function ServerServicesTab({ server }: { server: ServerDetail }) {
   const [text, setText] = useState("");
   const [state, setState] = useState<StateFilter>("all");
+  const [everything, setEverything] = useState(false);
   const [asking, setAsking] = useState<{ name: string; action: Asked } | null>(null);
   const [working, setWorking] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
@@ -82,8 +83,11 @@ export function ServerServicesTab({ server }: { server: ServerDetail }) {
     }
   }
 
-  const rows = data.services.filter((s) => matchesService(s, text, state));
-  const count = (wanted: ServiceEntry["state"]) => formatNumber(data.services.filter((s) => s.state === wanted).length);
+  const supporting = data.services.filter(isSupporting).length;
+  // What the filters choose from, and what their counts count.
+  const listed = everything ? data.services : data.services.filter((s) => !isSupporting(s));
+  const rows = listed.filter((s) => matchesService(s, text, state));
+  const count = (wanted: ServiceEntry["state"]) => formatNumber(listed.filter((s) => s.state === wanted).length);
   const muted = (words: string) => <span className={styles.muted}>{words}</span>;
 
   const columns: Column<ServiceEntry>[] = [
@@ -165,6 +169,14 @@ export function ServerServicesTab({ server }: { server: ServerDetail }) {
         />
         <Button onClick={refresh}>{t("services.refresh")}</Button>
       </div>
+      {supporting > 0 && (
+        <div className={styles.supporting}>
+          <span>{t(everything ? "services.supporting.shown" : "services.supporting.hidden", { count: supporting })}</span>
+          <Button size="small" onClick={() => setEverything(!everything)}>
+            {everything ? t("services.supporting.hide") : t("services.supporting.show")}
+          </Button>
+        </div>
+      )}
       {rows.length === 0 ? (
         <EmptyState title={data.services.length === 0 ? t("services.empty") : t("services.noMatch")} />
       ) : (
@@ -173,7 +185,8 @@ export function ServerServicesTab({ server }: { server: ServerDetail }) {
           columns={columns}
           rows={rows}
           rowKey={(s) => s.name}
-          summary={(shown, total) => t("services.summary", { shown: formatNumber(shown), total: formatNumber(total) })}
+          defaultOrder={failedFirst}
+          summary={(shown, total) => t("services.summary", { count: shown, total })}
           rowMuted={(s) => working === s.name}
           rowActions={(s) => {
             const actions = data.can_change ? actionsFor(s, windows) : [];

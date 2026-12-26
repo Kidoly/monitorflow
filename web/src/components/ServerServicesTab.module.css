@@ -18,6 +18,16 @@
   flex: 1 1 240px;
 }
 
+/* How many units are hidden, and the button that shows them. */
+.supporting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 /* A cell's main line and the short lines under it. */
 .stack {
   display: flex;

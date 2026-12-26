@@ -84352,7 +84352,8 @@
             "minimum": 0
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "In full: where Linux cut it at 15 bytes, its program completes it."
           },
           "parent_pid": {
             "type": "integer",
