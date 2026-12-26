@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 
 import { LoadState } from "@/components/LoadState";
+import { ButtonLink } from "@/components/ui/Button";
 import { Card, ListRow, RowList } from "@/components/ui/Card";
 import { foldText } from "@/components/ui/Combobox";
 import { BackLink } from "@/components/ui/Form";
@@ -17,6 +18,7 @@ import { type Product, productsOf } from "@/lib/repositories";
 import { NEW_REPOSITORY_PATH, REPOSITORIES_PATH } from "@/lib/routes";
 import { usePolledData } from "@/lib/usePolledData";
 
+import { CustomForm } from "./CustomForm";
 import { NoRepositories } from "./fields";
 import styles from "./Repositories.module.css";
 import { TemplateForm } from "./TemplateForm";
@@ -45,22 +47,29 @@ function AddRepository({ me }: { me: Me }) {
   const { data, error, refresh } = usePolledData(load, { intervalMs: TEMPLATES_MS });
   const product = data?.products.find((p) => p.id === params.get("product"));
 
+  const custom = params.has("custom");
 
   return (
     <Page>
-      {product ? (
+      {product || custom ? (
         <BackLink href={NEW_REPOSITORY_PATH}>{t("repositories.add.back")}</BackLink>
       ) : (
         <BackLink href={REPOSITORIES_PATH}>{t("repositories.title")}</BackLink>
       )}
       <PageHeader
         title={t("repositories.add")}
-        sub={!product && <p className={styles.sub}>{t("repositories.add.intro")}</p>}
+        actions={
+          !product &&
+          !custom && <ButtonLink href={`${NEW_REPOSITORY_PATH}?custom=1`}>{t("repositories.add.other")}</ButtonLink>
+        }
+        sub={!product && !custom && <p className={styles.sub}>{t("repositories.add.intro")}</p>}
       />
       {!data ? (
         <LoadState what={t("repositories.add.what")} error={error} onRetry={refresh} />
       ) : product ? (
         <TemplateForm key={product.id} me={me} product={product} customers={data.customers} />
+      ) : custom ? (
+        <CustomForm me={me} customers={data.customers} />
       ) : (
         <Products products={data.products} />
       )}
