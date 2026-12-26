@@ -13,6 +13,7 @@
 # added with the free form.
 vendor = "PostgreSQL"
 docs = "https://www.postgresql.org/download/"
+about = { en = "PostgreSQL database, every supported version", fr = "Base de données PostgreSQL, toutes les versions prises en charge" }
 
 [[template]]
 key = "postgresql-pgdg-apt"
@@ -20,7 +21,8 @@ name = { en = "PostgreSQL (PGDG) for Debian and Ubuntu", fr = "PostgreSQL (PGDG)
 docs = "https://wiki.postgresql.org/wiki/Apt"
 family = "apt"
 url = "https://apt.postgresql.org/pub/repos/apt"
-suites = ["trixie-pgdg", "bookworm-pgdg", "noble-pgdg", "jammy-pgdg"]
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+suite = "{codename}-pgdg"
 components = ["main"]
 key_url = "https://www.postgresql.org/media/keys/ACCC4CF8.asc"
 fingerprint = "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
@@ -30,6 +32,7 @@ key = "postgresql-pgdg-19-el"
 name = { en = "PostgreSQL 19 (PGDG) for RHEL and derivatives, x86_64", fr = "PostgreSQL 19 (PGDG) pour RHEL et dérivées, x86_64" }
 docs = "https://yum.postgresql.org/repopackages/"
 family = "dnf"
+on = ["el-10", "el-9"]
 url = "https://download.postgresql.org/pub/repos/yum/19/redhat/rhel-$releasever_major.$releasever_minor-$basearch"
 key_url = "https://yum.postgresql.org/keys/PGDG-RPM-GPG-KEY-RHEL"
 fingerprint = "D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20"
@@ -41,6 +44,7 @@ key = "postgresql-pgdg-18-el"
 name = { en = "PostgreSQL 18 (PGDG) for RHEL and derivatives, x86_64", fr = "PostgreSQL 18 (PGDG) pour RHEL et dérivées, x86_64" }
 docs = "https://yum.postgresql.org/repopackages/"
 family = "dnf"
+on = ["el-10", "el-9"]
 url = "https://download.postgresql.org/pub/repos/yum/18/redhat/rhel-$releasever_major.$releasever_minor-$basearch"
 key_url = "https://yum.postgresql.org/keys/PGDG-RPM-GPG-KEY-RHEL"
 fingerprint = "D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20"
@@ -52,6 +56,7 @@ key = "postgresql-pgdg-17-el"
 name = { en = "PostgreSQL 17 (PGDG) for RHEL and derivatives, x86_64", fr = "PostgreSQL 17 (PGDG) pour RHEL et dérivées, x86_64" }
 docs = "https://yum.postgresql.org/repopackages/"
 family = "dnf"
+on = ["el-10", "el-9"]
 url = "https://download.postgresql.org/pub/repos/yum/17/redhat/rhel-$releasever_major.$releasever_minor-$basearch"
 key_url = "https://yum.postgresql.org/keys/PGDG-RPM-GPG-KEY-RHEL"
 fingerprint = "D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20"
@@ -63,6 +68,7 @@ key = "postgresql-pgdg-common-el"
 name = { en = "PostgreSQL common (PGDG) for RHEL and derivatives, x86_64", fr = "PostgreSQL commun (PGDG) pour RHEL et dérivées, x86_64" }
 docs = "https://yum.postgresql.org/repopackages/"
 family = "dnf"
+on = ["el-10", "el-9"]
 url = "https://download.postgresql.org/pub/repos/yum/common/redhat/rhel-$releasever_major.$releasever_minor-$basearch"
 key_url = "https://yum.postgresql.org/keys/PGDG-RPM-GPG-KEY-RHEL"
 fingerprint = "D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20"

@@ -135,6 +135,18 @@ pub fn http_client() -> reqwest::Client {
         .unwrap_or_default()
 }
 
+/// The client for addresses compiled into MonitorFlow, such as the key of
+/// a repository template: https only, following a vendor's redirects.
+pub fn vendor_http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(TIMEOUT)
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .https_only(true)
+        .user_agent(concat!("MonitorFlow/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .unwrap_or_default()
+}
+
 /// Whether `ip` is on the public Internet. Everything else is the central
 /// server's own side: loopback, private and link-local ranges, cloud
 /// metadata, shared address space, and the IPv6 forms that wrap an IPv4

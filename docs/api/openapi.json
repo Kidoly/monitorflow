@@ -40687,7 +40687,7 @@
           "repositories"
         ],
         "summary": "Read a repository key",
-        "description": "Reads an OpenPGP public key, pasted as `armored` or downloaded by the\ncentral server from `url` (armored or binary, at most 256 KiB, no\nredirect followed), and answers its fingerprint and user IDs for a\nperson to check against the vendor's documentation. Changes nothing.\nOnly global administrators may have it downloaded from a private\naddress.\n\nAny administrator. Through an API key: access \"Administer\" and the\n\"updates\" area.",
+        "description": "Reads an OpenPGP public key, pasted as `armored` or downloaded by the\ncentral server from `url` (armored or binary, at most 256 KiB, no\nredirect followed), and answers its fingerprint and user IDs for a\nperson to check against the vendor's documentation. Changes nothing.\nWith `template`, the central server downloads the key from the\ntemplate's vendor, following its redirects, and answers it only when it\nhas the template's fingerprint, alone when the file holds several.\nOnly global administrators may have it downloaded from a private\naddress.\n\nAny administrator. Through an API key: access \"Administer\" and the\n\"updates\" area.",
         "operationId": "read_repository_key",
         "parameters": [
           {
@@ -40734,7 +40734,7 @@
             }
           },
           "400": {
-            "description": "Not exactly one of `armored` and `url`, a URL that cannot be downloaded, or what it holds is not one public key: `invalid`",
+            "description": "Not exactly one of `armored`, `url` and `template`, a URL that cannot be downloaded, or what it holds is not one public key or not the template's: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -40830,7 +40830,7 @@
           "repositories"
         ],
         "summary": "List repository templates",
-        "description": "Vendors' repositories ready to fill: Proxmox VE, Proxmox Backup Server,\nProxmox's Ceph, Docker CE, PostgreSQL (PGDG), EPEL, Grafana and Zabbix.\nEach gives the URL, the suites to choose from, the components, where the\nvendor publishes its key and the fingerprint its documentation gives.\nRead the key from `key_url` with `POST /api/v1/repositories/key`, then\nadd the repository with `template` set: it is refused unless the key is\nthe one documented. A template needing a login says so in\n`credentials`, and `note` says what to give.\n\nAny role. Through an API key: the \"updates\" area.",
+        "description": "Vendors' repositories ready to fill, such as Docker CE, PostgreSQL\n(PGDG) or EPEL. Each gives the URL, the components, where the vendor\npublishes its key, that key's fingerprint, and in `releases` the\ndistributions it serves with the URL and suite of each. The templates\nof one `product` differ by the distributions they serve.\n\nRead the key with `POST /api/v1/repositories/key` and `template`, then\nadd the repository with `template` set and the `url` and `suite` of the\ndistribution chosen: it is refused unless the key is the template's.\n`fingerprint_published` is false when the vendor publishes no\nfingerprint: it was then read from the vendor's key, which signs the\nrepository. For a mirror, replace the variables of a dnf URL:\n`$releasever` with the release's `releasever`, `$basearch` with an\narchitecture. A template needing a login says so in `credentials`, and\n`note` says what to give.\n\nAny role. Through an API key: the \"updates\" area.",
         "operationId": "list_repository_templates",
         "responses": {
           "200": {
@@ -40843,6 +40843,10 @@
                 "example": {
                   "templates": [
                     {
+                      "about": {
+                        "en": "Containers",
+                        "fr": "Conteneurs"
+                      },
                       "architectures": [],
                       "components": [
                         "stable"
@@ -40851,6 +40855,7 @@
                       "docs": "https://docs.docker.com/engine/install/debian/",
                       "family": "apt",
                       "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                      "fingerprint_published": true,
                       "key": "docker-ce-debian",
                       "key_url": "https://download.docker.com/linux/debian/gpg",
                       "name": {
@@ -40858,6 +40863,19 @@
                         "fr": "Docker CE pour Debian"
                       },
                       "note": null,
+                      "product": {
+                        "en": "Docker CE",
+                        "fr": "Docker CE"
+                      },
+                      "releases": [
+                        {
+                          "id": "debian-13",
+                          "name": "Debian 13",
+                          "releasever": "",
+                          "suite": "trixie",
+                          "url": "https://download.docker.com/linux/debian"
+                        }
+                      ],
                       "suites": [
                         "trixie",
                         "bookworm"
@@ -85814,7 +85832,7 @@
       },
       "ReadRepositoryKeyRequest": {
         "type": "object",
-        "description": "Body of `POST /api/repositories/key`: the key as text, or where the\ncentral server downloads it from. Exactly one.",
+        "description": "Body of `POST /api/repositories/key`: the key as text, where the\ncentral server downloads it from, or the template it belongs to.\nExactly one.",
         "properties": {
           "armored": {
             "type": [
@@ -85822,6 +85840,13 @@
               "null"
             ],
             "description": "An armored OpenPGP public key."
+          },
+          "template": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A template's key: downloaded from its vendor, and refused unless it\nhas the template's fingerprint."
           },
           "url": {
             "type": [
@@ -88145,13 +88170,27 @@
         "description": "A vendor's repository, ready to fill.",
         "required": [
           "key",
+          "vendor",
+          "product",
+          "about",
           "name",
+          "docs",
           "family",
           "url",
+          "suites",
+          "components",
+          "architectures",
+          "releases",
           "key_url",
-          "fingerprint"
+          "fingerprint",
+          "fingerprint_published",
+          "credentials"
         ],
         "properties": {
+          "about": {
+            "$ref": "#/components/schemas/RepositoryTemplateText",
+            "description": "What the product is, in a few words."
+          },
           "architectures": {
             "type": "array",
             "items": {
@@ -88177,7 +88216,11 @@
           },
           "fingerprint": {
             "type": "string",
-            "description": "The key's fingerprint as the vendor documents it."
+            "description": "The fingerprint of the key that signs the repository."
+          },
+          "fingerprint_published": {
+            "type": "boolean",
+            "description": "Whether the vendor publishes that fingerprint. When it does not,\nMonitorFlow read it from the vendor's key and checked that this key\nsigns the repository."
           },
           "key": {
             "type": "string",
@@ -88201,6 +88244,17 @@
               }
             ]
           },
+          "product": {
+            "$ref": "#/components/schemas/RepositoryTemplateText",
+            "description": "What it installs, such as `Docker CE`: the templates of one product\ndiffer by the distributions they serve."
+          },
+          "releases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryTemplateRelease"
+            },
+            "description": "The distributions it serves, the newest first, with the URL and\nsuite of each."
+          },
           "suites": {
             "type": "array",
             "items": {
@@ -88209,14 +88263,14 @@
             "description": "apt: the suites to choose from, the first one by default. Empty for\ndnf."
           },
           "url": {
-            "type": "string"
+            "type": "string",
+            "description": "The URL for the first of `releases`."
           },
           "vendor": {
             "type": "string",
             "description": "Who publishes it, such as `Proxmox`."
           }
-        },
-        "additionalProperties": false
+        }
       },
       "RepositoryTemplateList": {
         "type": "object",
@@ -88230,6 +88284,39 @@
             "items": {
               "$ref": "#/components/schemas/RepositoryTemplate"
             }
+          }
+        }
+      },
+      "RepositoryTemplateRelease": {
+        "type": "object",
+        "description": "A distribution a template serves, with what apt or dnf needs there.",
+        "required": [
+          "id",
+          "name",
+          "url",
+          "suite",
+          "releasever"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Such as `debian-13`, `ubuntu-24.04`, `rhel-9`, or `el-9` for RHEL 9\nand its derivatives."
+          },
+          "name": {
+            "type": "string",
+            "description": "Such as `Debian 13`."
+          },
+          "releasever": {
+            "type": "string",
+            "description": "dnf: what `$releasever` stands for there, to write a URL without\nvariables for a mirror. Empty for apt."
+          },
+          "suite": {
+            "type": "string",
+            "description": "apt: the suite there. Empty for dnf."
+          },
+          "url": {
+            "type": "string",
+            "description": "The URL there; a dnf one may hold variables."
           }
         }
       },
