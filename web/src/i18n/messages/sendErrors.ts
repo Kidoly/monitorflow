@@ -25,6 +25,8 @@ export const en = {
   noStartTls: "{host} does not offer STARTTLS, which a password needs; use port 465 if it speaks TLS ({detail}).",
   notAnAddress: "“{address}” is not an email address.",
   emailNotBuilt: "The email could not be built: {detail}",
+  noEmailChannel:
+    "No email channel can send it yet. An administrator adds one under Notifications; its mail server also writes to people on call.",
   noWebhookUrl: "This channel has no webhook URL: edit it and paste one.",
   limited: "{service} is limiting messages from this webhook; it asked to wait {seconds} seconds.",
   slackGone: "Slack no longer knows this webhook: it was removed, or its app was. Create a new one and paste its URL.",
@@ -67,6 +69,8 @@ export const fr: Translation<typeof en> = {
     "{host} ne propose pas STARTTLS, indispensable avec un mot de passe ; utilisez le port 465 s’il accepte TLS ({detail}).",
   notAnAddress: "« {address} » n’est pas une adresse e-mail.",
   emailNotBuilt: "L’e-mail n’a pas pu être préparé : {detail}",
+  noEmailChannel:
+    "Aucun canal e-mail ne peut encore l’envoyer. Un administrateur en ajoute un dans Notifications ; son serveur de messagerie écrit aussi aux personnes d’astreinte.",
   noWebhookUrl: "Ce canal n’a pas d’URL de webhook : modifiez-le et collez-en une.",
   limited: "{service} limite les messages de ce webhook ; il demande d’attendre {seconds} secondes.",
   slackGone:
