@@ -20,13 +20,13 @@ import {
   syncHint,
   upstreamText,
 } from "@/lib/mirrors";
-import { mirrorHref } from "@/lib/routes";
+import { REPOSITORIES_PATH, mirrorHref } from "@/lib/routes";
 import { usePolledData } from "@/lib/usePolledData";
 
 import { AddMirror } from "./AddMirror";
 import { MirrorCache } from "./MirrorCache";
 import styles from "./Mirrors.module.css";
-import { Button } from "./ui/Button";
+import { Button, ButtonLink } from "./ui/Button";
 import { type Column, DataTable, useUrlSort } from "./ui/DataTable";
 import { FilterBar, NoMatches } from "./ui/FilterBar";
 import { Banner, EmptyState, NoPermission, PageHeader, RefreshLine, StaleBanner } from "./ui/PageState";
@@ -211,6 +211,7 @@ function MirrorList() {
   const syncable = data?.mirrors.filter(canSync) ?? [];
   const actions = (
     <>
+      <ButtonLink href={REPOSITORIES_PATH}>{t("mirrors.otherRepositories")}</ButtonLink>
       {syncable.length > 0 && (
         <Button disabled={jobs.busy !== null} onClick={() => void jobs.startAll(syncable, "all")}>
           {t("mirrors.syncAll")}

@@ -194,6 +194,8 @@ export const LICENSE_PATH = "/settings/license/";
 
 /** Package mirrors and automatic updates stay under `/admin/`: they belong to Updates, not Settings. */
 export const MIRRORS_PATH = "/admin/mirrors/";
+/** Package repositories of any vendor (ADR-0238). */
+export const REPOSITORIES_PATH = "/repositories/";
 /** Automatic agent and relay updates (ADR-0055). */
 export const AUTO_UPDATE_PATH = "/admin/updates/";
 
