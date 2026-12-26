@@ -177,6 +177,7 @@ impl Host {
             os_family: self.os_family.clone(),
             package_updates: self.package_updates,
             revoked: false,
+            device: false,
         }
     }
 }

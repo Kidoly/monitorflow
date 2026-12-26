@@ -83,7 +83,7 @@ export const en = {
   "chart.window": "Window",
   "chart.opened": "Opened {time}",
   "chart.resolved": "Resolved {time}",
-  "chart.now": "Now · open",
+  "chart.now": "Now · {value}",
   "chart.empty": "No data around this incident. Metrics are kept for a limited time.",
   "margin.3h": "± 3 h",
   "margin.12h": "± 12 h",
@@ -223,6 +223,8 @@ export const en = {
   "list.clearSearch": "Clear the search",
   "list.openFor": "Opened {when}, open for {duration}",
   "list.lasted": "Opened {when}, resolved {resolved}, after {duration}",
+  "still.state": "{still}: the state is “{now}”. The incident resolves when it is “{good}” again.",
+  "chart.nowOnly": "Now",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -307,7 +309,7 @@ export const fr: Translation<typeof en> = {
   "chart.window": "Fenêtre",
   "chart.opened": "Ouvert {time}",
   "chart.resolved": "Résolu {time}",
-  "chart.now": "Maintenant · ouvert",
+  "chart.now": "Maintenant · {value}",
   "chart.empty": "Aucune donnée autour de cet incident. Les métriques sont conservées pour une durée limitée.",
   "margin.3h": "± 3 h",
   "margin.12h": "± 12 h",
@@ -447,4 +449,6 @@ export const fr: Translation<typeof en> = {
   "list.clearSearch": "Effacer la recherche",
   "list.openFor": "Ouvert {when}, depuis {duration}",
   "list.lasted": "Ouvert {when}, résolu {resolved}, au bout de {duration}",
+  "still.state": "{still} : l’état est « {now} ». L’incident se résout dès le retour à l’état « {good} ».",
+  "chart.nowOnly": "Maintenant",
 };

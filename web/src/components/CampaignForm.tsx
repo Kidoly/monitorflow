@@ -252,7 +252,7 @@ export function CampaignForm({
 
   const sites = inventory.sites.filter((s) => s.customer_id === draft.customerId);
   const servers = inventory.servers
-    .filter((s) => s.customer_id === draft.customerId && s.revoked_at === null)
+    .filter((s) => s.customer_id === draft.customerId && s.revoked_at === null && s.kind !== "device")
     .sort((a, b) => a.site_name.localeCompare(b.site_name) || a.hostname.localeCompare(b.hostname));
   const major = draft.update === "major";
   const agentUpdate = draft.update === "agent";

@@ -14,6 +14,8 @@ const LINUX: Spec[] = [
   ["redis-server.service", "Advanced key-value store", "running", "automatic", "enabled"],
   ["backup-nightly.service", "Nightly backup to the file server", "failed", "static", "static"],
   ["certbot.service", "Certbot", "stopped", "static", "static"],
+  ["dbus.service", "D-Bus System Message Bus", "running", "static", "static"],
+  ["sshd.service", "OpenBSD Secure Shell server", "running", "static", "alias"],
   ["ssh.service", "OpenBSD Secure Shell server", "running", "automatic", "enabled"],
   ["apache2.service", "The Apache HTTP Server", "stopped", "disabled", "masked"],
   ["memcached.service", "memcached daemon", "stopped", "manual", "disabled"],

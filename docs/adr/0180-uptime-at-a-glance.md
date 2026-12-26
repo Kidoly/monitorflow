@@ -29,3 +29,7 @@ Checks without an outage in the 90 days are left out, as in reports: they would 
 - One computation behind the report, the page and the PDF, so their numbers agree.
 - A view reads 90 days of incidents and silences of what it shows; that is the same order of work as a quarterly report.
 - Colors alone never carry the meaning: every bar has its numbers in text, and the table keeps the percentages.
+
+## Update, 2026-12-26: what had an outage first
+
+On a fleet of any size, a list of every server at 100 % buried the few that had an outage. The page now shows the business services, then the servers and devices with an outage (or not measured), and folds the others under one line, "24 servers without an outage". The PDF does the same: its tables have only those with an outage, and one sentence counts the others and names the first 100. The API and the CSV file still have everything.

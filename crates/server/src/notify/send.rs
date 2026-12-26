@@ -41,7 +41,9 @@ const MIN_SECRET_VALUE: usize = 8;
 /// The wait when a chat service limits messages without saying for how long.
 const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(5);
 
-/// Why a delivery failed, as a sentence for the person who set it up.
+/// Why a delivery failed, as a sentence for the person who set it up. The
+/// web interface words it again in the person's language: a sentence changed
+/// here changes in `web/src/lib/sendError.ts` too.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
 pub struct SendError {
@@ -128,6 +130,18 @@ pub fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
         .timeout(TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
+        .user_agent(concat!("MonitorFlow/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .unwrap_or_default()
+}
+
+/// The client for addresses compiled into MonitorFlow, such as the key of
+/// a repository template: https only, following a vendor's redirects.
+pub fn vendor_http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(TIMEOUT)
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .https_only(true)
         .user_agent(concat!("MonitorFlow/", env!("CARGO_PKG_VERSION")))
         .build()
         .unwrap_or_default()

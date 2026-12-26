@@ -4,6 +4,8 @@
 //! override (ADR-0053, ADR-0055); offline alerts are set in
 //! [`super::offline_alerts`].
 
+use std::collections::HashMap;
+
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::Json;
@@ -26,6 +28,10 @@ pub struct SiteView {
     pub name: String,
     /// Servers of the site, removed ones left out.
     pub server_count: i64,
+    /// Those of them that are online: an agent while it is connected, a
+    /// device unless its ping fails.
+    #[sqlx(skip)]
+    pub online_count: i64,
     /// Relays of the site, removed ones left out.
     pub relay_count: i64,
     pub customer_id: Uuid,
@@ -48,6 +54,19 @@ impl SiteView {
     }
 }
 
+/// Counts the online servers of each of `sites`.
+async fn count_online(state: &ApiState, sites: &mut [SiteView]) -> Result<(), ApiError> {
+    let ids: Vec<Uuid> = sites.iter().map(|s| s.id).collect();
+    let mut counts: HashMap<Uuid, i64> = HashMap::new();
+    for (_, site, online) in super::servers::online(state, &ids, &[]).await? {
+        *counts.entry(site).or_default() += i64::from(online);
+    }
+    for site in sites {
+        site.online_count = counts.get(&site.id).copied().unwrap_or(0);
+    }
+    Ok(())
+}
+
 /// The server-wide default of sites that inherit it.
 async fn auto_update_default(state: &ApiState) -> Result<bool, sqlx::Error> {
     let settings = store::settings(&state.pool, state.settings.auto_update_enabled).await?;
@@ -67,7 +86,7 @@ const SELECT_SITES: &str = "SELECT si.id, si.name, count(s.id) AS server_count,
                                                    AND s.revoked_at IS NULL";
 
 /// The site `id`, without access checks.
-pub(super) async fn fetch(state: &ApiState, id: Uuid) -> Result<Option<SiteView>, sqlx::Error> {
+pub(super) async fn fetch(state: &ApiState, id: Uuid) -> Result<Option<SiteView>, ApiError> {
     // SQL-safe: interpolates only the constant SELECT_SITES.
     let site: Option<SiteView> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT_SITES} WHERE si.id = $1 GROUP BY si.id, c.name"
@@ -76,7 +95,12 @@ pub(super) async fn fetch(state: &ApiState, id: Uuid) -> Result<Option<SiteView>
     .fetch_optional(&state.pool)
     .await?;
     match site {
-        Some(site) => Ok(Some(site.with_default(auto_update_default(state).await?))),
+        Some(site) => {
+            let mut site = [site.with_default(auto_update_default(state).await?)];
+            count_online(state, &mut site).await?;
+            let [site] = site;
+            Ok(Some(site))
+        }
         None => Ok(None),
     }
 }
@@ -110,7 +134,8 @@ pub async fn list(
     .fetch_all(&state.pool)
     .await?;
     let enabled = auto_update_default(&state).await?;
-    let sites = sites.into_iter().map(|s| s.with_default(enabled)).collect();
+    let mut sites: Vec<SiteView> = sites.into_iter().map(|s| s.with_default(enabled)).collect();
+    count_online(&state, &mut sites).await?;
     Ok(Json(SiteList { sites }))
 }
 

@@ -407,6 +407,7 @@ pub async fn preupgrade(
         os_family: "rhel".into(),
         package_updates: true,
         revoked,
+        device: false,
     };
     queue(
         &state,

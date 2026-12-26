@@ -273,7 +273,7 @@ export function ServerPage({ id }: { id: string | null }) {
         label={t("server.sections")}
         idBase="server"
         selected={shown}
-        // The logs' filters and time belong to that tab.
+        // The logs' filters and time, and the folder of Files, belong to their tab.
         onSelect={(next) =>
           setParams({
             tab: next === "sensors" ? null : next,
@@ -285,6 +285,7 @@ export function ServerPage({ id }: { id: string | null }) {
             period: null,
             by: null,
             address: null,
+            path: null,
           })
         }
         tabs={[

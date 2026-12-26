@@ -385,7 +385,7 @@ describe("IncidentPage", () => {
     expect(screen.getByRole("group", { name: "Summary" })).toHaveTextContent(/OpenedToday\d\d:\d\dDuration1 h$/);
     // Its opening alone has its line too.
     expect(within(screen.getByRole("region", { name: "Timeline" })).getAllByRole("row")).toHaveLength(2);
-    expect(screen.getAllByTestId("chart-marker").map((m) => m.textContent)).toEqual([`Opened ${clock("2026-10-19T11:00:00Z")}`, "Now · open"]);
+    expect(screen.getAllByTestId("chart-marker").map((m) => m.textContent)).toEqual([`Opened ${clock("2026-10-19T11:00:00Z")}`, "Now · 96.2%"]);
 
     fetchMock.mockClear();
     stubIncident(resolved);
@@ -615,6 +615,20 @@ describe("IncidentPage header, the rule in force, tiles and timeline", () => {
     render(<Shown />);
     expect(await screen.findByText("Still at Warning · 8% · below the 10% threshold · resolves at 12% or more")).toBeInTheDocument();
     expect(screen.getByRole("figure", { name: "History" })).toHaveTextContent("Resolves at 12% or more");
+  });
+
+  it("reads a state as a sentence, on an axis of its two levels, without its limit as a line", async () => {
+    const port = { metric: "monitorflow_port_80_up", instance: null, comparison: "<" as const, warning: null, critical: 1, duration_s: 60, hysteresis: 0 };
+    stub(opened({ metric: port.metric, instance: "", severity: "critical", last_value: 0, peak_value: 0, threshold: port, threshold_now: port }), [
+      [at("2026-10-19T11:20:00Z"), 1],
+      [at("2026-10-19T11:30:00Z"), 0],
+    ]);
+    render(<Shown />);
+    expect(await screen.findByText("Still at Critical: the state is “closed”. The incident resolves when it is “open” again.")).toBeInTheDocument();
+    const chart = screen.getByRole("figure", { name: "History" });
+    expect(within(chart).getAllByText(/^(open|closed)$/).map((e) => e.textContent)).toEqual(["closed", "open"]);
+    expect(within(chart).getAllByTestId("chart-marker").at(-1)).toHaveTextContent("Now · closed");
+    expect(within(chart).queryByTestId("chart-threshold")).not.toBeInTheDocument();
   });
 
   it("judges by the rule in force, and says the thresholds changed since it opened", async () => {

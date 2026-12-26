@@ -15,6 +15,15 @@
   min-width: 0;
 }
 
+/* The API reference: paths, types and commands break anywhere, for a phone. */
+.reference {
+  overflow-wrap: anywhere;
+}
+
+.reference p code {
+  white-space: normal;
+}
+
 /* PageHeader's description: the grey sentence under the title. */
 .lead {
   margin: 0;

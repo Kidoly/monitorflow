@@ -215,6 +215,8 @@ pub struct RunView {
     /// UX hints; the routes check again.
     pub can_approve: bool,
     pub can_reject: bool,
+    /// Waiting for approval or for its time, or sent with a server that has
+    /// not started yet.
     pub can_cancel: bool,
 }
 
@@ -658,13 +660,26 @@ async fn target_servers(
         if wanted.len() != servers.len() || servers.iter().any(|s| !readable.contains(s.site_id)) {
             return Err(ApiError::NotFound);
         }
+        let without: Vec<&str> = servers
+            .iter()
+            .filter(|s| !s.has_agent)
+            .map(|s| s.hostname.as_str())
+            .collect();
+        if !without.is_empty() {
+            return Err(ApiError::Invalid(format!(
+                "Scripts run only where a MonitorFlow agent is installed; there is none on: {}.",
+                without.join(", ")
+            )));
+        }
     }
     let servers: Vec<TargetServer> = servers
         .into_iter()
         .filter(|s| readable.contains(s.site_id))
         .collect();
     if servers.is_empty() {
-        return Err(ApiError::Invalid("There is no server to run it on.".into()));
+        return Err(ApiError::Invalid(
+            "There is no server with a MonitorFlow agent to run it on.".into(),
+        ));
     }
     if servers.len() > run::MAX_SERVERS {
         return Err(ApiError::Invalid(format!(
@@ -811,6 +826,7 @@ struct RunRow {
     dispatched_at: Option<Timestamp>,
     servers: i64,
     pending: i64,
+    queued: bool,
     succeeded: i64,
     failed: i64,
     /// The sites of its servers.
@@ -829,6 +845,8 @@ const RUNS: &str = "SELECT r.id, r.script_id, sc.name AS script_name, sc.interpr
          WHERE t.run_id = r.id AND t.error IS NULL
            AND (c.id IS NULL OR c.state IN ('queued', 'sent', 'running'))
            AND r.state IN ('awaiting_approval', 'scheduled', 'dispatched')) AS pending,
+        EXISTS (SELECT 1 FROM script_run_targets t JOIN commands c ON c.id = t.command_id
+                WHERE t.run_id = r.id AND c.state = 'queued') AS queued,
         (SELECT count(*) FROM script_run_targets t JOIN commands c ON c.id = t.command_id
          WHERE t.run_id = r.id AND c.state = 'succeeded') AS succeeded,
         (SELECT count(*) FROM script_run_targets t LEFT JOIN commands c ON c.id = t.command_id
@@ -847,7 +865,11 @@ const RUNS: &str = "SELECT r.id, r.script_id, sc.name AS script_name, sc.interpr
 fn run_view(user: &CurrentUser, r: RunRow) -> Result<RunView, ApiError> {
     let tier = Tier::parse(&r.tier).ok_or(ApiError::NotFound)?;
     let state = RunState::parse(&r.state).ok_or(ApiError::NotFound)?;
-    let open = matches!(state, RunState::AwaitingApproval | RunState::Scheduled);
+    let open = match state {
+        RunState::AwaitingApproval | RunState::Scheduled => true,
+        RunState::Dispatched => r.queued,
+        _ => false,
+    };
     let waiting = state == RunState::AwaitingApproval;
     let all = |scope: Scope| r.sites.iter().all(|s| scope.contains(*s));
     let approver = all(user.sites_with(Role::Approver));
@@ -1021,11 +1043,13 @@ pub async fn approve(
     let id = parse_id(&id)?;
     let row = run_row(&state, &user, id).await?;
     // Classified again: the rules may have changed since.
-    let servers: Vec<TargetServer> = sqlx::query_as(
-        "SELECT s.id, s.site_id, st.customer_id, s.os_family FROM script_run_targets t
-         JOIN servers s ON s.id = t.server_id JOIN sites st ON st.id = s.site_id
-         WHERE t.run_id = $1",
-    )
+    // SQL-safe: interpolates only the constant TARGET_COLUMNS.
+    let servers: Vec<TargetServer> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {} FROM script_run_targets r
+         JOIN servers s ON s.id = r.server_id JOIN sites t ON t.id = s.site_id
+         WHERE r.run_id = $1",
+        run::TARGET_COLUMNS
+    )))
     .bind(id)
     .fetch_all(&state.pool)
     .await?;
@@ -1118,7 +1142,12 @@ fn r_all(sites: &[Uuid], scope: &Scope) -> bool {
     sites.iter().all(|s| scope.contains(*s))
 }
 
-/// `POST /api/remediation/script-runs/{id}/cancel`.
+/// Why a command of a cancelled run never ran.
+const CANCELLED: &str = "the run was cancelled before this server started it";
+
+/// `POST /api/remediation/script-runs/{id}/cancel`: a run that waits ends
+/// there. Of one already sent, the commands no agent took are cancelled and
+/// the others finish, as when a campaign stops.
 pub async fn cancel(
     State(state): State<ApiState>,
     user: CurrentUser,
@@ -1134,23 +1163,57 @@ pub async fn cancel(
     locked(
         &mut tx,
         id,
-        &[RunState::AwaitingApproval, RunState::Scheduled],
+        &[
+            RunState::AwaitingApproval,
+            RunState::Scheduled,
+            RunState::Dispatched,
+        ],
     )
     .await?;
-    sqlx::query(
-        "UPDATE script_runs SET state = 'cancelled', decided_by = $2, decided_at = now()
-         WHERE id = $1",
+    let cancelled = sqlx::query(
+        "UPDATE commands SET state = 'cancelled', finished_at = now(), error = $2
+         WHERE state = 'queued'
+           AND id IN (SELECT command_id FROM script_run_targets WHERE run_id = $1)",
     )
     .bind(id)
-    .bind(user.id)
+    .bind(CANCELLED)
     .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    // A server that took its command keeps the run as it is: sent, with
+    // that server's result to come or there already.
+    let started: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM script_run_targets t JOIN commands c ON c.id = t.command_id
+                        WHERE t.run_id = $1 AND c.state <> 'cancelled')",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
     .await?;
+    if started && cancelled == 0 {
+        return Err(ApiError::Conflict(
+            "Every server has started this run already: there is nothing left to cancel.".into(),
+        ));
+    }
+    if !started {
+        sqlx::query(
+            "UPDATE script_runs SET state = 'cancelled', dispatched_at = NULL,
+                    decided_by = $2, decided_at = now()
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    }
     record(
         &mut tx,
         &user,
         "script_run.cancel",
         ("script_run", id),
-        json!({ "script_id": row.script_id, "script": row.script_name }),
+        json!({
+            "script_id": row.script_id, "script": row.script_name,
+            "cancelled_commands": cancelled,
+        }),
     )
     .await?;
     tx.commit().await?;

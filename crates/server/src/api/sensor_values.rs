@@ -17,6 +17,7 @@ use monitorflow_apps::templates::{self, Template};
 use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
+use sqlx::types::Json as SqlJson;
 use uuid::Uuid;
 
 use super::access::authorize;
@@ -25,6 +26,7 @@ use super::metrics::{self, backend_error, quote, Rollup, Target, MAX_LOOKBACK, M
 use super::sensors::{parse_id, server_effective, EffectiveSensor};
 use super::{ApiError, ApiState};
 use crate::alerting::reason;
+use crate::sensor_config::Problem;
 
 /// What a sparkline covers, in seconds.
 pub const SPARKLINE_S: i64 = 3_600;
@@ -33,6 +35,11 @@ pub const SPARKLINE_POINTS: i64 = 30;
 /// A sample is late after two intervals, and never before five minutes,
 /// VictoriaMetrics' own staleness for the last value of a series.
 const MIN_LATE_S: i64 = 300;
+
+/// Without any value, a check is no longer awaited after this many
+/// intervals, and never before [`MIN_LATE_S`]. Agents older than the
+/// report of failing collections say nothing better.
+const OVERDUE_INTERVALS: i64 = 3;
 
 /// Body of `GET /api/servers/{id}/sensor-values`.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -54,8 +61,12 @@ pub struct SensorValue {
     pub metric: String,
     /// One per instance seen, like one per mount of a disk sensor.
     pub series: Vec<SeriesValue>,
-    /// Why there is no series at all: "No data yet".
+    /// Why there is no series at all: "No data yet"; while `failing`, what
+    /// is wrong, even with a series.
     pub reason: Option<String>,
+    /// The check does not work: its agent says it cannot run or read it,
+    /// or sends other checks' values and never one of this one.
+    pub failing: bool,
 }
 
 /// One instance of a sensor's metric.
@@ -219,6 +230,24 @@ fn by_key(data: Value) -> Result<ByKey, ApiError> {
         .collect())
 }
 
+fn interval_s(sensor: &EffectiveSensor) -> i64 {
+    i64::try_from(sensor.interval_ms / 1000).unwrap_or(MAX_LOOKBACK)
+}
+
+/// Seconds without a sample after which the sensor's last one is late.
+fn late_after(sensor: &EffectiveSensor) -> i64 {
+    (2 * interval_s(sensor)).max(MIN_LATE_S)
+}
+
+/// Why a check without any value should have had one: its agent applied it
+/// `applied_s` seconds ago and sends the values of others. A check with a
+/// series per container or node may have none to report.
+fn overdue(sensor: &EffectiveSensor, applied_s: i64) -> Option<String> {
+    let awaited = (OVERDUE_INTERVALS * interval_s(sensor)).max(MIN_LATE_S);
+    let own = sensor.primary.is_some_and(|p| p.per.is_some());
+    (sensor.probe.is_none() && !own && applied_s > awaited).then(|| reason::never_sent(applied_s))
+}
+
 /// `GET /api/servers/{id}/sensor-values`.
 pub async fn sensor_values(
     State(state): State<ApiState>,
@@ -226,16 +255,28 @@ pub async fn sensor_values(
     Path(id): Path<String>,
 ) -> Result<Json<SensorValues>, ApiError> {
     let server_id = parse_id(&id)?;
-    type Server = (String, Uuid, String, Option<i32>, Timestamp);
+    type Server = (
+        String,
+        Uuid,
+        String,
+        Option<i32>,
+        Timestamp,
+        SqlJson<Vec<Problem>>,
+        Option<Timestamp>,
+    );
     let row: Option<Server> = sqlx::query_as(
-        "SELECT s.peer_id, s.site_id, si.name, si.check_interval_ms, s.created_at
+        "SELECT s.peer_id, s.site_id, si.name, si.check_interval_ms, s.created_at,
+                s.sensor_problems,
+                CASE WHEN s.sensor_revision_applied = si.sensor_revision + s.sensor_revision
+                     THEN s.sensor_applied_at END
          FROM servers s JOIN sites si ON si.id = s.site_id WHERE s.id = $1",
     )
     .bind(server_id)
     .fetch_optional(&state.pool)
     .await?;
     authorize(&user, row.as_ref().map(|r| r.1), false)?;
-    let (peer, site_id, site, site_interval, created_at) = row.ok_or(ApiError::NotFound)?;
+    let (peer, site_id, site, site_interval, created_at, problems, applied_at) =
+        row.ok_or(ApiError::NotFound)?;
     let sensors = server_effective(&state.pool, server_id, site_id, site_interval).await?;
     let vm = state
         .metrics
@@ -293,6 +334,17 @@ pub async fn sensor_values(
 
     let last =
         |points: Option<&Vec<(f64, Option<f64>)>>| points.and_then(|p| p.last()).and_then(|p| p.1);
+    // Whether the agent sends values now: offline, it owes none.
+    let reporting = sensors.iter().filter(|s| s.probe.is_none()).any(|sensor| {
+        let metric = primary(sensor).0;
+        times.iter().any(|((name, _), points)| {
+            *name == metric
+                && last(Some(points)).is_some_and(|t| end - t as i64 <= late_after(sensor))
+        })
+    });
+    let applied_s = applied_at
+        .filter(|_| reporting)
+        .map(|at| (now - at).as_secs());
     let sensors = sensors
         .iter()
         .map(|sensor| {
@@ -303,8 +355,7 @@ pub async fn sensor_values(
                 .filter(|(m, i)| *m == metric && only.as_ref().is_none_or(|o| o == i))
                 .map(|(_, i)| i.clone())
                 .collect();
-            let late_after = (2 * i64::try_from(sensor.interval_ms / 1000).unwrap_or(i64::MAX / 2))
-                .max(MIN_LATE_S);
+            let late_after = late_after(sensor);
             let series: Vec<SeriesValue> = instances
                 .into_iter()
                 .map(|instance| {
@@ -323,7 +374,18 @@ pub async fn sensor_values(
                     }
                 })
                 .collect();
-            let reason = series.is_empty().then(|| {
+            let problem = problems
+                .iter()
+                .find(|p| {
+                    sensor.probe.is_none() && p.name == sensor.name && p.instance == sensor.instance
+                })
+                .map(|p| p.message.clone())
+                .or_else(|| {
+                    let applied_s = applied_s.filter(|_| series.is_empty())?;
+                    overdue(sensor, applied_s)
+                });
+            let failing = problem.is_some();
+            let no_series = series.is_empty().then(|| {
                 if (now - created_at).as_secs() > lookback {
                     reason::no_data_within(lookback)
                 } else {
@@ -335,7 +397,8 @@ pub async fn sensor_values(
                 instance: sensor.instance.clone(),
                 metric,
                 series,
-                reason,
+                reason: problem.or(no_series),
+                failing,
             }
         })
         .collect();
@@ -370,6 +433,32 @@ mod tests {
             probe_relay_id: None,
             primary: None,
         }
+    }
+
+    #[test]
+    fn a_check_without_values_is_overdue_after_three_intervals() {
+        let systemd = sensor("systemd", "systemd", "");
+        // Every 30 s: five minutes at least.
+        assert_eq!(overdue(&systemd, 300), None);
+        let why = overdue(&systemd, 7_200).unwrap();
+        assert!(why.starts_with("No value in the 2 hours since"), "{why}");
+        let hourly = EffectiveSensor {
+            interval_ms: 3_600_000,
+            ..sensor("systemd", "systemd", "")
+        };
+        assert_eq!(overdue(&hourly, 7_200), None);
+        assert!(overdue(&hourly, 10_801).is_some());
+        // A probe's check has no agent; Docker may run no container.
+        let probe = EffectiveSensor {
+            probe: Some("central".into()),
+            ..sensor("ping", "ping", "central")
+        };
+        assert_eq!(overdue(&probe, 7_200), None);
+        let docker = EffectiveSensor {
+            primary: crate::api::sensors::PrimaryMetric::of("docker"),
+            ..sensor("docker", "docker", "")
+        };
+        assert_eq!(overdue(&docker, 7_200), None);
     }
 
     #[test]

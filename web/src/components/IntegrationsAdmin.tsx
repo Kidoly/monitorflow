@@ -41,6 +41,7 @@ import {
 } from "@/lib/notifications";
 import { INTEGRATIONS_PATH } from "@/lib/routes";
 import { usePolledData } from "@/lib/usePolledData";
+import { sendErrorText } from "@/lib/sendError";
 import { Switch } from "@/components/ui/Switch";
 
 import styles from "./AdminPages.module.css";
@@ -253,7 +254,7 @@ function TestStatus({ test }: { test?: IntegrationTestResult | "sending" }) {
   }
   return (
     <span role="alert">
-      <Label tone="bad">{t("integrations.testFailed")}</Label> {test.error}
+      <Label tone="bad">{t("integrations.testFailed")}</Label> {sendErrorText(test.error ?? "")}
     </span>
   );
 }
@@ -274,7 +275,7 @@ function Status({
       {endpoint.state === "disabled" ? (
         <span>{t("integrations.disabledNote")}</span>
       ) : endpoint.failing_since && endpoint.last_error ? (
-        <span>{endpoint.last_error}</span>
+        <span>{sendErrorText(endpoint.last_error)}</span>
       ) : endpoint.last_success_at ? (
         <span className={styles.dim}>
           {rich("integrations.lastDelivered", {
@@ -709,7 +710,7 @@ function DeliveryLog({
           >
             {deliveryResult(d)}
           </Label>
-          {d.state !== "delivered" && d.last_error && <> {d.last_error}</>}
+          {d.state !== "delivered" && d.last_error && <> {sendErrorText(d.last_error)}</>}
         </>
       ),
     },

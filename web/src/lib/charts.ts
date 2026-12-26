@@ -18,6 +18,12 @@ export const RANGES = [
 
 export type Range = (typeof RANGES)[number];
 
+/** A range as the page shows it: "7 d", "7 j" in French; its `label` is for the address and never changes. */
+export function rangeText(range: Pick<Range, "label">): string {
+  const [amount, unit] = range.label.split(" ");
+  return `${amount} ${t(unit === "d" ? "format.unit.day" : "format.unit.hour")}`;
+}
+
 /** The time span and step of one chart. */
 export interface ChartWindow {
   start: number;

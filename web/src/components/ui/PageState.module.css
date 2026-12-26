@@ -11,6 +11,11 @@
   line-height: 1.45;
 }
 
+/* Narrower than its longest line, so a line to copy scrolls in its own box, not the page. */
+.banner > div {
+  min-width: 0;
+}
+
 .plain {
   background: var(--sunken);
   border-color: var(--border);

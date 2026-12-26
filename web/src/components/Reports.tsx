@@ -32,7 +32,7 @@ import { Label } from "@/components/ui/StatusLabel";
 import { formatDuration, formatMinute } from "@/components/ui/time";
 
 import admin from "./AdminPages.module.css";
-import { Budget, Result, UptimeSection, shownInUptime, useUptime } from "./Uptime";
+import { Budget, Quiet, Result, UptimeSection, shownInUptime, useUptime } from "./Uptime";
 import styles from "./Reports.module.css";
 import { TagSelect } from "./TagSelect";
 
@@ -98,7 +98,24 @@ function Services({ services }: { services: AvailabilityService[] }) {
   return <DataTable label={t("reports.services.title")} columns={columns} rows={services} rowKey={(s) => s.id} />;
 }
 
+/** The servers and devices with outages, or not measured, then the others folded under their number. */
 function Machines({ machines }: { machines: AvailabilityMachine[] }) {
+  const calm = (m: AvailabilityMachine) => m.numbers.outages === 0 && m.numbers.availability !== null;
+  const told = machines.filter((m) => !calm(m));
+  const quiet = machines.filter(calm);
+  return (
+    <>
+      {told.length > 0 && <MachineTable machines={told} />}
+      {quiet.length > 0 && (
+        <Quiet servers={quiet.filter((m) => !m.device).length} devices={quiet.filter((m) => m.device).length}>
+          <MachineTable machines={quiet} />
+        </Quiet>
+      )}
+    </>
+  );
+}
+
+function MachineTable({ machines }: { machines: AvailabilityMachine[] }) {
   const multiSite = useMultiSite();
   const columns: Column<AvailabilityMachine>[] = [
     { key: "name", header: t("reports.column.machine"), cell: (m) => m.name },

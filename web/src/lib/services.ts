@@ -28,6 +28,19 @@ export function matchesService(s: ServiceEntry, text: string, state: StateFilter
 }
 
 /**
+ * Whether `s` is a unit file rather than a service someone runs: a template (`getty@.service`), an
+ * alias of another unit, or a static unit, which others start when they need it. The tab hides them
+ * at first, except those that failed. The unit file's own state says which: `generated` and
+ * `transient` units also have the start `static`, and are real services.
+ */
+export const isSupporting = (s: Pick<ServiceEntry, "name" | "state" | "start_detail">): boolean =>
+  s.state !== "failed" && (s.name.endsWith("@.service") || s.start_detail === "alias" || s.start_detail === "static");
+
+/** The failed ones first, then in the order the agent gave: by name. */
+export const failedFirst = (a: Pick<ServiceEntry, "state">, b: Pick<ServiceEntry, "state">): number =>
+  Number(b.state === "failed") - Number(a.state === "failed");
+
+/**
  * The actions that apply to `s`, in menu order (ADR-0241): Start where it does not run and may
  * start, Stop and Restart where it runs (Restart also where it failed), Start at boot where it
  * starts by hand (or, on Windows, never), Do not start at boot where it starts at boot. A

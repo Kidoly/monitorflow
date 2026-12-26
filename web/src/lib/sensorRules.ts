@@ -12,6 +12,7 @@ import {
 import { type Shape, saveThreshold } from "./alerts";
 import { formatNumber, formatPercent, formatSeconds } from "./format";
 import { every } from "./intervals";
+import { metricTitle } from "./metrics";
 import { perWords, primaryMetric, sensorOf } from "./sensors";
 
 /**
@@ -118,23 +119,35 @@ const SIGNS = { ">": ">", ">=": "≥", "<": "<", "<=": "≤" } as const;
 
 function value(shape: Shape, v: number): string {
   if (shape.type === "percent") return formatPercent(v);
-  return shape.type === "number" && shape.unit ? `${formatNumber(v)} ${shape.unit}` : formatNumber(v);
+  // Durations are the only numbers with a unit: "200 ms", as the values beside the rule read.
+  return shape.type === "number" && shape.unit ? formatSeconds(v) : formatNumber(v);
+}
+
+/**
+ * What `rule` measures, to say before its limits when it is not what
+ * `shown`, the row's value, is: a disk's row shows how busy it is and
+ * alerts on its wait, "disk wait > 200 ms". Empty when they are the same.
+ */
+export function ruleMeasure(rule: EffectiveThreshold | undefined, shown: string): string {
+  if (!rule || rule.metric === shown) return "";
+  const title = metricTitle(rule.metric);
+  return /^\p{Lu}\p{Ll}/u.test(title) ? title.charAt(0).toLocaleLowerCase() + title.slice(1) : title;
 }
 
 /** "every 1 min · warn > 70% · crit > 80% · for 5 min", or "every 1 min · critical when it fails". */
-export function ruleSummary(shape: Shape, rule: EffectiveThreshold | undefined, intervalMs: number): string {
-  return summary(shape, rule, intervalMs, false);
+export function ruleSummary(shape: Shape, rule: EffectiveThreshold | undefined, intervalMs: number, measure = ""): string {
+  return summary(shape, rule, intervalMs, false, measure);
 }
 
 /**
  * The same rule for a table cell: "1 min · > 70% / 80% · 5 min" (interval,
  * warning / critical, how long), with `ruleSummary` as its tooltip.
  */
-export function ruleCompact(shape: Shape, rule: EffectiveThreshold | undefined, intervalMs: number): string {
-  return summary(shape, rule, intervalMs, true);
+export function ruleCompact(shape: Shape, rule: EffectiveThreshold | undefined, intervalMs: number, measure = ""): string {
+  return summary(shape, rule, intervalMs, true, measure);
 }
 
-function summary(shape: Shape, rule: EffectiveThreshold | undefined, intervalMs: number, compact: boolean): string {
+function summary(shape: Shape, rule: EffectiveThreshold | undefined, intervalMs: number, compact: boolean, measure: string): string {
   const parts = [compact ? formatSeconds(intervalMs / 1000) : every(intervalMs)];
   if (!rule) {
     parts.push(t("sensors.summary.noAlert"));
@@ -144,9 +157,10 @@ function summary(shape: Shape, rule: EffectiveThreshold | undefined, intervalMs:
     parts.push(t(rule.critical !== null ? "sensors.summary.event.critical" : "sensors.summary.event.warning", { brief: shape.brief }));
   } else if (compact) {
     const limits = [rule.warning, rule.critical].filter((v): v is number => v !== null).map((v) => value(shape, v));
-    if (limits.length > 0) parts.push(`${SIGNS[rule.comparison]} ${limits.join(" / ")}`);
+    if (limits.length > 0) parts.push(`${measure ? `${measure} ` : ""}${SIGNS[rule.comparison]} ${limits.join(" / ")}`);
   } else {
     const sign = SIGNS[rule.comparison];
+    if (measure) parts.push(measure);
     if (rule.warning !== null) parts.push(t("sensors.summary.warn", { sign, value: value(shape, rule.warning) }));
     if (rule.critical !== null) parts.push(t("sensors.summary.crit", { sign, value: value(shape, rule.critical) }));
   }

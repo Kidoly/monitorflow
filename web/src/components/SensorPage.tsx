@@ -22,7 +22,7 @@ import {
   isUnauthorized,
   isAbortError,
 } from "@/lib/api";
-import { type ChartWindow, RANGES, type Range, chartWindow, metricsError, seriesCsv } from "@/lib/charts";
+import { type ChartWindow, RANGES, type Range, chartWindow, metricsError, rangeText, seriesCsv } from "@/lib/charts";
 import { diskIoCharts } from "@/lib/diskio";
 import { formatSeconds, unitOf } from "@/lib/format";
 import { INCIDENT_MARGINS, incidentWindow } from "@/lib/incidents";
@@ -31,13 +31,13 @@ import { modifiesSite, useMe } from "@/lib/me";
 import { DEFAULT_INTERVAL_S, METRIC_PREFIX } from "@/lib/metrics";
 import { incidentPageHref, serverHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
-import { type SensorStatus, formatSensorValue, primaryMetric, sensorOf, seriesTitle } from "@/lib/sensors";
+import { type SensorStatus, formatSensorValue, isState, primaryMetric, sensorOf, seriesTitle } from "@/lib/sensors";
 import { incidentValue } from "@/lib/rules";
 import { thresholdFor } from "@/lib/thresholds";
 import { REFRESH_MS, usePolledData } from "@/lib/usePolledData";
 import { useUrlParams } from "@/lib/urlState";
 import { UUID } from "@/lib/uuid";
-import { wazuhReason } from "@/lib/wazuh";
+import { reasonText } from "@/lib/serverWords";
 import { PHONE, useMediaQuery } from "@/lib/useMediaQuery";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -45,7 +45,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { Page } from "@/components/ui/Page";
 import { Banner, ErrorState, LoadingBlock, NotFound, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
-import { StatusLabel } from "@/components/ui/StatusLabel";
+import { Label, StatusLabel } from "@/components/ui/StatusLabel";
 import { StatTiles } from "@/components/ui/StatTiles";
 import { TableBox } from "@/components/ui/TableBox";
 import { TimeChart } from "@/components/ui/TimeChart";
@@ -84,6 +84,8 @@ interface SensorData {
   thresholds: EffectiveThreshold[] | null;
   /** Why the sensor's last sample is late or missing, in the server's words; null when it is not. */
   late: string | null;
+  /** The check does not work, and `late` says why. */
+  failing: boolean;
   /** Every sensor's recent values, for the breadcrumb's list; null when unreadable. */
   recent: SensorValueList | null;
   /** Every incident of this metric and instance, newest first; null when they could not be read. */
@@ -163,7 +165,7 @@ async function loadSensor(id: string, metric: string, instance: string, view: Vi
     thresholds,
     incidents: mine,
     shown,
-    late: lateReason(recent, effective, metric, instance),
+    ...lateReason(recent, effective, metric, instance),
     recent,
     chart,
     companions,
@@ -176,12 +178,13 @@ async function loadShown(id: string, signal: AbortSignal): Promise<Shown> {
   return { incident, ...rest };
 }
 
-/** The server's sentence for late or missing data of the sensor's own metric, if any. */
-function lateReason(list: SensorValueList | null, sensor: EffectiveSensor | undefined, metric: string, instance: string): string | null {
+/** The server's sentence for late or missing data of the sensor's own metric, if any, and whether the check fails. */
+function lateReason(list: SensorValueList | null, sensor: EffectiveSensor | undefined, metric: string, instance: string): Pick<SensorData, "late" | "failing"> {
   const entry = sensor && list?.sensors.find((v) => v.name === sensor.name && v.instance === sensor.instance && v.metric === metric);
-  if (!entry) return null;
+  if (!entry) return { late: null, failing: false };
+  if (entry.failing) return { late: entry.reason, failing: true };
   const shown = entry.series.find((s) => s.instance === (instance || primaryMetric(sensor).instance || ""));
-  return shown ? shown.reason : entry.series.length === 0 ? entry.reason : null;
+  return { late: shown ? shown.reason : entry.series.length === 0 ? entry.reason : null, failing: false };
 }
 
 /** `metric` of `instance` (every instance when empty) over `window`, or why it could not be read. */
@@ -304,6 +307,7 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
   const status: SensorStatus = open ? open.severity : current === null || data.late ? "unknown" : "ok";
   const rule = thresholds ? thresholdFor(thresholds, metric, instance) : undefined;
   const ratio = unitOf(metric) === "ratio";
+  const state = isState(metric);
   const serverLink = scopedHref(serverHref(server.id), scope);
   const past = shown?.incident.state === "resolved";
   const from = formatClock(new Date(chart.start * 1000)).slice(0, 5);
@@ -344,7 +348,7 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
             ) : (
               <SegmentedControl
                 label={t("sensors.page.range")}
-                options={RANGES.map((r) => ({ value: r.label, label: r.label }))}
+                options={RANGES.map((r) => ({ value: r.label, label: rangeText(r) }))}
                 value={range.label}
                 onChange={(label) => setParams({ range: label === RANGES[1].label ? null : label.replace(" ", "") })}
               />
@@ -357,6 +361,7 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
           format={format}
           min={ratio ? 0 : undefined}
           max={ratio ? 1 : undefined}
+          states={state}
           {...(marks ?? {
             thresholds: (["warning", "critical"] as const).flatMap((severity) => {
               const value = rule?.[severity];
@@ -454,10 +459,10 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
         detail
         title={title}
         tone={TONES[status]}
-        reason={open ? open.reason && wazuhReason(open.reason) : data.late}
+        reason={open ? open.reason && reasonText(open.reason) : data.late && reasonText(data.late)}
         status={
           <>
-            <StatusLabel kind="sensor" value={status} />
+            {data.failing && !open ? <Label tone="warn">{t("server.sensors.failing")}</Label> : <StatusLabel kind="sensor" value={status} />}
             <span className={styles.muted}>
               {t("sensors.page.on", { host: server.hostname })}
               {effective && t("sensors.page.kind", { kind: effective.kind, interval: formatSeconds(effective.interval_ms / 1000) })}
@@ -472,11 +477,14 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
         label={t("sensors.page.summary")}
         tiles={[
           { label: t("sensors.page.current"), value: current === null ? "–" : format(current), tone: status === "ok" ? undefined : TONES[status] },
-          { label: t("sensors.page.peak", { range: data.range.label }), value: values.length ? format(Math.max(...values)) : "–" },
+          // A state has no peak and no average: "closed" for one bad minute in six hours.
+          ...(state ? [] : [
+          { label: t("sensors.page.peak", { range: rangeText(data.range) }), value: values.length ? format(Math.max(...values)) : "–" },
           {
-            label: t("sensors.page.average", { range: data.range.label }),
+            label: t("sensors.page.average", { range: rangeText(data.range) }),
             value: values.length ? format(values.reduce((a, b) => a + b, 0) / values.length) : "–",
           },
+          ]),
           ...(open
             ? [{ label: t(`sensors.page.above.${open.severity}`), value: formatDuration((now.getTime() - Date.parse(open.opened_at)) / 1000) }]
             : []),

@@ -303,6 +303,15 @@ db_tests! {
         let (_, detail) = call(&state, &format!("/api/servers/{down}"), Some(&admin), None).await;
         assert_eq!((detail["ping_failing"].as_bool(), detail["status"].as_str()), (Some(true), Some("device")));
 
+        // The site says it the same way: the agent never connected, so the
+        // printer and the other switch are the two online.
+        let (_, sites) = call(&state, "/api/sites", Some(&admin), None).await;
+        let counts = |sites: &Value| {
+            let site = sites["sites"].as_array().unwrap().iter().find(|s| s["name"] == "a").unwrap().clone();
+            (site["online_count"].as_i64(), site["server_count"].as_i64())
+        };
+        assert_eq!(counts(&sites), (Some(2), Some(4)));
+
         // Once it answers again, it is back.
         sqlx::query("UPDATE incidents SET state = 'resolved', resolved_at = now() WHERE server_id = $1")
             .bind(down)
@@ -311,5 +320,7 @@ db_tests! {
             .unwrap();
         let (_, detail) = call(&state, &format!("/api/servers/{down}"), Some(&admin), None).await;
         assert_eq!(detail["ping_failing"], false);
+        let (_, sites) = call(&state, "/api/sites", Some(&admin), None).await;
+        assert_eq!(counts(&sites), (Some(3), Some(4)));
     }
 }

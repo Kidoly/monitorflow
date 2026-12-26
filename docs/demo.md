@@ -28,6 +28,7 @@ To look at it, serve `web/out` with any static file server, for example `python3
 - Addresses are in documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) and names under `example.com`.
 - The visitor is signed in as `demo`, an administrator of everything. Sign-in, setup and password pages send to the fleet.
 - Every POST, PUT, PATCH and DELETE fails with "This is a demo: changes are not saved.", shown like any other API error, in the reader's language. The few POSTs that only read (dashboard and display data, the AI's model list, a network scan's preview, a campaign's next window, what an acknowledge link acknowledges) are answered, and the person's preferences are kept for the tab so the theme and language can be switched. **Create install command** on Add servers answers with a made-up command, kept nowhere, so the page can be seen.
+- A link the central server would answer itself (a PDF, CSV or backup to download, the API's document, Swagger UI) opens nothing: the banner says for a few seconds that there is no server behind it.
 - A read the demo does not answer gets a 404, which pages show as an error. When a new endpoint is added, add its answer to `handler.ts`.
 - Without the flag, the build inlines an empty value: the demo branch, its data and its banner are compiled away, and the normal build behaves as before.
 

@@ -1,4 +1,4 @@
-import { ApiError, CSRF_HEADER, DEMO_REFUSAL, type FileEntry, type FilesDone, type ServerDetail } from "./api";
+import { ApiError, CSRF_HEADER, demoRefusal, type FileEntry, type FilesDone, type ServerDetail } from "./api";
 import { acceptance, type Acceptance } from "./commandKinds";
 
 /** How a server writes paths (ADR-0198). */
@@ -115,7 +115,7 @@ export function uploadFile(
   signal?: AbortSignal,
 ): Promise<FilesDone> {
   if (process.env.NEXT_PUBLIC_MONITORFLOW_DEMO === "1") {
-    return Promise.reject(new ApiError(405, DEMO_REFUSAL));
+    return Promise.reject(demoRefusal());
   }
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();

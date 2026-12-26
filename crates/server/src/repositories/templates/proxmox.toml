@@ -18,13 +18,15 @@
 # src/files.rs), which is what MonitorFlow writes too.
 vendor = "Proxmox"
 docs = "https://pve.proxmox.com/wiki/Package_Repositories"
+about = { en = "Virtualization, backup and Ceph storage", fr = "Virtualisation, sauvegarde et stockage Ceph" }
 
 [[template]]
 key = "proxmox-ve-9"
 name = { en = "Proxmox VE 9, no-subscription", fr = "Proxmox VE 9, sans abonnement" }
 family = "apt"
 url = "http://download.proxmox.com/debian/pve"
-suites = ["trixie"]
+on = ["debian-13"]
+suite = "{codename}"
 components = ["pve-no-subscription"]
 key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
 fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
@@ -34,7 +36,8 @@ key = "proxmox-ve-9-enterprise"
 name = { en = "Proxmox VE 9, Enterprise", fr = "Proxmox VE 9, Enterprise" }
 family = "apt"
 url = "https://enterprise.proxmox.com/debian/pve"
-suites = ["trixie"]
+on = ["debian-13"]
+suite = "{codename}"
 components = ["pve-enterprise"]
 key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
 fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
@@ -48,7 +51,8 @@ name = { en = "Proxmox Backup Server 4, no-subscription", fr = "Proxmox Backup S
 docs = "https://pbs.proxmox.com/docs/installation.html"
 family = "apt"
 url = "http://download.proxmox.com/debian/pbs"
-suites = ["trixie"]
+on = ["debian-13"]
+suite = "{codename}"
 components = ["pbs-no-subscription"]
 key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
 fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
@@ -59,7 +63,8 @@ name = { en = "Proxmox Backup Server 4, Enterprise", fr = "Proxmox Backup Server
 docs = "https://pbs.proxmox.com/docs/installation.html"
 family = "apt"
 url = "https://enterprise.proxmox.com/debian/pbs"
-suites = ["trixie"]
+on = ["debian-13"]
+suite = "{codename}"
 components = ["pbs-enterprise"]
 key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
 fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
@@ -72,7 +77,8 @@ key = "proxmox-ceph-tentacle"
 name = { en = "Ceph Tentacle for Proxmox VE 9, no-subscription", fr = "Ceph Tentacle pour Proxmox VE 9, sans abonnement" }
 family = "apt"
 url = "http://download.proxmox.com/debian/ceph-tentacle"
-suites = ["trixie"]
+on = ["debian-13"]
+suite = "{codename}"
 components = ["no-subscription"]
 key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
 fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
@@ -84,7 +90,8 @@ key = "proxmox-ceph-tentacle-enterprise"
 name = { en = "Ceph Tentacle for Proxmox VE 9, Enterprise", fr = "Ceph Tentacle pour Proxmox VE 9, Enterprise" }
 family = "apt"
 url = "https://enterprise.proxmox.com/debian/ceph-tentacle"
-suites = ["trixie"]
+on = ["debian-13"]
+suite = "{codename}"
 components = ["enterprise"]
 key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
 fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
@@ -98,7 +105,8 @@ name = { en = "Ceph Squid for Proxmox VE 9, no-subscription", fr = "Ceph Squid p
 docs = "https://pve.proxmox.com/wiki/Upgrade_from_8_to_9"
 family = "apt"
 url = "http://download.proxmox.com/debian/ceph-squid"
-suites = ["trixie"]
+on = ["debian-13"]
+suite = "{codename}"
 components = ["no-subscription"]
 key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
 fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
@@ -111,7 +119,8 @@ name = { en = "Ceph Squid for Proxmox VE 9, Enterprise", fr = "Ceph Squid pour P
 docs = "https://pve.proxmox.com/wiki/Upgrade_from_8_to_9"
 family = "apt"
 url = "https://enterprise.proxmox.com/debian/ceph-squid"
-suites = ["trixie"]
+on = ["debian-13"]
+suite = "{codename}"
 components = ["enterprise"]
 key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
 fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"

@@ -12,6 +12,10 @@ use monitorflow_common::proto::v1::{CommandAcceptance, Hello};
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
+/// Why nothing runs on a network device or a server whose agent is not
+/// installed yet: a command for it would only wait until it expires.
+pub const NO_AGENT: &str = "there is no MonitorFlow agent on it to run commands";
+
 const ACCEPTED: &str = "accepted";
 const OFF: &str = "off";
 const UNSUPPORTED: &str = "unsupported";

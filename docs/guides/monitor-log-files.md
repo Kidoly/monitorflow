@@ -32,7 +32,7 @@ How it reads files:
 - Only lines written after the check starts are counted, never the file's history. After an agent restart or an update, it resumes where it stopped.
 - It follows a file through log rotation, renamed or truncated.
 - On Linux it reads files under `/var/log` only. To watch files elsewhere, the server's administrator lists the folders in `log_dirs` under `[sensors]` in `/etc/monitorflow/agent.toml` and restarts the agent. On Windows the list is empty until someone sets it, for example `log_dirs = ['D:\Logs\MyApp']`, and gives the agent's service read access to the folder.
-- The agent runs as the `monitorflow` user, which cannot read most files of `/var/log` at first. On Debian and Ubuntu, `syslog`, `auth.log` and `kern.log` belong to the `adm` group: add the user to it with `sudo usermod -aG adm monitorflow`, then `sudo systemctl restart monitorflow-agent`. The agent can then read every log of that group. Until then, the check's row stays at **"Waiting for first value"**.
+- The agent runs as the `monitorflow` user, which cannot read most files of `/var/log` at first. On Debian and Ubuntu, `syslog`, `auth.log` and `kern.log` belong to the `adm` group: add the user to it with `sudo usermod -aG adm monitorflow`, then `sudo systemctl restart monitorflow-agent`. The agent can then read every log of that group. Until then, the check's row says **"Not working"**, with the reason.
 - Only the counts reach the central server, not the lines themselves.
 
 Separately, every Linux server sends the warnings and errors of its systemd journal to the central server, with nothing to set up. Read them in the server's **Logs** tab. For Windows event logs, see [How to monitor the Windows event log](monitor-windows-event-log.md).

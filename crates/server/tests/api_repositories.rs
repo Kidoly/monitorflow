@@ -230,6 +230,10 @@ db_tests! {
         let both = json!({"armored": armored, "url": "https://example.com/k"});
         let (status, _) = h.send("POST", "/api/repositories/key", &admin, Some(both)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+        let unknown = json!({"template": "nothing"});
+        let (status, error) = h.send("POST", "/api/repositories/key", &admin, Some(unknown)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(error.to_string().contains("no template"), "{error}");
         let (status, _) = h.send("POST", "/api/repositories/key", &admin, Some(json!({"armored": "hello"}))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
@@ -244,6 +248,8 @@ db_tests! {
         let listed = list["templates"].as_array().unwrap().iter().find(|t| t["key"] == "docker-ce-debian").unwrap();
         assert_eq!(listed["fingerprint"], "9DC858229FC7DD38854AE2D88D81803C0EBFCD88");
         assert_eq!(listed["vendor"], "Docker");
+        assert_eq!(listed["releases"][0]["name"], "Debian 13");
+        assert_eq!(listed["releases"][0]["suite"], "trixie");
 
         let refused = |template: &str| {
             let mut body = docker(h.customer, 1);

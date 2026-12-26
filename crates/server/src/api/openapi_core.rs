@@ -183,7 +183,7 @@ pub mod ex {
     /// A site as `GET /sites` lists it.
     pub fn site() -> Value {
         json!({
-            "id": SITE, "name": "paris", "server_count": 12, "relay_count": 1,
+            "id": SITE, "name": "paris", "server_count": 12, "online_count": 11, "relay_count": 1,
             "customer_id": CUSTOMER, "customer_name": "acme",
             "agent_auto_update": null, "offline_alerts": true,
             "agent_auto_update_effective": true
