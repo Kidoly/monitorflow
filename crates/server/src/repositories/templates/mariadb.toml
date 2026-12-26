@@ -1,0 +1,55 @@
+# MariaDB from the MariaDB Foundation, one repository per release series: the two
+# long-term ones.
+#
+# Repositories: https://mariadb.org/download/?t=repo-config and
+# https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/binary-packages/installing-mariadb-deb-files.
+# deb.mariadb.org and rpm.mariadb.org send servers to a mirror near them.
+# Key: "177F 4010 FE56 CA33 3630 0305 F165 6F24 C74C D1D8" on
+# https://mariadb.com/kb/en/gpg/.
+vendor = "MariaDB"
+docs = "https://mariadb.org/download/?t=repo-config"
+about = { en = "MariaDB database", fr = "Base de données MariaDB" }
+
+[[template]]
+key = "mariadb-12.3-apt"
+name = { en = "MariaDB 12.3 for Debian and Ubuntu", fr = "MariaDB 12.3 pour Debian et Ubuntu" }
+product = "MariaDB 12.3"
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://deb.mariadb.org/12.3/{os}"
+suite = "{codename}"
+components = ["main"]
+key_url = "https://mariadb.org/mariadb_release_signing_key.pgp"
+fingerprint = "177F4010FE56CA3336300305F1656F24C74CD1D8"
+
+[[template]]
+key = "mariadb-12.3-rpm"
+name = { en = "MariaDB 12.3 for RHEL and derivatives", fr = "MariaDB 12.3 pour RHEL et dérivées" }
+product = "MariaDB 12.3"
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://rpm.mariadb.org/12.3/rhel/$releasever/$basearch"
+key_url = "https://rpm.mariadb.org/RPM-GPG-KEY-MariaDB"
+fingerprint = "177F4010FE56CA3336300305F1656F24C74CD1D8"
+
+[[template]]
+key = "mariadb-11.8-apt"
+name = { en = "MariaDB 11.8 for Debian and Ubuntu", fr = "MariaDB 11.8 pour Debian et Ubuntu" }
+product = "MariaDB 11.8"
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://deb.mariadb.org/11.8/{os}"
+suite = "{codename}"
+components = ["main"]
+key_url = "https://mariadb.org/mariadb_release_signing_key.pgp"
+fingerprint = "177F4010FE56CA3336300305F1656F24C74CD1D8"
+
+[[template]]
+key = "mariadb-11.8-rpm"
+name = { en = "MariaDB 11.8 for RHEL and derivatives", fr = "MariaDB 11.8 pour RHEL et dérivées" }
+product = "MariaDB 11.8"
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://rpm.mariadb.org/11.8/rhel/$releasever/$basearch"
+key_url = "https://rpm.mariadb.org/RPM-GPG-KEY-MariaDB"
+fingerprint = "177F4010FE56CA3336300305F1656F24C74CD1D8"

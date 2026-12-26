@@ -4,7 +4,9 @@
 //! to download its key and the fingerprint the documentation gives, so a
 //! person checks the key against it. A template only fills the form: the
 //! repository is then like any other. Adding one is adding a file here in
-//! a pull request, with the sources of its values in the file's comments.
+//! a pull request, with the sources of its values in the file's comments,
+//! after `scripts/check-repository-templates.py` read the real repository
+//! with the real key.
 
 use std::sync::LazyLock;
 
@@ -13,13 +15,19 @@ use serde::{Deserialize, Serialize};
 use super::model::{validate_name, Family, Invalid, Source};
 
 /// The files, by vendor.
-const FILES: [(&str, &str); 6] = [
-    ("proxmox", include_str!("templates/proxmox.toml")),
+const FILES: [(&str, &str); 12] = [
     ("docker", include_str!("templates/docker.toml")),
+    ("gitlab", include_str!("templates/gitlab.toml")),
+    ("kubernetes", include_str!("templates/kubernetes.toml")),
     ("postgresql", include_str!("templates/postgresql.toml")),
-    ("epel", include_str!("templates/epel.toml")),
+    ("mariadb", include_str!("templates/mariadb.toml")),
+    ("mysql", include_str!("templates/mysql.toml")),
+    ("mongodb", include_str!("templates/mongodb.toml")),
+    ("redis", include_str!("templates/redis.toml")),
     ("grafana", include_str!("templates/grafana.toml")),
     ("zabbix", include_str!("templates/zabbix.toml")),
+    ("epel", include_str!("templates/epel.toml")),
+    ("proxmox", include_str!("templates/proxmox.toml")),
 ];
 
 /// Longest note, in characters.
@@ -340,6 +348,7 @@ mod tests {
         for vendor in [
             "Proxmox",
             "Docker",
+            "GitLab",
             "PostgreSQL",
             "Fedora",
             "Grafana Labs",
@@ -388,6 +397,21 @@ mod tests {
             .0
             .contains("https://download.docker.com/linux/debian/gpg"));
         assert!(docker.accepts(Family::Dnf, &docker.fingerprint).is_err());
+    }
+
+    #[test]
+    fn gitlab_has_a_tree_per_release_and_another_key_for_packages() {
+        let apt = get("gitlab-ce-apt").unwrap();
+        let urls: Vec<&str> = apt.releases.iter().map(|r| r.url.as_str()).collect();
+        assert!(urls.contains(&"https://packages.gitlab.com/gitlab/gitlab-ce/debian/trixie"));
+        assert!(urls.contains(&"https://packages.gitlab.com/gitlab/gitlab-ce/ubuntu/resolute"));
+        let rpm = get("gitlab-ce-rpm").unwrap();
+        assert_ne!(apt.fingerprint, rpm.fingerprint);
+        assert_eq!(apt.product, rpm.product);
+        // Revoked in December 2026 after the key was stolen.
+        assert!(all()
+            .iter()
+            .all(|t| t.fingerprint != "54318FA4052D1E61A6B6F7BB5F4349D6BF53AA0C"));
     }
 
     #[test]

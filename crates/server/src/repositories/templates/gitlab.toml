@@ -1,0 +1,91 @@
+# GitLab: the server (Community and Enterprise editions) and the runner.
+#
+# Repositories: the files https://docs.gitlab.com/install/package/debian/,
+# .../almalinux/ and https://docs.gitlab.com/runner/install/linux-repository/
+# install, such as
+# https://packages.gitlab.com/install/repositories/gitlab/gitlab-ce/debian/trixie/config_file.list.
+# GitLab's own apt repositories have one tree per release; the runner's have one
+# per system.
+#
+# Keys: two kinds, both on
+# https://docs.gitlab.com/omnibus/update/package_signatures/. The indexes are
+# signed with F6403F65..., which apt checks. The rpm packages are signed with
+# 98BFDB87..., which dnf checks. The runner's rpm packages have their own key,
+# 931DA69C..., on https://docs.gitlab.com/runner/install/linux-repository/.
+vendor = "GitLab"
+docs = "https://docs.gitlab.com/install/package/"
+about = { en = "Git hosting, reviews and pipelines", fr = "Hébergement Git, revues et pipelines" }
+
+[[template]]
+key = "gitlab-ce-apt"
+name = { en = "GitLab CE for Debian and Ubuntu", fr = "GitLab CE pour Debian et Ubuntu" }
+product = "GitLab CE"
+about = { en = "Git hosting, reviews and pipelines, Community Edition", fr = "Hébergement Git, revues et pipelines, édition Community" }
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://packages.gitlab.com/gitlab/gitlab-ce/{os}/{codename}"
+suite = "{codename}"
+components = ["main"]
+key_url = "https://packages.gitlab.com/gpgkey/gpg.key"
+fingerprint = "F6403F6544A38863DAA0B6E03F01618A51312F3F"
+
+[[template]]
+key = "gitlab-ce-rpm"
+name = { en = "GitLab CE for RHEL and derivatives", fr = "GitLab CE pour RHEL et dérivées" }
+product = "GitLab CE"
+about = { en = "Git hosting, reviews and pipelines, Community Edition", fr = "Hébergement Git, revues et pipelines, édition Community" }
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://packages.gitlab.com/gitlab/gitlab-ce/el/$releasever/$basearch"
+key_url = "https://packages.gitlab.com/gpgkey/gitlab/CB947AD886C8E8FD.pub.gpg"
+fingerprint = "98BFDB87FCF10076416C1E0BAD997ACC82DD593D"
+
+[[template]]
+key = "gitlab-ee-apt"
+name = { en = "GitLab EE for Debian and Ubuntu", fr = "GitLab EE pour Debian et Ubuntu" }
+product = "GitLab EE"
+about = { en = "Git hosting, reviews and pipelines, Enterprise Edition", fr = "Hébergement Git, revues et pipelines, édition Enterprise" }
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://packages.gitlab.com/gitlab/gitlab-ee/{os}/{codename}"
+suite = "{codename}"
+components = ["main"]
+key_url = "https://packages.gitlab.com/gpgkey/gpg.key"
+fingerprint = "F6403F6544A38863DAA0B6E03F01618A51312F3F"
+
+[[template]]
+key = "gitlab-ee-rpm"
+name = { en = "GitLab EE for RHEL and derivatives", fr = "GitLab EE pour RHEL et dérivées" }
+product = "GitLab EE"
+about = { en = "Git hosting, reviews and pipelines, Enterprise Edition", fr = "Hébergement Git, revues et pipelines, édition Enterprise" }
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://packages.gitlab.com/gitlab/gitlab-ee/el/$releasever/$basearch"
+key_url = "https://packages.gitlab.com/gpgkey/gitlab/CB947AD886C8E8FD.pub.gpg"
+fingerprint = "98BFDB87FCF10076416C1E0BAD997ACC82DD593D"
+
+[[template]]
+key = "gitlab-runner-apt"
+name = { en = "GitLab Runner for Debian and Ubuntu", fr = "GitLab Runner pour Debian et Ubuntu" }
+product = "GitLab Runner"
+about = { en = "Runs the jobs of GitLab pipelines", fr = "Exécute les tâches des pipelines GitLab" }
+docs = "https://docs.gitlab.com/runner/install/linux-repository/"
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://packages.gitlab.com/runner/gitlab-runner/{os}"
+suite = "{codename}"
+components = ["main"]
+key_url = "https://packages.gitlab.com/gpgkey/gpg.key"
+fingerprint = "F6403F6544A38863DAA0B6E03F01618A51312F3F"
+
+[[template]]
+key = "gitlab-runner-rpm"
+name = { en = "GitLab Runner for RHEL and derivatives", fr = "GitLab Runner pour RHEL et dérivées" }
+product = "GitLab Runner"
+about = { en = "Runs the jobs of GitLab pipelines", fr = "Exécute les tâches des pipelines GitLab" }
+docs = "https://docs.gitlab.com/runner/install/linux-repository/"
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://packages.gitlab.com/runner/gitlab-runner/el/$releasever/$basearch"
+key_url = "https://packages.gitlab.com/gpgkey/runner/49F16C5CC3A0F81F.pub.gpg"
+fingerprint = "931DA69CFA3AFEBBC97DAA8C6C57C29C6BA75A4E"

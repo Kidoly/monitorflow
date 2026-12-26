@@ -1,0 +1,83 @@
+# MongoDB Community, one repository and one key per major release.
+#
+# Repositories and keys: the pages of
+# https://www.mongodb.com/docs/manual/administration/install-on-linux/. They give
+# no fingerprint; each key signs its own InRelease files and packages. The server
+# is built for amd64 only on Debian, and 8.0 stops at Debian 12 and Ubuntu
+# 24.04: the newer trees hold only the tools.
+vendor = "MongoDB"
+docs = "https://www.mongodb.com/docs/manual/administration/install-on-linux/"
+about = { en = "MongoDB database", fr = "Base de données MongoDB" }
+fingerprint_published = false
+
+[[template]]
+key = "mongodb-9.0-debian"
+name = { en = "MongoDB 9.0 for Debian, amd64", fr = "MongoDB 9.0 pour Debian, amd64" }
+product = "MongoDB 9.0"
+family = "apt"
+on = ["debian-13", "debian-12"]
+url = "https://repo.mongodb.org/apt/debian"
+suite = "{codename}/mongodb-org/9.0"
+components = ["main"]
+architectures = ["amd64"]
+key_url = "https://pgp.mongodb.com/server-9.asc"
+fingerprint = "B3B42B6C39E5CDDEC0A27E3CF366D55B602E502D"
+
+[[template]]
+key = "mongodb-9.0-ubuntu"
+name = { en = "MongoDB 9.0 for Ubuntu", fr = "MongoDB 9.0 pour Ubuntu" }
+product = "MongoDB 9.0"
+family = "apt"
+on = ["ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://repo.mongodb.org/apt/ubuntu"
+suite = "{codename}/mongodb-org/9.0"
+components = ["multiverse"]
+architectures = ["amd64", "arm64"]
+key_url = "https://pgp.mongodb.com/server-9.asc"
+fingerprint = "B3B42B6C39E5CDDEC0A27E3CF366D55B602E502D"
+
+[[template]]
+key = "mongodb-9.0-rpm"
+name = { en = "MongoDB 9.0 for RHEL and derivatives", fr = "MongoDB 9.0 pour RHEL et dérivées" }
+product = "MongoDB 9.0"
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://repo.mongodb.org/yum/redhat/$releasever/mongodb-org/9.0/$basearch/"
+key_url = "https://pgp.mongodb.com/server-9.asc"
+fingerprint = "B3B42B6C39E5CDDEC0A27E3CF366D55B602E502D"
+
+[[template]]
+key = "mongodb-8.0-debian"
+name = { en = "MongoDB 8.0 for Debian, amd64", fr = "MongoDB 8.0 pour Debian, amd64" }
+product = "MongoDB 8.0"
+family = "apt"
+on = ["debian-12"]
+url = "https://repo.mongodb.org/apt/debian"
+suite = "{codename}/mongodb-org/8.0"
+components = ["main"]
+architectures = ["amd64"]
+key_url = "https://pgp.mongodb.com/server-8.0.asc"
+fingerprint = "4B0752C1BCA238C0B4EE14DC41DE058A4E7DCA05"
+
+[[template]]
+key = "mongodb-8.0-ubuntu"
+name = { en = "MongoDB 8.0 for Ubuntu", fr = "MongoDB 8.0 pour Ubuntu" }
+product = "MongoDB 8.0"
+family = "apt"
+on = ["ubuntu-24.04", "ubuntu-22.04"]
+url = "https://repo.mongodb.org/apt/ubuntu"
+suite = "{codename}/mongodb-org/8.0"
+components = ["multiverse"]
+architectures = ["amd64", "arm64"]
+key_url = "https://pgp.mongodb.com/server-8.0.asc"
+fingerprint = "4B0752C1BCA238C0B4EE14DC41DE058A4E7DCA05"
+
+[[template]]
+key = "mongodb-8.0-rpm"
+name = { en = "MongoDB 8.0 for RHEL and derivatives", fr = "MongoDB 8.0 pour RHEL et dérivées" }
+product = "MongoDB 8.0"
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://repo.mongodb.org/yum/redhat/$releasever/mongodb-org/8.0/$basearch/"
+key_url = "https://pgp.mongodb.com/server-8.0.asc"
+fingerprint = "4B0752C1BCA238C0B4EE14DC41DE058A4E7DCA05"

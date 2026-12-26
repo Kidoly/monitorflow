@@ -1,0 +1,31 @@
+# Redis Open Source.
+#
+# Repositories and keys, with their fingerprints:
+# https://redis.io/docs/latest/operate/oss_and_stack/install/install-stack/apt/
+# and .../rpm/. These are the keys in force since 16 December 2026, one for deb
+# and one for rpm. The key before them, 54318FA4052D1E61A6B6F7BB5F4349D6BF53AA0C,
+# was compromised and is revoked: never bring it back.
+vendor = "Redis"
+docs = "https://redis.io/docs/latest/operate/oss_and_stack/install/install-stack/"
+product = "Redis"
+about = { en = "Redis in-memory database", fr = "Base de données en mémoire Redis" }
+
+[[template]]
+key = "redis-apt"
+name = { en = "Redis for Debian and Ubuntu", fr = "Redis pour Debian et Ubuntu" }
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://packages.redis.io/deb"
+suite = "{codename}"
+components = ["main"]
+key_url = "https://packages.redis.io/keys/deb"
+fingerprint = "7D18B3118601AE8E7164060C1DAFBC586C45B649"
+
+[[template]]
+key = "redis-rpm"
+name = { en = "Redis for RHEL and derivatives", fr = "Redis pour RHEL et dérivées" }
+family = "dnf"
+on = ["el-10", "el-9"]
+url = "https://packages.redis.io/rpm/rockylinux$releasever"
+key_url = "https://packages.redis.io/keys/rpm"
+fingerprint = "5DAA5A7FCE7450B903D32E3729433865E9392AB4"

@@ -1,0 +1,56 @@
+# MySQL Community, the two long-term series.
+#
+# Repositories: https://dev.mysql.com/downloads/repo/apt/ and .../yum/, whose
+# packages configure the URLs below. Key: "BCA4 3417 C3B4 85DD 128E C6D4 B7B3
+# B788 A8D3 785C" on https://dev.mysql.com/doc/refman/8.4/en/checking-gpg-signature.html;
+# RPM-GPG-KEY-mysql-2025 holds it with its life extended to October 2027. The apt
+# trees have amd64 packages only.
+vendor = "MySQL"
+docs = "https://dev.mysql.com/doc/refman/8.4/en/linux-installation.html"
+about = { en = "MySQL Community database", fr = "Base de données MySQL Community" }
+
+[[template]]
+key = "mysql-9.7-apt"
+name = { en = "MySQL 9.7 LTS for Debian and Ubuntu, amd64", fr = "MySQL 9.7 LTS pour Debian et Ubuntu, amd64" }
+product = "MySQL 9.7 LTS"
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://repo.mysql.com/apt/{os}"
+suite = "{codename}"
+components = ["mysql-9.7-lts", "mysql-tools"]
+architectures = ["amd64"]
+key_url = "https://repo.mysql.com/RPM-GPG-KEY-mysql-2025"
+fingerprint = "BCA43417C3B485DD128EC6D4B7B3B788A8D3785C"
+
+[[template]]
+key = "mysql-9.7-rpm"
+name = { en = "MySQL 9.7 LTS for RHEL and derivatives", fr = "MySQL 9.7 LTS pour RHEL et dérivées" }
+product = "MySQL 9.7 LTS"
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://repo.mysql.com/yum/mysql-9.7-community/el/$releasever/$basearch"
+key_url = "https://repo.mysql.com/RPM-GPG-KEY-mysql-2025"
+fingerprint = "BCA43417C3B485DD128EC6D4B7B3B788A8D3785C"
+
+[[template]]
+key = "mysql-8.4-apt"
+name = { en = "MySQL 8.4 LTS for Debian and Ubuntu, amd64", fr = "MySQL 8.4 LTS pour Debian et Ubuntu, amd64" }
+product = "MySQL 8.4 LTS"
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://repo.mysql.com/apt/{os}"
+suite = "{codename}"
+components = ["mysql-8.4-lts", "mysql-tools"]
+architectures = ["amd64"]
+key_url = "https://repo.mysql.com/RPM-GPG-KEY-mysql-2025"
+fingerprint = "BCA43417C3B485DD128EC6D4B7B3B788A8D3785C"
+
+[[template]]
+key = "mysql-8.4-rpm"
+name = { en = "MySQL 8.4 LTS for RHEL and derivatives", fr = "MySQL 8.4 LTS pour RHEL et dérivées" }
+product = "MySQL 8.4 LTS"
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://repo.mysql.com/yum/mysql-8.4-community/el/$releasever/$basearch"
+key_url = "https://repo.mysql.com/RPM-GPG-KEY-mysql-2025"
+fingerprint = "BCA43417C3B485DD128EC6D4B7B3B788A8D3785C"
