@@ -1,0 +1,74 @@
+# Kubernetes: kubelet, kubeadm and kubectl, one repository per minor release.
+#
+# Repositories and key:
+# https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/.
+# The three releases Kubernetes maintains in December 2026. The page gives no
+# fingerprint; the key is the same in each release's Release.key and signs their
+# InRelease files. The apt repositories are flat, so no mirror can copy them.
+vendor = "Kubernetes"
+docs = "https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/"
+about = { en = "Container orchestration: kubelet, kubeadm and kubectl", fr = "Orchestration de conteneurs : kubelet, kubeadm et kubectl" }
+fingerprint_published = false
+
+[[template]]
+key = "kubernetes-1.38-apt"
+name = { en = "Kubernetes 1.38 for Debian and Ubuntu", fr = "Kubernetes 1.38 pour Debian et Ubuntu" }
+product = "Kubernetes 1.38"
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://pkgs.k8s.io/core:/stable:/v1.38/deb"
+suite = "./"
+key_url = "https://pkgs.k8s.io/core:/stable:/v1.38/deb/Release.key"
+fingerprint = "DE15B14486CD377B9E876E1A234654DA9A296436"
+
+[[template]]
+key = "kubernetes-1.38-rpm"
+name = { en = "Kubernetes 1.38 for RHEL and derivatives", fr = "Kubernetes 1.38 pour RHEL et dérivées" }
+product = "Kubernetes 1.38"
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://pkgs.k8s.io/core:/stable:/v1.38/rpm/"
+key_url = "https://pkgs.k8s.io/core:/stable:/v1.38/rpm/repodata/repomd.xml.key"
+fingerprint = "DE15B14486CD377B9E876E1A234654DA9A296436"
+
+[[template]]
+key = "kubernetes-1.37-apt"
+name = { en = "Kubernetes 1.37 for Debian and Ubuntu", fr = "Kubernetes 1.37 pour Debian et Ubuntu" }
+product = "Kubernetes 1.37"
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://pkgs.k8s.io/core:/stable:/v1.37/deb"
+suite = "./"
+key_url = "https://pkgs.k8s.io/core:/stable:/v1.37/deb/Release.key"
+fingerprint = "DE15B14486CD377B9E876E1A234654DA9A296436"
+
+[[template]]
+key = "kubernetes-1.37-rpm"
+name = { en = "Kubernetes 1.37 for RHEL and derivatives", fr = "Kubernetes 1.37 pour RHEL et dérivées" }
+product = "Kubernetes 1.37"
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://pkgs.k8s.io/core:/stable:/v1.37/rpm/"
+key_url = "https://pkgs.k8s.io/core:/stable:/v1.37/rpm/repodata/repomd.xml.key"
+fingerprint = "DE15B14486CD377B9E876E1A234654DA9A296436"
+
+[[template]]
+key = "kubernetes-1.36-apt"
+name = { en = "Kubernetes 1.36 for Debian and Ubuntu", fr = "Kubernetes 1.36 pour Debian et Ubuntu" }
+product = "Kubernetes 1.36"
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://pkgs.k8s.io/core:/stable:/v1.36/deb"
+suite = "./"
+key_url = "https://pkgs.k8s.io/core:/stable:/v1.36/deb/Release.key"
+fingerprint = "DE15B14486CD377B9E876E1A234654DA9A296436"
+
+[[template]]
+key = "kubernetes-1.36-rpm"
+name = { en = "Kubernetes 1.36 for RHEL and derivatives", fr = "Kubernetes 1.36 pour RHEL et dérivées" }
+product = "Kubernetes 1.36"
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://pkgs.k8s.io/core:/stable:/v1.36/rpm/"
+key_url = "https://pkgs.k8s.io/core:/stable:/v1.36/rpm/repodata/repomd.xml.key"
+fingerprint = "DE15B14486CD377B9E876E1A234654DA9A296436"
