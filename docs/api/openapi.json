@@ -72814,6 +72814,53 @@
           }
         }
       },
+      "CheckRef": {
+        "type": "object",
+        "description": "The check behind a metric, enough to name it.",
+        "required": [
+          "kind",
+          "name",
+          "params"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Like `port`, `systemd` or `http`."
+          },
+          "name": {
+            "type": "string",
+            "description": "The check's technical name, which its metrics start with."
+          },
+          "params": {
+            "type": "object",
+            "description": "The settings that say what it watches, like `port`, `host` or\n`url`; never a password, nor what a URL holds besides its address.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "primary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrimaryMetric",
+                "description": "As in `GET /api/servers/{id}/sensors`; absent for a kind without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "probe": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who runs it (ADR-0148): `null` for the agent, `central` or `relay`."
+          }
+        }
+      },
       "CheckResult": {
         "type": "object",
         "description": "Body of `POST /api/server-update/check`.",
@@ -73734,6 +73781,17 @@
           "in_maintenance"
         ],
         "properties": {
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, to name it as people do: \"Port\n80\", not `port_80_up`. `null` for a built-in metric or a\ncheck removed since."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "hostname": {
             "type": "string"
           },
@@ -77578,6 +77636,17 @@
           "can_acknowledge": {
             "type": "boolean",
             "description": "Whether the reader may acknowledge it: open, not acknowledged, and\nthe reader an operator or above of its site."
+          },
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, to name it as people do: \"Port\n80\", not `port_80_up`. `null` for a built-in metric, an offline incident or a\ncheck removed since."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "customer_id": {
             "type": "string",
@@ -83612,6 +83681,17 @@
           "can_reject": {
             "type": "boolean"
           },
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, as in `GET /api/incidents`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "command": {
             "type": "string",
             "description": "The proposed command, exactly as it would run."
@@ -85552,6 +85632,17 @@
           "updated_at"
         ],
         "properties": {
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, as in `GET /api/incidents`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "checked_at": {
             "type": [
               "string",
@@ -86800,6 +86891,17 @@
             ],
             "description": "The user's name when `actor_kind` is `user` and the user still\nexists, else `null`."
           },
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, as in `GET /api/incidents`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -86934,6 +87036,17 @@
             ],
             "format": "uuid",
             "description": "The threshold incident that opened it, see `/api/incidents`."
+          },
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, as in `GET /api/incidents`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "close_code": {
             "type": [

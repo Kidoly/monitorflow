@@ -269,7 +269,7 @@ db_tests! {
         dispatcher(&pool).pass().await.unwrap();
         assert_eq!(
             titles(&chat),
-            ["Critical: service_nginx_active on web-1 (acme / paris); port_80 and web_80 fail with it"]
+            ["Critical: Service nginx on web-1 (acme / paris); Port 80 and web_80 fail with it"]
         );
         assert_eq!(hidden_by(&pool, port).await, Some(service));
         assert_eq!(hidden_by(&pool, site).await, Some(service));
@@ -284,8 +284,8 @@ db_tests! {
         let mut told = titles(&chat);
         told.sort();
         assert_eq!(told, [
-            "Critical: web_80_up is 0 on web-1 (acme / paris)",
-            "Resolved: service_nginx_active on web-1 (acme / paris)",
+            "Critical: web_80_up does not answer on web-1 (acme / paris)",
+            "Resolved: Service nginx on web-1 (acme / paris)",
         ]);
         assert_eq!(hidden_by(&pool, site).await, None);
     }
@@ -299,7 +299,7 @@ db_tests! {
         titles(&chat);
         let port = failing(&pool, web, PORT, 0.0).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: port_80_up on web-1 (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Port 80 on web-1 (acme / paris)"]);
         assert_eq!(hidden_by(&pool, port).await, None);
         resolve(&pool, port, "20 minutes").await;
         dispatcher(&pool).pass().await.unwrap();
@@ -308,7 +308,7 @@ db_tests! {
         state(&pool, web, ACTIVE, 420.0, None).await;
         failing(&pool, web, PORT, 0.0).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: port_80_up on web-1 (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Port 80 on web-1 (acme / paris)"]);
     }
 
     #[sqlx::test]
@@ -316,11 +316,11 @@ db_tests! {
         let (web, chat) = linked_web(&pool).await;
         failing(&pool, web, ACTIVE, 600.0).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: service_nginx_active on web-1 (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Service nginx on web-1 (acme / paris)"]);
         // The engine opened it ten minutes later: something else kept it.
         let port = failing(&pool, web, PORT, 0.0).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: port_80_up on web-1 (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Port 80 on web-1 (acme / paris)"]);
         assert_eq!(hidden_by(&pool, port).await, None);
     }
 
@@ -346,7 +346,7 @@ db_tests! {
         failing(&pool, web, ACTIVE, 5.0).await;
         let port = failing(&pool, web, PORT, 0.0).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: port_80_up on web-1 (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Port 80 on web-1 (acme / paris)"]);
         assert_eq!(hidden_by(&pool, port).await, None);
         // Silenced once it was told, it still speaks for the port.
         sqlx::query("DELETE FROM silences").execute(&pool).await.unwrap();
@@ -481,7 +481,7 @@ db_tests! {
         dispatcher(&pool).pass().await.unwrap();
         assert_eq!(
             titles(&chat),
-            ["Critical: ping_up on sw-core (acme / paris); 1 behind it is unreachable"]
+            ["Critical: Ping from the central server on sw-core (acme / paris); 1 behind it is unreachable"]
         );
         let hidden: Option<Uuid> = sqlx::query_scalar("SELECT hidden_by FROM incidents WHERE id = $1")
             .bind(child)
@@ -507,7 +507,7 @@ db_tests! {
             .unwrap();
         dispatcher(&pool).pass().await.unwrap();
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: ping_up is 0 on printer (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Ping from the central server does not answer on printer (acme / paris)"]);
         let hidden: Option<Uuid> = sqlx::query_scalar("SELECT hidden_by FROM incidents WHERE id = $1")
             .bind(child)
             .fetch_one(&pool)
@@ -521,7 +521,7 @@ db_tests! {
             .unwrap();
         event(&pool, child, "resolved", None).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Resolved: ping_up on printer (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Resolved: Ping from the central server on printer (acme / paris)"]);
         // A child hidden that recovers before is never told at all.
         let again = ping_down(&pool, switch).await;
         let child = ping_down(&pool, printer).await;
@@ -554,7 +554,7 @@ db_tests! {
             .unwrap();
         event(&pool, told, "resolved", None).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Resolved: ping_up on printer (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Resolved: Ping from the central server on printer (acme / paris)"]);
     }
 
     #[sqlx::test]
@@ -576,7 +576,7 @@ db_tests! {
             .await
             .unwrap();
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: ping_up on printer (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Ping from the central server on printer (acme / paris)"]);
         let hidden: Option<Uuid> = sqlx::query_scalar("SELECT hidden_by FROM incidents WHERE id = $1")
             .bind(child)
             .fetch_one(&pool)

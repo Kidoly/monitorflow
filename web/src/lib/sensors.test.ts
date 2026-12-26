@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { EffectiveSensor } from "./api";
+import { incidentTitle } from "./incidents";
 import { type SensorValues, formatSensorValue, perWords, primaryMetric, sensorOf, sensorRows, seriesTitle, valuesBySensor } from "./sensors";
 import { incident } from "@/test/incidents";
 
@@ -77,9 +78,9 @@ describe("sensor metrics", () => {
   it("titles rows and formats their values", () => {
     expect(seriesTitle(disk, "monitorflow_disk_used_ratio", "/var")).toBe("Disk used /var");
     expect(seriesTitle(cpu, "monitorflow_cpu_usage_ratio", "total")).toBe("CPU usage");
-    expect(seriesTitle(nginx, "monitorflow_systemd_active", "nginx.service")).toBe("nginx.service");
+    expect(seriesTitle(nginx, "monitorflow_systemd_active", "nginx.service")).toBe("Service nginx");
     const w32time = sensor("windows_service", "services");
-    expect(seriesTitle(w32time, "monitorflow_services_active", "W32Time")).toBe("W32Time");
+    expect(seriesTitle(w32time, "monitorflow_services_active", "W32Time")).toBe("Service W32Time");
     expect(seriesTitle(sensor("eventlog", "app_errors"), "monitorflow_app_errors_matches", "")).toBe("app_errors");
     expect(formatSensorValue("monitorflow_services_installed", 0)).toBe("not installed");
     expect(seriesTitle(undefined, "monitorflow_cpu_load5", "")).toBe("Load average, 5 min");
@@ -92,6 +93,37 @@ describe("sensor metrics", () => {
     expect(seriesTitle(diskio, "monitorflow_diskio_wait_seconds", "sda")).toBe("Disk wait sda");
     expect(formatSensorValue("monitorflow_diskio_read_bytes_per_second", 3 * 1024 ** 2)).toBe("3 MiB/s");
     expect(formatSensorValue("monitorflow_diskio_reads_per_second", 2.25)).toBe("2.3/s");
+  });
+});
+
+describe("names of checks", () => {
+  const port = { ...sensor("port", "port_80"), params: { port: "80" } };
+
+  it("says a check's target, not its technical name", () => {
+    expect(seriesTitle(port, "monitorflow_port_80_up", "")).toBe("Port 80");
+    expect(seriesTitle(port, "monitorflow_port_80_connect_seconds", "")).toBe("Port 80 · connection time");
+    const site = { ...sensor("http", "http"), params: { url: "http://127.0.0.1/" } };
+    expect(seriesTitle(site, "monitorflow_http_up", "")).toBe("Website 127.0.0.1");
+    expect(seriesTitle(nginx, "monitorflow_systemd_failed", "nginx.service")).toBe("Service nginx · failure");
+  });
+
+  it("names an incident after its check, the same as the sensor", () => {
+    const check = { kind: "http", name: "http", params: { url: "https://my-shop.example.com" }, probe: null };
+    expect(incidentTitle({ metric: "monitorflow_http_up", instance: "", check })).toBe("Website my-shop.example.com");
+  });
+
+  it("reads the name of a metric whose check is gone", () => {
+    const title = (metric: string, instance = "") => incidentTitle({ metric: `monitorflow_${metric}`, instance });
+    expect(title("port_80_up")).toBe("Port 80");
+    expect(title("udp_53_up")).toBe("UDP port 53");
+    expect(title("service_nginx_active", "nginx.service")).toBe("Service nginx");
+    expect(title("service_nginx_active")).toBe("Service nginx");
+    // The built-in check of a Windows server's services.
+    expect(title("services_active", "DFSR")).toBe("Service DFSR");
+    expect(title("services_active")).toBe("Service");
+    expect(title("http_127_0_0_1_up")).toBe("Website 127.0.0.1");
+    expect(title("http_up")).toBe("Website");
+    expect(title("backup_age_seconds")).toBe("backup_age_seconds");
   });
 });
 
@@ -114,7 +146,7 @@ describe("sensorRows", () => {
     expect(rows.map((r) => [r.title, r.status])).toEqual([
       ["Disk used /var", "critical"],
       ["CPU usage", "warning"],
-      ["nginx.service", "unknown"],
+      ["Service nginx", "unknown"],
       ["Disk used /", "ok"],
     ]);
     expect(rows[0]).toMatchObject({ value: 0.95, error: null, metric: "monitorflow_disk_used_ratio", reason: "95% used is above the critical limit of 95%" });
@@ -131,7 +163,7 @@ describe("sensorRows", () => {
   it("says a check does not work, and why, rather than waiting for ever", () => {
     const why = "systemctl show failed";
     const [row] = sensorRows([nginx], new Map([[nginx, { series: [], reason: why, failing: true }]]), []);
-    expect(row).toMatchObject({ title: "nginx.service", status: "unknown", failing: true, waiting: false, reason: why });
+    expect(row).toMatchObject({ title: "Service nginx", status: "unknown", failing: true, waiting: false, reason: why });
     // Its last value is still there, but no longer says it is fine.
     const last = { instance: "nginx.service", points: [], last_value: 1, last_at: null, reason: null };
     const [old] = sensorRows([nginx], new Map([[nginx, { series: [last], reason: why, failing: true }]]), []);

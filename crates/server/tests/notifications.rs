@@ -448,6 +448,32 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn a_notification_names_the_check_it_is_about(pool: PgPool) {
+        let (_, server, _) = place(&pool, "acme").await;
+        let (url, hooks) = receiver(StatusCode::OK).await;
+        notify::insert(&pool, &Destination::Webhook(Webhook { url }), None, Coverage::Everything, false).await.unwrap();
+        sqlx::query(
+            "INSERT INTO sensor_configs (server_id, kind, name, instance, interval_ms, params)
+             VALUES ($1, 'port', 'intranet', '', 60000, '{\"port\": \"80\"}')",
+        )
+        .bind(server).execute(&pool).await.unwrap();
+        let id = incident(&pool, server, &[]).await;
+        sqlx::query("UPDATE incidents SET metric = 'monitorflow_intranet_up' WHERE id = $1")
+            .bind(id).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO incident_events (incident_id, occurred_at, kind, severity, value)
+             VALUES ($1, now(), 'opened', 'critical', 0)",
+        )
+        .bind(id).execute(&pool).await.unwrap();
+        assert_eq!(fast(&pool).pass().await.unwrap(), 1);
+        let payload: Value = serde_json::from_slice(&hooks.lock().unwrap()[0].1).unwrap();
+        assert!(payload["text"].as_str().unwrap().starts_with("Critical: Port 80 is closed on acme-web"), "{payload}");
+        // Machines still read the metric's own name.
+        assert_eq!(payload["incident"]["metric"], "monitorflow_intranet_up");
+        assert_eq!(payload["incident"]["check"]["params"]["port"], "80");
+    }
+
+    #[sqlx::test]
     async fn events_reach_signed_webhooks_and_email_of_their_customer(pool: PgPool) {
         monitorflow_server::secrets::install_for_tests();
         let (acme, acme_server, _) = place(&pool, "acme").await;

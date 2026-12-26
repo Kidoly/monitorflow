@@ -790,6 +790,7 @@ async fn create_one(
                     id: made,
                     child,
                     parent,
+                    link: None,
                 });
             }
             Ok(made)

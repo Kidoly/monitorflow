@@ -13,7 +13,7 @@ import {
   api,
 } from "./api";
 import { formatNumber, formatPercent, formatSeconds } from "./format";
-import { METRIC_PREFIX, metricTitle, shortMetric } from "./metrics";
+import { METRIC_PREFIX, metricTitle, serviceName, shortMetric } from "./metrics";
 import { perWords, sensorOf, stateOf } from "./sensors";
 import { websiteHost, websiteLabel } from "./website";
 import { SEVERITY_LABELS, type Severity } from "./thresholds";
@@ -95,9 +95,9 @@ function checkNoun(sensor: EffectiveSensor): string {
     case "ping":
       return params.host ? t("checks.noun.ping", { host: params.host }) : t("checks.noun.pingDevice");
     case "systemd":
-      return t("checks.noun.service", { name: params.units ?? sensor.name });
+      return t("checks.noun.service", { name: serviceNames(params.units, sensor.name) });
     case "windows_service":
-      return t("checks.noun.service", { name: params.services ?? sensor.name });
+      return t("checks.noun.service", { name: serviceNames(params.services, sensor.name) });
     case "log":
       return params.path ?? sensor.name;
     case "eventlog":
@@ -1188,6 +1188,10 @@ export async function saveCheckInterval(
   await api.updateSensor(row.id, { kind, name, instance, interval_ms: ms, timeout_ms, params, enabled });
 }
 
+/** "nginx, php-fpm" for the units of a service check, else what its name `service_nginx` says. */
+const serviceNames = (units: string | undefined, name: string) =>
+  (units ?? "").split(/[\s,]+/).filter(Boolean).map(serviceName).join(", ") || name.replace(/^service_/, "");
+
 /** "Port 443", "Service nginx", "Disk space": a check in the list. */
 export function checkTitle(sensor: EffectiveSensor): string {
   const title = ownTitle(sensor);
@@ -1209,9 +1213,9 @@ function ownTitle(sensor: EffectiveSensor): string {
     case "diskio":
       return t("checks.title.diskio");
     case "log":
-      return t("checks.title.log", { pattern: params.pattern ?? "", path: params.path ?? sensor.name });
+      return params.pattern && params.path ? t("checks.title.log", { pattern: params.pattern, path: params.path }) : sensor.name;
     case "eventlog":
-      return t("checks.title.eventlog", { channel: params.channel ?? "" });
+      return params.channel ? t("checks.title.eventlog", { channel: params.channel }) : sensor.name;
     case "port": {
       const host = remoteHost(params);
       const port = params.port ?? "?";
@@ -1223,9 +1227,9 @@ function ownTitle(sensor: EffectiveSensor): string {
     case "snmp":
       return t(`devices.snmp.group.${SNMP_GROUPS.find((g) => g === params.what) ?? "system"}`);
     case "systemd":
-      return t("checks.title.service", { name: params.units ?? sensor.name });
+      return t("checks.title.service", { name: serviceNames(params.units, sensor.name) });
     case "windows_service":
-      return t("checks.title.service", { name: params.services ?? sensor.name });
+      return t("checks.title.service", { name: serviceNames(params.services, sensor.name) });
     case "script":
       return t("checks.title.script", { name: params.script ?? sensor.name });
     case "http":
