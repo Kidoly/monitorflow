@@ -68,6 +68,7 @@ export const en = {
   setup: "Set up",
   welcome: "Choose your password",
   acknowledge: "Acknowledge",
+  notFound: "Page not found",
   remoteDesktop: "Remote desktop",
 } as const satisfies Catalog;
 
@@ -135,5 +136,6 @@ export const fr: Translation<typeof en> = {
   setup: "Première installation",
   welcome: "Choisir votre mot de passe",
   acknowledge: "Prendre en charge",
+  notFound: "Page introuvable",
   remoteDesktop: "Bureau à distance",
 };
