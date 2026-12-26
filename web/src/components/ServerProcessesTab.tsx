@@ -119,11 +119,11 @@ export function ServerProcessesTab({ server }: { server: ServerDetail }) {
           rows={rows}
           rowKey={processKey}
           defaultOrder={busiestFirst}
-          summary={(shown, total) => t("processes.summary", { shown: formatNumber(shown), total: formatNumber(total) })}
+          summary={(shown, total) => t("processes.summary", { count: shown, total })}
           rowActions={(p) =>
             data.can_end && (
               <RowMenu
-                label={t("processes.menu", { name: p.name, pid: p.pid })}
+                label={t("processes.menu", { name: p.name, pid: String(p.pid) })}
                 items={[{ label: t("processes.end"), danger: true, onSelect: () => setEnding(processKey(p)) }]}
               />
             )
@@ -131,7 +131,7 @@ export function ServerProcessesTab({ server }: { server: ServerDetail }) {
           rowDetail={(p) =>
             ending === processKey(p) && (
               <InlineConfirm
-                title={t("processes.end.title", { name: p.name, pid: p.pid })}
+                title={t("processes.end.title", { name: p.name, pid: String(p.pid) })}
                 trigger={t("processes.end")}
                 consequence={server.os_family === "windows" ? t("processes.end.windows") : t("processes.end.linux")}
                 confirmLabel={t("processes.end.confirm", { name: p.name })}
@@ -142,8 +142,8 @@ export function ServerProcessesTab({ server }: { server: ServerDetail }) {
                   const ended = await api.endProcess(server.id, p.pid, p.started_at_ms);
                   setDone(
                     ended.count > 1
-                      ? t("processes.ended.tree", { name: p.name, pid: p.pid, count: ended.count - 1 })
-                      : t("processes.ended", { name: p.name, pid: p.pid }),
+                      ? t("processes.ended.tree", { name: p.name, pid: String(p.pid), count: ended.count - 1 })
+                      : t("processes.ended", { name: p.name, pid: String(p.pid) }),
                   );
                 }}
               />

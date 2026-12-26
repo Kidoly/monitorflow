@@ -372,8 +372,9 @@ fn reject_run() {}
 
 #[utoipa::path(post, path = "/api/v1/remediation/script-runs/{id}/cancel", tag = "scripts",
     summary = "Cancel a script run",
-    description = "Cancels a run that waits for approval or for its time. Commands already sent are \
-not recalled.\n\n\
+    description = "Cancels a run that waits for approval or for its time. Of a run already sent, \
+cancels the commands of the servers that have not started it, offline ones for example; the others \
+finish, and the run stays `dispatched`. When no server had started, it becomes `cancelled`.\n\n\
 **Who**: the person who asked for it, or an approver or above on every server's site. **Area**: \
 `remediation`. Audited as `script_run.cancel`.",
     params(("id" = uuid::Uuid, Path, description = "The run")),
@@ -383,7 +384,8 @@ not recalled.\n\n\
         (status = 403, description = "Neither its requester nor an approver: `forbidden`",
             body = ErrorBody),
         (status = 404, description = "No such run: `not_found`", body = ErrorBody),
-        (status = 409, description = "Sent, or ended already: `conflict`", body = ErrorBody),
+        (status = 409, description = "Started on every server, or ended already: `conflict`",
+            body = ErrorBody),
     ))]
 fn cancel_run() {}
 

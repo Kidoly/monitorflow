@@ -41,6 +41,8 @@ The run starts at once when your role may approve that risk on every server's si
 
 The run's page shows each server's state, exit code, output and errors (the last 64 KiB). A server that refuses scripts, runs the other system, or was removed is skipped, and the page says why and how to allow scripts there.
 
+**Cancel the run** stops a run that waits for approval or for its time. Once it is sent, it stops the servers that have not started, such as an offline one; a server already running it finishes.
+
 ## Run it when something happens
 
 Under **Remediation › Automation**, **New rule**: choose where it applies (everywhere, a customer or a site), when it runs (an incident opens, of any metric or of one; a check fails; a server joins), the script and its values. The rule runs the script on the server where it happened:
