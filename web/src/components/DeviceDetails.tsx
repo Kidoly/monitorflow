@@ -15,7 +15,7 @@ import {
 import { modifiesSite, multiCustomer, useMe } from "@/lib/me";
 import { Button, fieldClass } from "@/components/ui/Button";
 import { FactsBox } from "@/components/ui/FactsBox";
-import { formatExact } from "@/components/ui/time";
+import { formatMinute } from "@/components/ui/time";
 
 import styles from "./AdminPages.module.css";
 import { validAddress } from "./AddDevice";
@@ -165,7 +165,7 @@ export function DeviceFacts({ server, onChanged }: { server: ServerDetail; onCha
                 ),
               },
             ]),
-        { label: t("server.fact.added"), value: formatExact(new Date(server.created_at)).slice(0, 16) },
+        { label: t("server.fact.added"), value: formatMinute(new Date(server.created_at)) },
         ...(server.peer_id !== server.hostname ? [{ label: t("devices.fact.id"), value: server.peer_id, mono: true }] : []),
       ]}
     />

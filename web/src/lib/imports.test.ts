@@ -30,6 +30,7 @@ describe("imports", () => {
 
   it("translates notes and kinds, and falls back to the server's words", () => {
     expect(noteText({ code: "builtin_net", text: "english" })).toBe("Every server measures the traffic of its network interfaces already.");
+    expect(noteText({ code: "silence_cut", args: { ends: "2026-11-20 08:00 UTC" }, text: "" })).toMatch(/ends on (19|20|21) Nov 2026 \d\d:\d\d\./);
     expect(noteText({ code: "from_a_newer_server", text: "As the server says." })).toBe("As the server says.");
     expect(originKind("trigger")).toBe("Trigger");
     expect(originKind("sensor_group")).toBe("sensor_group");

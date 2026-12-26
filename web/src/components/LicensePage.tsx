@@ -3,6 +3,7 @@
 import { type DragEvent, type FormEvent, type ReactNode, useCallback, useRef, useState } from "react";
 
 import { t } from "@/i18n";
+import { formatCivilDate } from "@/components/ui/time";
 import { type AddedServer, ApiError, type LicenseState, type LicenseView, api, describeError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import {
@@ -340,7 +341,7 @@ function InstallForm({
       setText("");
       onInstalled();
     } catch (e) {
-      setFailure(e instanceof ApiError && e.status === 400 ? `${e.message}.` : describeError(e));
+      setFailure(e instanceof ApiError && e.status === 400 ? `${e.message.replace(/\b\d{4}-\d{2}-\d{2}\b/g, formatCivilDate)}.` : describeError(e));
     } finally {
       setSaving(false);
     }

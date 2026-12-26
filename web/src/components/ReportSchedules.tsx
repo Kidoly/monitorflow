@@ -15,7 +15,7 @@ import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { RowMenu } from "@/components/ui/RowMenu";
 import { Banner, EmptyState, ErrorState } from "@/components/ui/PageState";
 import { Label } from "@/components/ui/StatusLabel";
-import { formatExact } from "@/components/ui/time";
+import { formatMinute } from "@/components/ui/time";
 import { Switch } from "@/components/ui/Switch";
 
 import admin from "./AdminPages.module.css";
@@ -231,7 +231,7 @@ function ScheduleForm({
 }
 
 const loadSchedules = (signal: AbortSignal) => api.reportSchedules(signal);
-const when = (iso: string | null) => (iso ? formatExact(new Date(iso)).slice(0, 16) : t("reports.never"));
+const when = (iso: string | null) => (iso ? formatMinute(new Date(iso)) : t("reports.never"));
 
 /** Reports sent by email on a schedule, for administrators: monthly by default (ADR-0155). */
 export function ReportSchedulesSection() {

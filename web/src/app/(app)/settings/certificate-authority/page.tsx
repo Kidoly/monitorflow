@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { CertificateAuthorityPage } from "@/components/CertificateAuthorityPage";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Certificate authority · MonitorFlow" };
+export const metadata = pageMetadata("certificateAuthority");
 
 export default function CertificateAuthorityRoute() {
   return <CertificateAuthorityPage />;

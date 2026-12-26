@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { IntegrationsCatalogue } from "@/components/IntegrationsCatalogue";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Integrations · MonitorFlow" };
+export const metadata = pageMetadata("integrations");
 
 export default function Integrations() {
   return <IntegrationsCatalogue />;
