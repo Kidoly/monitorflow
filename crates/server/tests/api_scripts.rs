@@ -284,6 +284,49 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn cancelling_a_sent_run_stops_the_servers_that_have_not_started(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let admin = h.login("alice", Role::Administrator, GrantScope::Customer(h.customer)).await;
+        let viewer = h.login("dave", Role::Viewer, GrantScope::Customer(h.customer)).await;
+        // web-2 accepts scripts here, unlike elsewhere.
+        sqlx::query("UPDATE servers SET command_kinds = '{\"run_script\": \"accepted\"}' WHERE id = $1")
+            .bind(h.web2).execute(&pool).await.unwrap();
+        let (_, script) = h.send("POST", "/api/remediation/scripts", &admin,
+            Some(h.script("usage", "df -h\n", "operator"))).await;
+        let runs = format!("/api/remediation/scripts/{}/runs", script["script"]["id"].as_str().unwrap());
+        let both = json!({"target": {"kind": "servers", "server_ids": [h.web1, h.web2]}, "parameters": {"days": "3"}});
+        let states = |detail: &Value| -> Vec<String> {
+            detail["servers"].as_array().unwrap().iter().map(|s| s["status"].as_str().unwrap().to_owned()).collect()
+        };
+
+        // web-1 took its command, web-2 has not: only web-2 is cancelled.
+        let (status, sent) = h.send("POST", &runs, &admin, Some(both.clone())).await;
+        assert_eq!(status, StatusCode::CREATED, "{sent}");
+        assert_eq!((states(&sent), sent["run"]["can_cancel"].as_bool()), (vec!["queued".into(), "queued".into()], Some(true)));
+        sqlx::query("UPDATE commands SET state = 'running', sent_at = now(), started_at = now() WHERE server_id = $1")
+            .bind(h.web1).execute(&pool).await.unwrap();
+        let cancel = format!("/api/remediation/script-runs/{}/cancel", sent["run"]["id"].as_str().unwrap());
+        assert_eq!(h.send("POST", &cancel, &viewer, None).await.0, StatusCode::FORBIDDEN);
+        let (status, detail) = h.send("POST", &cancel, &admin, None).await;
+        assert_eq!(status, StatusCode::OK, "{detail}");
+        assert_eq!(states(&detail), ["running", "cancelled"]);
+        assert!(detail["servers"][1]["error"].as_str().unwrap().contains("cancelled before"));
+        assert_eq!((detail["run"]["state"].as_str(), detail["run"]["can_cancel"].as_bool()), (Some("dispatched"), Some(false)));
+        assert_eq!(h.send("POST", &cancel, &admin, None).await.0, StatusCode::CONFLICT);
+
+        // Nobody took it: the whole run is cancelled.
+        let (_, sent) = h.send("POST", &runs, &admin, Some(both)).await;
+        let cancel = format!("/api/remediation/script-runs/{}/cancel", sent["run"]["id"].as_str().unwrap());
+        let (_, detail) = h.send("POST", &cancel, &admin, None).await;
+        assert_eq!((detail["run"]["state"].as_str(), states(&detail)), (Some("cancelled"), vec!["cancelled".into(), "cancelled".into()]));
+        assert_eq!(h.send("POST", &cancel, &admin, None).await.0, StatusCode::CONFLICT);
+        let counted: Vec<i64> = sqlx::query_scalar(
+            "SELECT (details->>'cancelled_commands')::bigint FROM audit_log WHERE action = 'script_run.cancel' ORDER BY id",
+        ).fetch_all(&pool).await.unwrap();
+        assert_eq!(counted, [1, 2]);
+    }
+
+    #[sqlx::test]
     async fn a_run_rated_higher_since_its_approval_is_not_sent(pool: PgPool) {
         let h = Harness::new(&pool).await;
         let admin = h.login("alice", Role::Administrator, GrantScope::Customer(h.customer)).await;

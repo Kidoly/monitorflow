@@ -58,6 +58,27 @@ describe("script run page", () => {
     expect(fetchMock.mock.calls.some((c) => c[1]?.method === "POST")).toBe(true);
   });
 
+  it("cancels a sent run that a server has not started, after saying what it does", async () => {
+    const queued = detail({ state: "dispatched", can_approve: false, can_reject: false, dispatched_at: "2026-12-04T22:00:01Z" });
+    queued.servers[0] = { ...queued.servers[0]!, status: "queued" };
+    const cancelled = detail({ state: "cancelled", can_approve: false, can_reject: false, can_cancel: false });
+    const fetchMock = stubFetch({
+      [`GET /api/remediation/script-runs/${ID}`]: { status: 200, body: queued },
+      [`POST /api/remediation/script-runs/${ID}/cancel`]: { status: 200, body: cancelled },
+    });
+    render(
+      <As user={me({ role: "administrator", customer_id: null, site_id: null })}>
+        <ScriptRunPage id={ID} />
+      </As>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel the run" }));
+    expect(screen.getByText(/A server already running it finishes/)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some((c) => c[1]?.method === "POST")).toBe(false);
+    await userEvent.click(screen.getAllByRole("button", { name: "Cancel the run" }).at(-1)!);
+    expect(await screen.findByText("Cancelled")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel the run" })).not.toBeInTheDocument();
+  });
+
   it("says when the run does not exist", async () => {
     stubFetch({ [`GET /api/remediation/script-runs/${ID}`]: { status: 404, body: { error: "not found" } } });
     render(<ScriptRunPage id={ID} />);

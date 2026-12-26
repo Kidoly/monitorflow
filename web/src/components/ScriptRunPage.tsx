@@ -16,6 +16,7 @@ import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { Button, ButtonLink, fieldClass } from "@/components/ui/Button";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { FactsBox } from "@/components/ui/FactsBox";
+import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Page } from "@/components/ui/Page";
 import { Banner, LoadingBlock, NotFound, PageHeader } from "@/components/ui/PageState";
 import { StatusLabel, type StatusValue } from "@/components/ui/StatusLabel";
@@ -208,11 +209,22 @@ export function Decision({ run, onDone, compact }: { run: ScriptRun; onDone: (de
               {t("scripts.runPage.rejectOpen")}
             </Button>
           )}
-          {run.can_cancel && !compact && (
-            <Button disabled={busy} onClick={() => act(() => api.cancelScriptRun(run.id))}>
-              {t("scripts.runPage.cancelRun")}
-            </Button>
-          )}
+          {run.can_cancel &&
+            !compact &&
+            (run.state === "dispatched" ? (
+              <InlineConfirm
+                trigger={t("scripts.runPage.cancelRun")}
+                title={t("scripts.runPage.cancelTitle")}
+                consequence={t("scripts.runPage.cancelConsequence")}
+                confirmLabel={t("scripts.runPage.cancelRun")}
+                describeError={describeError}
+                onConfirm={async () => onDone(await api.cancelScriptRun(run.id))}
+              />
+            ) : (
+              <Button disabled={busy} onClick={() => act(() => api.cancelScriptRun(run.id))}>
+                {t("scripts.runPage.cancelRun")}
+              </Button>
+            ))}
         </>
       )}
       {error && (

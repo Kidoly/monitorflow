@@ -41,6 +41,8 @@ L’exécution part aussitôt si votre rôle peut approuver ce risque sur le sit
 
 La page de l’exécution montre l’état de chaque serveur, son code de sortie, sa sortie et ses erreurs (les 64 derniers Kio). Un serveur qui refuse les scripts, tourne sur l’autre système ou a été retiré est ignoré, et la page dit pourquoi et comment y autoriser les scripts.
 
+**Annuler l’exécution** arrête une exécution qui attend une approbation ou son heure. Une fois partie, elle ne sera pas lancée par les serveurs qui ne l’ont pas commencée, par exemple un serveur hors ligne ; un serveur qui l’exécute déjà va au bout.
+
 ## Le lancer quand quelque chose arrive
 
 Dans **Remédiation › Automatisation**, **Nouvelle règle** : choisissez où elle s’applique (partout, un client ou un site), quand elle se déclenche (un incident s’ouvre, de toute métrique ou d’une seule ; un contrôle échoue ; un serveur rejoint le parc), le script et ses valeurs. La règle lance le script sur le serveur concerné :
