@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { HaloPsaPage } from "@/components/HaloPsa";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "HaloPSA · MonitorFlow" };
+export const metadata = pageMetadata("halopsa");
 
 export default function HaloPsa() {
   return <HaloPsaPage />;

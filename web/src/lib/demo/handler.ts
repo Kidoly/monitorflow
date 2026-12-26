@@ -1,13 +1,13 @@
 // The static demo's API (docs/demo.md): `request` in api.ts hands every call
 // here when the build sets NEXT_PUBLIC_MONITORFLOW_DEMO=1. Reads answer from
-// the made-up data; writes are refused with DEMO_REFUSAL, which pages show
+// the made-up data; writes are refused with `demoRefusal`, which pages show
 // like any other API error. A read the demo does not know answers 404, which
 // pages show as an error rather than crashing on a wrong shape.
 
 import {
   type CampaignWindow,
   ApiError,
-  DEMO_REFUSAL,
+  demoRefusal,
   type AgentInstall,
   type CreatedInstallKey,
   type ImportSource,
@@ -64,6 +64,7 @@ import {
   logsOf,
   mirrorDetail,
   onCallSchedule,
+  reportSchedule,
   inventoryOf,
   packagesOf,
 } from "./data";
@@ -172,7 +173,7 @@ export async function demoRequest<T>(path: string, options: RequestOptions = {})
     return demoInstallKey(options.body as InstallKeyRequest) as T;
   }
   if (method !== "GET" && !READ_POSTS.has(url.pathname)) {
-    throw new ApiError(405, DEMO_REFUSAL);
+    throw demoRefusal();
   }
   try {
     const answer = route(url, options.body);
@@ -373,6 +374,7 @@ const ROUTES: [RegExp, Handler][] = [
       rows: SERVERS.map((s) => ({ kind: "server", id: s.id, name: s.hostname, check: null, site_name: s.site_name, ...uptimeOf(s.hostname, today) })),
     };
   }],
+  [/^\/api\/report-schedules$/, () => ({ schedules: [reportSchedule()] })],
   [/^\/api\/business-services$/, () => ({ services: [] })],
   [/^\/api\/tags$/, () => ({ tags: [] })],
   [/^\/api\/silences$/, (_, q) => {

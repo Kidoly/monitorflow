@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { DesktopPage } from "@/components/DesktopPage";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Remote desktop · MonitorFlow" };
+export const metadata = pageMetadata("remoteDesktop");
 
 /** A server's live remote desktop in a browser tab of its own (ADR-0193), outside the signed-in layout: no navigation. */
 export default function DesktopRoute() {

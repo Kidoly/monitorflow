@@ -432,6 +432,11 @@ impl StreamEnd {
         }
     }
 
+    /// Whether a session is open.
+    pub fn in_use(&self) -> bool {
+        self.remote.open_sessions() > 0
+    }
+
     /// The stream dropped: every session ends.
     pub fn disconnected(&self) {
         for (_, inbox) in self.remote.shared.sessions().values() {

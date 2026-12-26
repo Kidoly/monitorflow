@@ -1,10 +1,10 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { FleetOverview } from "@/components/FleetOverview";
 import { LoadingBlock } from "@/components/ui/PageState";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Fleet · MonitorFlow" };
+export const metadata = pageMetadata("fleet");
 
 // Filters, sort and scope live in the query string, read on the client.
 export default function FleetPage() {

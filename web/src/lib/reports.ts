@@ -2,7 +2,7 @@ import { t } from "@/i18n";
 import { activeLocale } from "@/i18n/locale";
 
 import type { AvailabilityCause } from "./api";
-import { formatDay } from "./clock";
+import { toDateInput } from "./clock";
 
 /** The periods the Reports page offers (ADR-0155). */
 export type PeriodChoice = "thisMonth" | "lastMonth" | "last7" | "last30" | "custom";
@@ -13,7 +13,7 @@ const DAY_MS = 86_400_000;
 
 /** `date` as the value of a date input: "2026-10-04", local. */
 export function dateInput(date: Date): string {
-  return formatDay(date);
+  return toDateInput(date);
 }
 
 /** Local midnight of a date input's value, or null. */

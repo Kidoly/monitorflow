@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { BackupsPage } from "@/components/BackupsPage";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Backups · MonitorFlow" };
+export const metadata = pageMetadata("backups");
 
 export default function BackupsRoute() {
   return <BackupsPage />;

@@ -13,12 +13,13 @@
 //! once, and the ones that now work start in a scheduler of their own,
 //! so the running sensors keep their schedule and state. A new
 //! acknowledgement with the same revision is sent whenever the set of
-//! specs that do not run, or their errors, changes.
+//! specs that do not run or whose collections keep failing, or their
+//! errors, changes.
 //!
 //! Samples of every scheduler go to the same [`Uplink`], which the stream
 //! empties in batches.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,7 +30,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{interval_at, timeout_at, Instant, MissedTickBehavior};
 
 use crate::sensor_config::{
-    self, ConfigFile, Down, DownKind, Failure, Failures, SensorFactory, SensorsEnd,
+    self, ConfigFile, Down, DownKind, Health, Report, Reports, SensorFactory, SensorsEnd,
 };
 use crate::shutdown::Shutdown;
 use crate::upload::{self, Uplink};
@@ -53,17 +54,27 @@ struct Running {
     config: SensorConfig,
     /// Specs not running, in the order they stopped.
     down: Vec<Down>,
+    /// Errors of the specs that run but keep failing, by name and instance.
+    failing: BTreeMap<(String, String), String>,
     /// The configuration's scheduler, then one per retry that started some.
     schedulers: Vec<(SchedulerHandle, JoinHandle<u64>)>,
-    failures: Failures,
-    failed: mpsc::UnboundedReceiver<Failure>,
+    reports: Reports,
+    reported: mpsc::UnboundedReceiver<Report>,
     /// Errors of the last acknowledgement sent.
     acked: Vec<SensorSpecError>,
 }
 
 impl Running {
     fn errors(&self) -> Vec<SensorSpecError> {
-        self.down.iter().map(Down::error).collect()
+        let failing = self
+            .failing
+            .iter()
+            .map(|((name, instance), message)| SensorSpecError {
+                name: name.clone(),
+                instance: instance.clone(),
+                message: message.clone(),
+            });
+        self.down.iter().map(Down::error).chain(failing).collect()
     }
 
     /// The acknowledgement to send if the errors changed since the last one.
@@ -79,16 +90,28 @@ impl Running {
         })
     }
 
-    /// Records a running sensor stopped by a permanent error. The
-    /// scheduler has logged it.
-    fn failed(&mut self, failure: &Failure) {
+    /// Records how a running sensor does now. The scheduler has logged it.
+    fn record(&mut self, report: Report) {
+        let key = (report.name, report.instance);
+        let message = match report.health {
+            Health::Failing(message) => {
+                self.failing.insert(key, message);
+                return;
+            }
+            Health::Working => {
+                self.failing.remove(&key);
+                return;
+            }
+            Health::Stopped(message) => message,
+        };
+        self.failing.remove(&key);
         let spec = self
             .config
             .sensors
             .iter()
-            .find(|s| s.name == failure.name && s.instance == failure.instance);
+            .find(|s| s.name == key.0 && s.instance == key.1);
         if let Some(spec) = spec {
-            self.down.push(Down::failed(spec, &failure.message));
+            self.down.push(Down::failed(spec, &message));
         }
     }
 
@@ -161,9 +184,9 @@ impl Sensors {
                     running = Some(applied);
                     ack
                 }
-                Some(failure) = next_failure(&mut running) => {
+                Some(report) = next_report(&mut running) => {
                     let Some(current) = running.as_mut() else { continue };
-                    current.failed(&failure);
+                    current.record(report);
                     let Some(ack) = current.ack_if_changed() else { continue };
                     ack
                 }
@@ -220,12 +243,12 @@ impl Sensors {
     }
 
     fn start(&self, config: SensorConfig) -> Running {
-        let (failures, failed) = mpsc::unbounded_channel();
+        let (reports, reported) = mpsc::unbounded_channel();
         let (scheduler, down) = sensor_config::build(
             &config,
             self.factory.as_ref(),
             self.options.clone(),
-            &failures,
+            &reports,
         );
         for down in &down {
             tracing::warn!(
@@ -239,9 +262,10 @@ impl Sensors {
         let mut running = Running {
             config,
             down,
+            failing: BTreeMap::new(),
             schedulers: Vec::new(),
-            failures,
-            failed,
+            reports,
+            reported,
             acked: Vec::new(),
         };
         self.launch(&mut running, scheduler);
@@ -319,7 +343,7 @@ impl Sensors {
             let (name, instance) = (&before.spec.name, &before.spec.instance);
             match retried {
                 Retried::Up(config, sensor) => {
-                    let sensor = sensor_config::watch(sensor, &config, &running.failures);
+                    let sensor = sensor_config::watch(sensor, &config, &running.reports);
                     match scheduler.add(config, sensor) {
                         Ok(()) => {
                             tracing::info!(sensor = %name, instance = %instance, "sensor started after a retry");
@@ -355,10 +379,10 @@ impl Sensors {
     }
 }
 
-/// The next permanent failure of the running sensors; never without any.
-async fn next_failure(running: &mut Option<Running>) -> Option<Failure> {
+/// The next report of the running sensors; never without any.
+async fn next_report(running: &mut Option<Running>) -> Option<Report> {
     match running {
-        Some(running) => running.failed.recv().await,
+        Some(running) => running.reported.recv().await,
         None => std::future::pending().await,
     }
 }
@@ -445,6 +469,13 @@ mod tests {
                     FakeSensor::new().always(Step::Fail(SensorError::Permanent("broken".into())))
                 }
                 "fragile" => FakeSensor::new(),
+                // Three failures, then it works.
+                "shaky" => (0..3).fold(FakeSensor::new(), |fake, call| {
+                    fake.on_call(
+                        call,
+                        Step::Fail(SensorError::Transient("odd output".into())),
+                    )
+                }),
                 _ => return Err(FactoryError::UnknownKind(kind.into())),
             };
             self.built.fetch_add(1, Ordering::SeqCst);
@@ -629,6 +660,25 @@ mod tests {
         tokio::time::sleep(RETRY_EVERY).await;
         assert_eq!(h.fakes.attempts("late"), 3);
         assert!(h.stream.acks.try_recv().is_err());
+        h.stop().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn failing_collections_are_acknowledged_until_they_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut h = start(dir.path());
+        let specs = [("fake", "one"), ("shaky", "systemd")];
+        assert!(h.push(config(7, &specs)).await.errors.is_empty());
+        let ack = h.stream.acks.recv().await.unwrap();
+        assert_eq!((ack.revision, refused(&ack)), (7, vec!["systemd"]));
+        assert_eq!(ack.errors[0].message, "odd output");
+        // The same specs again, as after a reconnect: still told.
+        assert_eq!(refused(&h.push(config(8, &specs)).await), ["systemd"]);
+        // It was never stopped, and works on its fourth collection.
+        let ack = h.stream.acks.recv().await.unwrap();
+        assert!(ack.errors.is_empty());
+        assert_eq!(h.fakes.calls("systemd"), 4);
+        assert_eq!(h.fakes.attempts("systemd"), 1);
         h.stop().await;
     }
 

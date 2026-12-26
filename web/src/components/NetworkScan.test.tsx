@@ -109,6 +109,24 @@ describe("NetworkScanView", () => {
     );
   });
 
+  it("says no address answered, and what to check", async () => {
+    stubFetch({
+      "GET /api/network-scans/s1": { status: 200, body: scan },
+      "GET /api/network-scans/s1/results": {
+        status: 200, body: { run: { ...run, answered: 0, new: 0, gone: [] }, current: null, hosts: [] } },
+      "GET /api/sites": { status: 200, body: { sites: [site] } },
+    });
+    render(
+      <As user={operator}>
+        <NetworkScanView />
+      </As>,
+    );
+    expect(await screen.findByText(/^No address answered\. Check that the range is right \(192\.0\.2\.0\/24\)/)).toHaveTextContent(
+      "relay relay-paris can reach this network",
+    );
+    expect(screen.queryByText(/already monitored\./)).not.toBeInTheDocument();
+  });
+
   it("says a relay is waited for and a run failed in words", async () => {
     stubFetch({
       "GET /api/network-scans/s1": { status: 200, body: { ...scan, last_run: { ...run, state: "queued" } } },

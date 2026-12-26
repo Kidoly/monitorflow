@@ -281,7 +281,9 @@ message SensorSpec {
 // Sent by an agent once it applied a SensorConfig, valid or not.
 message SensorConfigAck {
   uint64 revision = 1;
-  // Specs the agent refused; the others run.
+  // Specs that do not work: refused, stopped by a permanent error, or
+  // whose collections keep failing. The others run. Older agents
+  // leave the last kind out. Sent again whenever it changes.
   repeated SensorSpecError errors = 2;
 }
 

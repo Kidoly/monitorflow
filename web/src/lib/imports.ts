@@ -4,6 +4,7 @@
  * unticked.
  */
 
+import { formatMinute } from "@/components/ui/time";
 import { type MessageKey, t } from "@/i18n";
 
 import { checkTitle, shapeOf } from "./alerts";
@@ -49,10 +50,17 @@ const COUNTED: readonly string[] = [...KINDS, "tagged"];
 /** `t` for a key built at run time; the key itself when the catalog has none. */
 const lookup = t as (key: string, values?: Record<string, string>) => string;
 
+/** The server's "2026-11-20 08:00 UTC" as a local date and time; any other value as it is. */
+function readableTime(value: string): string {
+  const match = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC$/.exec(value);
+  return match ? formatMinute(new Date(`${match[1]}T${match[2]}:00Z`)) : value;
+}
+
 /** A note in the active language: the catalog's words, or the server's English for a code it does not know. */
 export function noteText(note: ImportNote): string {
   const key = `imports.note.${note.code}`;
-  const text = lookup(key, note.args ?? {});
+  const args = Object.fromEntries(Object.entries(note.args ?? {}).map(([name, value]) => [name, readableTime(value)]));
+  const text = lookup(key, args);
   return text === key ? note.text : text;
 }
 

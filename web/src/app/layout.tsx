@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
+import { DocumentTitle } from "@/components/DocumentTitle";
 import { LocaleProvider } from "@/i18n/LocaleProvider";
 import { asset } from "@/lib/basePath";
 import { THEME_SCRIPT } from "@/lib/theme";
@@ -51,6 +52,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       </head>
       <body>
         <LocaleProvider>
+          <DocumentTitle />
           {DemoBanner && <DemoBanner />}
           {children}
         </LocaleProvider>

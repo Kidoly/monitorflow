@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { RemediationAuditView } from "@/components/RemediationAudit";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Audit log · MonitorFlow" };
+export const metadata = pageMetadata("audit");
 
 // Filters live in the query string, read on the client (ADR-0020).
 export default function AuditPage() {

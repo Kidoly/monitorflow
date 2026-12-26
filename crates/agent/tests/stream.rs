@@ -241,6 +241,34 @@ async fn reports_again_when_ai_commands_change() {
     tokio::time::timeout(TIMEOUT, task).await.unwrap().unwrap();
 }
 
+/// A renamed host says so on the open stream's next heartbeat, not at the
+/// next restart of the agent.
+#[tokio::test]
+async fn reports_a_new_hostname_once() {
+    let s = setup(server_settings()).await;
+    let (identity, _) = s.pki.agent_identity(&s.config, "web-01");
+    let (rename, hostname) = tokio::sync::watch::channel(host().hostname);
+    let agent = Agent::new(settings(&s.config), identity, host()).with_hostname(hostname);
+    let (trigger, stop) = shutdown::channel();
+    let task = tokio::spawn(async move { agent.run(stop).await.unwrap() });
+    let registry = &s.upstream.registry;
+    let named = |name: &str| {
+        registry
+            .get(PeerRole::Agent, "web-01")
+            .is_some_and(|peer| peer.hostname == name)
+    };
+    eventually("registration", || named("web-01.example")).await;
+
+    rename.send("web-02.example".into()).unwrap();
+    eventually("the new name", || named("web-02.example")).await;
+    let renamed = connection(registry, "web-01");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(connection(registry, "web-01"), renamed);
+
+    trigger.fire();
+    tokio::time::timeout(TIMEOUT, task).await.unwrap().unwrap();
+}
+
 /// The server's discovery settings reach discovery, and `Hello` says the
 /// agent takes them (ADR-0232).
 #[tokio::test]

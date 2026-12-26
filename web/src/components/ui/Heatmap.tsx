@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { buckets } from "./chartScale";
 import styles from "./Heatmap.module.css";
+import { formatMinute } from "./time";
 
 /** Most cells across a row; more would be slivers. */
 export const MAX_CELLS = 48;
@@ -55,7 +56,7 @@ export function Heatmap({
                     <i
                       key={t}
                       className={styles.cell}
-                      title={v === null ? undefined : `${new Date(t * 1000).toLocaleString()}: ${format(v)}`}
+                      title={v === null ? undefined : `${formatMinute(new Date(t * 1000))}: ${format(v)}`}
                       style={c ? { background: c.background, opacity: c.opacity } : undefined}
                     />
                   );
