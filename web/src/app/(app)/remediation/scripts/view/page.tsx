@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { ScriptView } from "@/components/ScriptPage";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Script · MonitorFlow" };
+export const metadata = pageMetadata("script");
 
 // The script ID is a query parameter, as for servers (ADR-0020).
 export default function ScriptViewPage() {

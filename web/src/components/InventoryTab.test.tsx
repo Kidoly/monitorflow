@@ -133,7 +133,7 @@ describe("InventoryTab", () => {
       const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
       expect(JSON.parse(String(put?.[1]?.body))).toEqual({ ends_on: "2099-03-31", note: "ProSupport" });
     });
-    expect(await screen.findByText("Until 2099-03-31")).toBeTruthy();
+    expect(await screen.findByText("Until 31 Mar 2099")).toBeTruthy();
     expect(screen.getByText("No change since the first inventory. Changes are kept for a year.")).toBeTruthy();
   });
 

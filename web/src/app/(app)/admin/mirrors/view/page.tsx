@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { MirrorView } from "@/components/MirrorPage";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Mirror · MonitorFlow" };
+export const metadata = pageMetadata("mirror");
 
 // The mirror ID is a query parameter, as for servers (ADR-0020).
 export default function MirrorViewPage() {

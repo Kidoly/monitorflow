@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { TokensAdminPage } from "@/components/TokensAdmin";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Add servers · MonitorFlow" };
+export const metadata = pageMetadata("addServers");
 
 export default function TokensPage() {
   return <TokensAdminPage />;

@@ -11,6 +11,7 @@ import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { Missing } from "@/components/ui/Missing";
 import { Banner } from "@/components/ui/PageState";
 import { Label } from "@/components/ui/StatusLabel";
+import { formatDate } from "@/components/ui/time";
 
 import styles from "./ServerPage.module.css";
 
@@ -45,7 +46,7 @@ function Certificate({ cert, url }: { cert: WebsiteCertificate | null; url: stri
   if (!cert) {
     return url.toLowerCase().startsWith("https://") ? <Missing word="noData" /> : <Missing word="none" />;
   }
-  const until = cert.not_after ? new Date(cert.not_after).toLocaleDateString(undefined, { dateStyle: "medium" }) : null;
+  const until = cert.not_after ? formatDate(new Date(cert.not_after)) : null;
   const days = cert.days_left !== null ? Math.floor(cert.days_left) : null;
   const left =
     days === null ? null : days < 0 ? t("server.websites.expiredAgo", { count: -days }) : t("server.websites.daysLeft", { count: days });

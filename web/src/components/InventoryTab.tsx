@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { type PlainKey, t } from "@/i18n";
 import { type Package, type ServerDetail, api, describeError, isAbortError } from "@/lib/api";
+import { toDateInput } from "@/lib/clock";
 import { formatBytes } from "@/lib/format";
 import {
   EMPTY_QUERY,
@@ -27,6 +28,7 @@ import { Banner, EmptyState, LoadingBlock } from "@/components/ui/PageState";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { Label } from "@/components/ui/StatusLabel";
 import { TableBox } from "@/components/ui/TableBox";
+import { formatCivilDate } from "@/components/ui/time";
 
 import styles from "./InventoryTab.module.css";
 import { LoadState } from "./LoadState";
@@ -103,7 +105,7 @@ function Hardware({ inventory, now }: { inventory: ServerInventory; now: Date })
   const memory = byteCount(system.memory_bytes);
   const bios = system.bios_version
     ? system.bios_date
-      ? t("inventory.fact.biosValue", { version: system.bios_version, date: system.bios_date })
+      ? t("inventory.fact.biosValue", { version: system.bios_version, date: formatCivilDate(system.bios_date) })
       : system.bios_version
     : missingText("unknown");
   const board = [system.board_manufacturer, system.board_model].filter(Boolean).join(" ");
@@ -177,17 +179,17 @@ function Warranty({
     }
   }
 
-  const today = now.toISOString().slice(0, 10);
-  const soon = new Date(now.getTime() + 90 * 86_400_000).toISOString().slice(0, 10);
+  const today = toDateInput(now);
+  const soon = toDateInput(new Date(now.getTime() + 90 * 86_400_000));
   const ends = warranty?.ends_on;
   const endsValue = !ends ? (
     missingText("notSet")
   ) : ends < today ? (
-    <Label tone="bad">{t("inventory.warranty.expired", { date: ends })}</Label>
+    <Label tone="bad">{t("inventory.warranty.expired", { date: formatCivilDate(ends) })}</Label>
   ) : ends <= soon ? (
-    <Label tone="warn">{t("inventory.warranty.soon", { date: ends })}</Label>
+    <Label tone="warn">{t("inventory.warranty.soon", { date: formatCivilDate(ends) })}</Label>
   ) : (
-    t("inventory.warranty.until", { date: ends })
+    t("inventory.warranty.until", { date: formatCivilDate(ends) })
   );
   return (
     <FactsBox
