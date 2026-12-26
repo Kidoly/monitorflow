@@ -425,3 +425,48 @@ fn a_parent_is_down_by_the_rule_of_its_dependencies() {
     let web1 = report.machines.iter().find(|m| m.id == WEB1).unwrap();
     assert_eq!(web1.numbers.down_seconds, 10.0 * 60.0);
 }
+
+#[test]
+fn a_link_counts_from_when_it_was_added_and_only_a_stopped_parent() {
+    let mut data = data();
+    data.silences.clear();
+    data.machines[0].relays.clear();
+    let check = |name: &str| CheckRef {
+        name: name.into(),
+        instance: String::new(),
+    };
+    data.names = vec!["nginx".into(), "site".into()];
+    data.dependencies = vec![Dependency {
+        server_id: WEB1,
+        check: Some(check("site")),
+        parent: Parent::Link(WEB1, check("nginx"), t(150)),
+    }];
+    data.incidents = vec![
+        // Before the link, then across its start, then slow restarts.
+        incident(Some(WEB1), None, "monitorflow_nginx_active", 100, 110),
+        incident(Some(WEB1), None, "monitorflow_nginx_active", 140, 170),
+        incident(
+            Some(WEB1),
+            None,
+            "monitorflow_nginx_restarts_per_hour",
+            200,
+            300,
+        ),
+    ];
+    data.services = vec![Service {
+        id: Uuid::from_u128(40),
+        customer_id: CUSTOMER,
+        name: "Shop".into(),
+        rule: Rule::All,
+        target: None,
+        members: vec![Member {
+            server_id: WEB1,
+            check: Some(check("site")),
+        }],
+    }];
+    let report = build(&data, day(), t(2000));
+    assert_eq!(report.services[0].numbers.down_seconds, 20.0 * 60.0);
+    // The server is down with its service, as before the link.
+    let web1 = report.machines.iter().find(|m| m.id == WEB1).unwrap();
+    assert_eq!(web1.numbers.down_seconds, 140.0 * 60.0);
+}
