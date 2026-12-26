@@ -284,8 +284,8 @@ db_tests! {
         let mut told = titles(&chat);
         told.sort();
         assert_eq!(told, [
-            "Critical: web_80_up is 0 on web-1 (acme / paris)",
-            "Resolved: service_nginx_active on web-1 (acme / paris)",
+            "Critical: web_80_up does not answer on web-1 (acme / paris)",
+            "Resolved: Service nginx on web-1 (acme / paris)",
         ]);
         assert_eq!(hidden_by(&pool, site).await, None);
     }
@@ -299,7 +299,7 @@ db_tests! {
         titles(&chat);
         let port = failing(&pool, web, PORT, 0.0).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: port_80_up on web-1 (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Port 80 on web-1 (acme / paris)"]);
         assert_eq!(hidden_by(&pool, port).await, None);
         resolve(&pool, port, "20 minutes").await;
         dispatcher(&pool).pass().await.unwrap();
@@ -308,7 +308,7 @@ db_tests! {
         state(&pool, web, ACTIVE, 420.0, None).await;
         failing(&pool, web, PORT, 0.0).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: port_80_up on web-1 (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Port 80 on web-1 (acme / paris)"]);
     }
 
     #[sqlx::test]
@@ -316,11 +316,11 @@ db_tests! {
         let (web, chat) = linked_web(&pool).await;
         failing(&pool, web, ACTIVE, 600.0).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: service_nginx_active on web-1 (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Service nginx on web-1 (acme / paris)"]);
         // The engine opened it ten minutes later: something else kept it.
         let port = failing(&pool, web, PORT, 0.0).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: port_80_up on web-1 (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Port 80 on web-1 (acme / paris)"]);
         assert_eq!(hidden_by(&pool, port).await, None);
     }
 
@@ -346,7 +346,7 @@ db_tests! {
         failing(&pool, web, ACTIVE, 5.0).await;
         let port = failing(&pool, web, PORT, 0.0).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: port_80_up on web-1 (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Port 80 on web-1 (acme / paris)"]);
         assert_eq!(hidden_by(&pool, port).await, None);
         // Silenced once it was told, it still speaks for the port.
         sqlx::query("DELETE FROM silences").execute(&pool).await.unwrap();
