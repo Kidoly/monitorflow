@@ -258,6 +258,8 @@ export interface Dependency {
   parent: DependencyEnd;
   created_at: string | null;
   created_by: string | null;
+  /** Why MonitorFlow set it itself, between two checks of one server that fail for the same cause (ADR-0249). */
+  reason: "same_service" | "same_address" | null;
   can_change: boolean;
 }
 
@@ -2643,6 +2645,8 @@ export interface IncidentDetail extends Incident {
   follow_up?: FollowUp | null;
   /** While it says a parent is down: everything behind it, unreachable meanwhile (ADR-0152). */
   hides?: DependencyEnd[];
+  /** Other checks of its server that fail for the same cause, without an incident of their own (ADR-0249). */
+  also_failing?: DependencyEnd[];
   /** Incidents children opened a moment before it, never told. */
   hidden?: string[];
 }

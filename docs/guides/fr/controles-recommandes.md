@@ -26,6 +26,8 @@ Le serveur central en tire des recommandations : « PostgreSQL is running » 
 
 Un contrôle qui a besoin de ce que vous seul avez, comme le mot de passe d’une base de données ou un jeton Proxmox VE, ne s’ajoute pas en un clic : son bouton indique « Ajouter le contrôle… » et ouvre ces champs, et rien n’est ajouté avant qu’ils soient remplis. Une recommandation peut aussi dire ce qu’il faut faire à la main, comme créer ce jeton ou permettre à l’agent d’utiliser le socket de Docker.
 
+Les contrôles d’un même logiciel échouent souvent ensemble : quand nginx s’arrête, son port et son site aussi. Quand ce que voit l’agent ne laisse aucun doute, MonitorFlow les relie : un seul incident s’ouvre pour une même cause et nomme les autres. Cela vaut aussi pour les contrôles que vous aviez déjà, dans l’heure. Les liens sont dans l’onglet « Dépend de » du serveur, où vous pouvez les retirer ; un lien retiré ne revient pas.
+
 Les lecteurs voient les recommandations ; les opérateurs et les administrateurs du site les ajoutent et les écartent.
 
 Vous venez d’installer quelque chose ? « Analyser maintenant », en haut du cadre, demande à l’agent de regarder tout de suite au lieu d’attendre l’intervalle du site. Le bouton indique « Analyse en cours… » jusqu’à la réponse de l’agent, en général en quelques secondes, puis le cadre montre ce qu’il a trouvé. La demande est inscrite au journal d’audit sous `discovery.scan`. Pour un agent qui n’est pas à jour, le cadre demande de le mettre à jour, et pour un serveur dont l’agent n’est pas connecté, il le dit.

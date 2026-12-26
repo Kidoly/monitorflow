@@ -34,6 +34,7 @@ const dependency = (overrides: Partial<Dependency>): Dependency => ({
   parent: sw,
   created_at: "2026-11-18T09:00:00Z",
   created_by: "alice",
+  reason: null,
   can_change: true,
   ...overrides,
 });
@@ -104,6 +105,63 @@ describe("dependencies", () => {
     expect(suggested).toHaveTextContent("fw-1 A switch, router or firewall of the same site");
     await user.click(within(suggested).getByRole("button", { name: "Add" }));
     expect(bodyOf(fetchMock)).toEqual({ parent: { server_id: "d2" }, children: [{ server_id: "s1" }] });
+  });
+
+  const port = end({ check: { name: "port_80", instance: "" } });
+  const nginx = end({ check: { name: "service_nginx", instance: "" } });
+
+  it("says which ones MonitorFlow linked, once, and that undoing one is for good", async () => {
+    const user = userEvent.setup();
+    const link = dependency({ child: port, parent: nginx, created_by: null, reason: "same_service" });
+    stubFetch({ "GET /api/servers/s1/dependencies": ok(page({ parents: [link], children: [link], behind: [port] })) });
+    render(<DependenciesTab server={server} checks={["port_80", "service_nginx"]} />);
+    const table = await screen.findByRole("table", { name: "Depends on" });
+    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("port_80 on web-1service_nginx on web-1by MonitorFlow");
+    expect(screen.getByText(/^MonitorFlow linked checks that fail for the same cause/)).toBeInTheDocument();
+    // Both ends are this server: not something behind it.
+    expect(screen.getByText("Nothing is behind web-1 yet.")).toBeInTheDocument();
+    await user.click(within(table).getByRole("button", { name: /^Actions for/ }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+    expect(screen.getByText(/MonitorFlow will not link them again/)).toBeInTheDocument();
+  });
+
+  it("puts one check of a server behind another", async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubFetch({
+      "GET /api/servers/s1/dependencies": ok(page()),
+      "GET /api/servers/s1/sensors": ok({ sensors: [{ name: "port_80" }, { name: "service_nginx" }] }),
+      "GET /api/servers": fleet,
+      "GET /api/relays": relays,
+      "POST /api/dependencies": { status: 201, body: { dependencies: [] } },
+    });
+    render(<DependenciesTab server={server} checks={["port_80", "service_nginx"]} />);
+    await user.click(await screen.findByRole("button", { name: "Add what it depends on" }));
+    const own = "web-1, another of its checks";
+    // All of a server cannot depend on one of its own checks.
+    expect(screen.queryByRole("option", { name: own })).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("What depends on it"), "port_80");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Depends on" }), own);
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose which check it depends on.");
+    const check = await screen.findByLabelText("Only when this check of it fails");
+    expect(within(check).queryByRole("option", { name: "port_80" })).not.toBeInTheDocument();
+    await user.selectOptions(check, "service_nginx");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(bodyOf(fetchMock)).toEqual({
+      parent: { server_id: "s1", check: { name: "service_nginx", instance: "" } },
+      children: [{ server_id: "s1", check: { name: "port_80", instance: "" } }],
+    });
+  });
+
+  it("lists on an incident the checks that fail for the same cause", () => {
+    const incident = { id: "i1", also_failing: [port] } as unknown as IncidentDetail;
+    const { unmount } = render(<IncidentDependencies incident={incident} />);
+    const section = screen.getByRole("region", { name: "Also failing for the same cause" });
+    expect(within(section).getByRole("link")).toHaveTextContent("port_80 on web-1");
+    unmount();
+    setActiveLocale("fr");
+    render(<IncidentDependencies incident={incident} />);
+    expect(screen.getByRole("region", { name: "Échouent aussi, pour la même cause" })).toBeInTheDocument();
   });
 
   it("puts several servers behind a device at once, and says why it was refused", async () => {
