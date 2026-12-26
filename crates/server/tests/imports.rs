@@ -229,6 +229,15 @@ async fn preview(pool: &PgPool, site: Uuid, user: Uuid, inventory: &Inventory) -
     .unwrap()
 }
 
+/// A preview of `items` as they are stored.
+async fn stored(pool: &PgPool, site: Uuid, user: Uuid, items: Value) -> Uuid {
+    let items: Vec<import::Item> = serde_json::from_value(items).unwrap();
+    let none = std::collections::BTreeMap::new();
+    store::create(pool, "test", site, "export.yaml", &items, &none, user)
+        .await
+        .unwrap()
+}
+
 async fn count(pool: &PgPool, sql: &'static str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
 }
@@ -323,6 +332,145 @@ db_tests! {
         // Twice is refused.
         let (status, body) = call(&pool, "POST", &format!("/api/imports/{id}/confirm"), &cookie, None).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    }
+
+    /// The list counts the items without reading them (they can be tens of
+    /// thousands), and a confirmation may leave nearly all of them out.
+    #[sqlx::test]
+    async fn a_large_import_is_listed_with_its_counts_and_leaves_many_items_out(pool: PgPool) {
+        let paris = site(&pool, "paris").await;
+        let (cookie, admin) = login(&pool, "alice", Role::Administrator, GrantScope::Global).await;
+        let mut items: Vec<Value> = (0..4000)
+            .map(|i| json!({
+                "id": format!("server:web-{i}"), "kind": "server", "list": "exact",
+                "origin": {"kind": "device", "name": "web"}, "hosts": [], "present": false, "needs": [],
+                "create": {"object": "server", "peer_id": format!("web-{i}"), "hostname": format!("web-{i}"),
+                           "os_family": "linux", "addresses": []},
+            }))
+            .collect();
+        items[1]["present"] = json!(true);
+        items[2]["list"] = json!("approximated");
+        items.push(json!({"id": "other", "kind": "other", "list": "not_movable",
+                          "origin": {"kind": "sensor", "name": "x"}}));
+        let id = stored(&pool, paris, admin, json!(items)).await;
+
+        let expected = json!({"exact": 3999, "approximated": 1, "not_movable": 1, "present": 1, "to_create": 3999});
+        let (_, list) = call(&pool, "GET", "/api/imports", &cookie, None).await;
+        assert_eq!(list["imports"][0]["counts"], expected);
+        assert!(list["imports"][0].get("items").is_none());
+        let (_, run) = call(&pool, "GET", &format!("/api/imports/{id}"), &cookie, None).await;
+        assert_eq!(run["counts"], expected);
+        assert_eq!(run["items"].as_array().unwrap().len(), 4001);
+
+        let skip: Vec<String> = (3..4000).map(|i| format!("server:web-{i}")).collect();
+        let body = json!({"skip": skip});
+        assert!(body.to_string().len() > 64 * 1024);
+        let (status, run) = call(&pool, "POST", &format!("/api/imports/{id}/confirm"), &cookie, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{}", run["error"]);
+        assert_eq!(run["result"]["created"], json!({"server": 2}));
+        assert_eq!(run["result"]["skipped"], 3997);
+    }
+
+    /// Each dependency and window is compared with those the same
+    /// confirmation made before it.
+    #[sqlx::test]
+    async fn an_import_is_compared_with_what_it_just_created(pool: PgPool) {
+        let paris = site(&pool, "paris").await;
+        let (cookie, admin) = login(&pool, "alice", Role::Administrator, GrantScope::Global).await;
+        let item = |id: &str, create: Value| json!({
+            "id": id, "kind": create["object"], "list": "exact",
+            "origin": {"kind": "device", "name": id}, "create": create,
+        });
+        let server = |name: &str| item(name, json!({
+            "object": "server", "peer_id": name, "hostname": name, "os_family": "linux", "addresses": [],
+        }));
+        let behind = |id: &str, child: &str, parent: &str| item(id, json!({
+            "object": "dependency", "server": child, "parent": parent,
+        }));
+        let window = |id: &str| item(id, json!({
+            "object": "window", "servers": ["a"], "checks": [], "repeat": "daily", "every": 1,
+            "weekdays": [], "month_day": null, "month_week": null, "months": [],
+            "start_time": "03:00", "duration_minutes": 60, "time_zone": "UTC",
+            "starts_on": null, "ends_on": null, "reason": "Nightly",
+        }));
+        let items = json!([
+            server("a"), server("b"), server("c"), window("w1"), window("w2"),
+            behind("a-b", "a", "b"), behind("b-c", "b", "c"), behind("c-a", "c", "a"),
+        ]);
+        let id = stored(&pool, paris, admin, items).await;
+        let (status, run) = call(&pool, "POST", &format!("/api/imports/{id}/confirm"), &cookie, None).await;
+        assert_eq!(status, StatusCode::OK, "{run}");
+        assert_eq!(run["result"]["created"], json!({"server": 3, "window": 1, "dependency": 2}), "{run}");
+        assert_eq!(run["result"]["present"], 1);
+        assert_eq!(
+            run["result"]["failed"],
+            json!([{"item": "c-a", "error": "it would put something behind itself"}])
+        );
+    }
+
+    /// A check or threshold bumps the revision of what it is on, and of
+    /// nothing else.
+    #[sqlx::test]
+    async fn a_row_bumps_the_revision_of_its_own_server_site_or_tag(pool: PgPool) {
+        let paris = site(&pool, "paris").await;
+        let mut ids = Vec::new();
+        for name in ["a", "b"] {
+            let id: Uuid = sqlx::query_scalar(
+                "INSERT INTO servers (peer_id, site_id, hostname, os_family)
+                 VALUES ($1, $2, $1, 'linux') RETURNING id",
+            )
+            .bind(name)
+            .bind(paris)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            ids.push(id);
+        }
+        let tag: Uuid = sqlx::query_scalar("INSERT INTO tags (name) VALUES ('web') RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO server_tags (server_id, tag_id, by_hand) VALUES ($1, $2, true)")
+            .bind(ids[1])
+            .bind(tag)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // (site, a, b) for checks then thresholds.
+        let revisions = || async {
+            sqlx::query_as::<_, (i64, i64, i64, i64, i64, i64)>(
+                "SELECT si.sensor_revision, a.sensor_revision, b.sensor_revision,
+                        si.threshold_revision, a.threshold_revision, b.threshold_revision
+                 FROM sites si, servers a, servers b
+                 WHERE si.id = a.site_id AND a.peer_id = 'a' AND b.peer_id = 'b'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        };
+        let start = revisions().await;
+        for (owner, id, moved) in [
+            ("server_id", ids[0], [0, 1, 0]),
+            ("site_id", paris, [1, 1, 0]),
+            ("tag_id", tag, [1, 1, 1]),
+        ] {
+            // SQL-safe: the column is one of the constants above.
+            for sql in [
+                format!("INSERT INTO sensor_configs ({owner}, kind, name, interval_ms) VALUES ($1, 'cpu', 'cpu', 60000)"),
+                format!("INSERT INTO thresholds ({owner}, metric, comparison, critical) VALUES ($1, 'monitorflow_cpu_usage_ratio', '>', 1)"),
+            ] {
+                sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id).execute(&pool).await.unwrap();
+            }
+            let now = revisions().await;
+            assert_eq!([now.0 - start.0, now.1 - start.1, now.2 - start.2], moved, "checks, {owner}");
+            assert_eq!([now.3 - start.3, now.4 - start.4, now.5 - start.5], moved, "thresholds, {owner}");
+        }
+        for sql in ["DELETE FROM sensor_configs", "DELETE FROM thresholds"] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        let now = revisions().await;
+        assert_eq!([now.0 - start.0, now.1 - start.1, now.2 - start.2], [2, 2, 2]);
+        assert_eq!([now.3 - start.3, now.4 - start.4, now.5 - start.5], [2, 2, 2]);
     }
 
     #[sqlx::test]
