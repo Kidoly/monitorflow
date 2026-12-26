@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { setActiveLocale } from "@/i18n/locale";
 
 import type { ImportItem } from "./api";
-import { countsText, grouped, itemTitle, leftOut, noteText, originKind, toCreate } from "./imports";
+import { countsText, grouped, itemSearch, itemTitles, leftOut, noteText, originKind, toCreate } from "./imports";
 
 const item = (id: string, needs: string[] = [], extra: Partial<ImportItem> = {}): ImportItem => ({
   id,
@@ -37,6 +37,40 @@ describe("imports", () => {
     expect(noteText({ code: "web_password", args: { username: "monitor" }, text: "" })).toContain("le mot de passe de monitor");
   });
 
+  it("names an alert after the check of its own server, whatever the others have", () => {
+    const service = (server: string, unit: string) =>
+      item(`c-${server}`, [], { create: { object: "check", server, kind: "systemd", name: "service_app", interval_ms: 60000, params: { units: unit } } });
+    const alert = item("t", [], {
+      kind: "threshold",
+      create: {
+        object: "threshold",
+        server: "B",
+        metric: "monitorflow_service_app_active",
+        instance: null,
+        comparison: "<",
+        warning: null,
+        critical: 1,
+        duration_s: 60,
+        hysteresis: 0,
+      },
+    });
+    expect(itemTitles([service("a", "billing"), service("b", "shop"), alert])(alert)).toContain("shop");
+  });
+
+  it("finds items by title, name in the source, setting or server, every word of the query", () => {
+    const items = [
+      item("a", [], { origin: { kind: "sensor", name: "RDP" }, hosts: ["srv-01"] }),
+      item("b", [], { origin: { kind: "sensor", name: "Disk", detail: "C:\\ free" }, hosts: ["srv-02"] }),
+    ];
+    const search = itemSearch(items, itemTitles(items));
+    const ids = (query: string) => search(query).map((i) => i.id);
+    expect(ids("")).toEqual(["a", "b"]);
+    expect(ids("rdp SRV-01")).toEqual(["a"]);
+    expect(ids("c:\\")).toEqual(["b"]);
+    expect(ids("port 22")).toEqual(["a", "b"]);
+    expect(ids("rdp srv-02")).toEqual([]);
+  });
+
   it("titles what items create", () => {
     const threshold: ImportItem = item("t", [], {
       kind: "threshold",
@@ -53,13 +87,13 @@ describe("imports", () => {
       },
     });
     const checks = [item("c")];
-    expect(itemTitle(checks[0]!, checks)).toBe("Port 22");
-    expect(itemTitle(threshold, [threshold])).toMatch(/80%.*95%/);
+    expect(itemTitles(checks)(checks[0]!)).toBe("Port 22");
+    expect(itemTitles([threshold])(threshold)).toMatch(/80%.*95%/);
     const channel = item("ch", [], {
       kind: "channel",
       create: { object: "channel", kind: "email", settings: { to: ["ops@example.com"] }, has_secret: true, site_id: null },
     });
-    expect(itemTitle(channel, [])).toBe("Email to ops@example.com");
+    expect(itemTitles([])(channel)).toBe("Email to ops@example.com");
     const service = item("sv", [], {
       kind: "service",
       create: {
@@ -70,13 +104,13 @@ describe("imports", () => {
         members: [{ server: "web-01" }, { server: "db-01", check: { name: "port_5432", instance: "" } }],
       },
     });
-    expect(itemTitle(service, [])).toBe("Shop: up while at least 1 of web-01, db-01 port_5432 is, target 99.9%");
+    expect(itemTitles([])(service)).toBe("Shop: up while at least 1 of web-01, db-01 port_5432 is, target 99.9%");
     const dependency = item("dependency:app-01/port_443:sw-core", [], {
       kind: "dependency",
       hosts: ["app-01", "sw-core"],
       create: { object: "dependency", server: "app-01", check: { name: "port_443", instance: "" }, parent: "sw-core" },
     });
-    expect(itemTitle(dependency, [])).toBe("port_443 on app-01 depends on sw-core");
+    expect(itemTitles([])(dependency)).toBe("port_443 on app-01 depends on sw-core");
     const window = item("window:Patch", [], {
       kind: "window",
       create: {
@@ -86,7 +120,7 @@ describe("imports", () => {
         reason: "Patch night",
       },
     });
-    expect(itemTitle(window, [])).toBe(
+    expect(itemTitles([])(window)).toBe(
       "On the second Tuesday of every month, 22:00 to 02:00 the next day (Europe/Paris), service_nginx: Patch night",
     );
   });
@@ -100,12 +134,12 @@ describe("imports", () => {
           ports: [22], every, probe, has_snmp: true,
         },
       });
-    expect(itemTitle(scan("day", "central"), [])).toBe(
+    expect(itemTitles([])(scan("day", "central"))).toBe(
       "Office: 254 addresses, every day, from the central server",
     );
-    expect(itemTitle(scan(null, "relay-paris"), [])).toBe("Office: 254 addresses, when asked, from relay-paris");
+    expect(itemTitles([])(scan(null, "relay-paris"))).toBe("Office: 254 addresses, when asked, from relay-paris");
     setActiveLocale("fr");
-    expect(itemTitle(scan("day", "central"), [])).toBe(
+    expect(itemTitles([])(scan("day", "central"))).toBe(
       "Office\u00a0: 254 adresses, tous les jours, depuis le serveur central",
     );
   });
@@ -128,7 +162,7 @@ describe("imports", () => {
       hosts: ["web-01", "web-02"],
       create: { object: "tag", name: "Web", servers: ["web-01", "web-02"] },
     });
-    expect(itemTitle(tag, [])).toBe("Web");
+    expect(itemTitles([])(tag)).toBe("Web");
     expect(grouped([tag, item("s", [], { kind: "service" })], "exact").map((g) => g.kind)).toEqual(["service", "tag"]);
     expect(countsText({ tagged: 5, tag: 1, server: 2 })).toBe("2 servers, 1 tag, 5 tags on servers");
     expect(originKind("label")).toBe("Label");

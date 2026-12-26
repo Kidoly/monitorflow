@@ -63,28 +63,53 @@ export function originKind(kind: string): string {
   return text === key ? kind : text;
 }
 
-/** The checks an import creates, as the sensors that name their alerts. */
-function sensorsOf(items: ImportItem[]): EffectiveSensor[] {
-  return items.flatMap((item) =>
-    item.create?.object === "check"
-      ? [
-          {
-            origin: "server",
-            entry_id: null,
-            kind: item.create.kind,
-            name: item.create.name,
-            instance: "",
-            interval_ms: item.create.interval_ms,
-            timeout_ms: null,
-            params: item.create.params,
-          } as EffectiveSensor,
-        ]
-      : [],
-  );
+/** The checks an import creates, as the sensors that name their alerts, by server. */
+function sensorsByServer(items: ImportItem[]): Map<string, EffectiveSensor[]> {
+  const byServer = new Map<string, EffectiveSensor[]>();
+  for (const { create } of items) {
+    if (create?.object !== "check") continue;
+    const sensor = {
+      origin: "server",
+      entry_id: null,
+      kind: create.kind,
+      name: create.name,
+      instance: "",
+      interval_ms: create.interval_ms,
+      timeout_ms: null,
+      params: create.params,
+    } as EffectiveSensor;
+    const server = create.server.toLowerCase();
+    const known = byServer.get(server);
+    if (known) known.push(sensor);
+    else byServer.set(server, [sensor]);
+  }
+  return byServer;
 }
 
-/** One line saying what an item is, or creates. */
-export function itemTitle(item: ImportItem, items: ImportItem[]): string {
+/**
+ * The titles of `items`, each made once, when first asked: an import can
+ * have tens of thousands.
+ */
+export function itemTitles(items: ImportItem[]): (item: ImportItem) => string {
+  let sensors: Map<string, EffectiveSensor[]> | null = null;
+  const titles = new Map<string, string>();
+  return (item) => {
+    let title = titles.get(item.id);
+    if (title === undefined) {
+      const create = item.create;
+      const own =
+        create?.object === "threshold"
+          ? (sensors ??= sensorsByServer(items)).get(create.server.toLowerCase())
+          : undefined;
+      title = itemTitle(item, own ?? []);
+      titles.set(item.id, title);
+    }
+    return title;
+  };
+}
+
+/** One line saying what an item is, or creates; `sensors` are the checks the import creates on its server. */
+function itemTitle(item: ImportItem, sensors: EffectiveSensor[]): string {
   const create = item.create;
   if (!create) return item.origin.name;
   switch (create.object) {
@@ -123,7 +148,7 @@ export function itemTitle(item: ImportItem, items: ImportItem[]): string {
         conditions: create.conditions,
       } as const;
       return describeAlertRule(
-        shapeOf(sensorsOf(items), create.metric, create.instance),
+        shapeOf(sensors, create.metric, create.instance),
         rule,
       );
     }
@@ -236,16 +261,38 @@ export function grouped(
   items: ImportItem[],
   list: ImportList,
 ): { kind: string; items: ImportItem[] }[] {
-  const inList = items.filter((item) => item.list === list);
-  const kinds: string[] = [...KINDS];
-  for (const item of inList)
-    if (!kinds.includes(item.kind)) kinds.push(item.kind);
-  return kinds
-    .map((kind) => ({
-      kind,
-      items: inList.filter((item) => item.kind === kind),
-    }))
+  const byKind = new Map<string, ImportItem[]>(KINDS.map((kind) => [kind, []]));
+  for (const item of items) {
+    if (item.list !== list) continue;
+    const group = byKind.get(item.kind);
+    if (group) group.push(item);
+    else byKind.set(item.kind, [item]);
+  }
+  return [...byKind]
+    .map(([kind, group]) => ({ kind, items: group }))
     .filter((group) => group.items.length > 0);
+}
+
+/**
+ * Finds the items whose title, name in the source, setting or servers have
+ * every word of a query, in any case. What it reads of the items is put
+ * together once, at the first query.
+ */
+export function itemSearch(
+  items: ImportItem[],
+  titleOf: (item: ImportItem) => string,
+): (query: string) => ImportItem[] {
+  let texts: string[] | null = null;
+  return (query) => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return items;
+    const read = (texts ??= items.map((item) =>
+      [titleOf(item), item.origin.name, item.origin.detail ?? "", ...item.hosts]
+        .join("\n")
+        .toLowerCase(),
+    ));
+    return items.filter((_, i) => words.every((word) => read[i]!.includes(word)));
+  };
 }
 
 /** A group's heading: "Servers", "Checks", … */
