@@ -31,7 +31,7 @@ use super::send::{deliver, http_client, public_http_client, SendError};
 use super::silence::{self, Budget};
 use super::{channels, record_outcome, Channel, Coverage, Destination, Service};
 use crate::api::one_time::OneTimeToken;
-use crate::dependencies::{self, store::Streams, Hold, Holds};
+use crate::dependencies::{self, store::Streams, Hold, Holds, Node};
 use crate::grpc::Registry;
 
 /// Time between two looks at the outbox.
@@ -881,6 +881,10 @@ fn without_customer(event: &Event) -> Event {
     event
 }
 
+/// How late the engine may know of a parent that went down: it reads the
+/// holds every 5 seconds. Shorter than any check's interval.
+const ENGINE_LAG: SignedDuration = SignedDuration::from_secs(9);
+
 /// Settles the pending events of incidents a child opened behind a parent
 /// (ADR-0152), before they are claimed. An incident whose opening is still
 /// pending while a parent is down is marked hidden by the parent's
@@ -891,10 +895,10 @@ async fn behind_parents(
     db: &mut sqlx::PgConnection,
     holds: &Holds,
 ) -> Result<Vec<String>, sqlx::Error> {
-    type Line = (Uuid, Uuid, String, String, bool, bool);
+    type Line = (Uuid, Uuid, String, String, Timestamp, bool, bool);
     let pending: Vec<Line> = sqlx::query_as(
-        "SELECT i.id, i.server_id, i.metric, i.instance, i.hidden_by IS NOT NULL,
-                bool_or(o.event = 'incident.opened')
+        "SELECT i.id, i.server_id, i.metric, i.instance, i.opened_at,
+                i.hidden_by IS NOT NULL, bool_or(o.event = 'incident.opened')
          FROM notification_outbox o
          JOIN incidents i ON i.id::text = o.details #>> '{incident,id}'
          WHERE o.sent_at IS NULL AND o.held_at IS NULL
@@ -906,7 +910,7 @@ async fn behind_parents(
     .await?;
     let mut unsaid: Vec<String> = Vec::new();
     let mut waiting: Vec<String> = Vec::new();
-    for (id, server, metric, instance, hidden, opening) in pending {
+    for (id, server, metric, instance, opened_at, hidden, opening) in pending {
         if hidden {
             unsaid.push(id.to_string());
             continue;
@@ -914,7 +918,10 @@ async fn behind_parents(
         if !opening {
             continue;
         }
-        match holds.series(server, &metric, &instance) {
+        // The engine opens what a link holds only once it is disproved, or
+        // within a moment of the parent, before it knows of it.
+        let worked_at = opened_at - ENGINE_LAG;
+        match holds.series(server, &metric, &instance, Some(worked_at)) {
             Some(Hold::Unreachable { incident, .. }) if incident != id => {
                 sqlx::query(
                     "UPDATE incidents SET hidden_by = $2 WHERE id = $1 AND hidden_by IS NULL",
@@ -955,7 +962,7 @@ async fn still_failing(db: &mut sqlx::PgConnection, holds: &Holds) -> Result<(),
     .fetch_all(&mut *db)
     .await?;
     for (id, server, metric, instance) in hidden {
-        if holds.series(server, &metric, &instance).is_some() {
+        if holds.series(server, &metric, &instance, None).is_some() {
             continue;
         }
         let told = sqlx::query(
@@ -978,18 +985,32 @@ async fn still_failing(db: &mut sqlx::PgConnection, holds: &Holds) -> Result<(),
 }
 
 /// Adds to each opened incident of a parent that is down how many servers,
-/// devices and checks are behind it, as `incident.behind` (ADR-0152).
+/// devices and checks are behind it, as `incident.behind` (ADR-0152), and
+/// the other checks of its own server that fail with it, by name, as
+/// `incident.also_failing` (ADR-0249).
 fn count_behind(holds: &Holds, events: &mut [Event]) {
     for event in events.iter_mut().filter(|e| e.event == "incident.opened") {
         let Some(id) = silence::incident_of(event) else {
             continue;
         };
-        let behind = holds.behind_incident(id).len();
-        if behind == 0 {
+        let (own, behind): (Vec<Node>, Vec<Node>) = holds
+            .behind_incident(id)
+            .into_iter()
+            .partition(|n| holds.linked(n));
+        let Some(incident) = event.details["incident"].as_object_mut() else {
             continue;
+        };
+        if !behind.is_empty() {
+            incident.insert("behind".into(), behind.len().into());
         }
-        if let Some(incident) = event.details["incident"].as_object_mut() {
-            incident.insert("behind".into(), behind.into());
+        let mut names: Vec<String> = own
+            .iter()
+            .filter_map(|n| Some(n.check_ref()?.name))
+            .collect();
+        names.sort();
+        names.dedup();
+        if !names.is_empty() {
+            incident.insert("also_failing".into(), names.into());
         }
     }
 }

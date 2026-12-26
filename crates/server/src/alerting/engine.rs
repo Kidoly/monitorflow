@@ -30,6 +30,7 @@ use super::store::{AlertStore, Applied, IncidentStep, SeriesKey, ServerRules, St
 use super::summary::{bucket_width, derive, Need, Summary};
 use crate::dependencies::Holds;
 use crate::ingest::Series;
+use crate::sensor_config::DEFAULT_INTERVAL_MS;
 
 #[derive(Debug, Clone)]
 pub struct EngineSettings {
@@ -280,6 +281,29 @@ struct Tracked {
     state: SeriesState,
     /// The open incident's ID and peak value.
     incident: Option<(Uuid, f64)>,
+    /// When it was last known to be fine, on its samples' clock: what
+    /// disproves a link to a parent that was down by then (ADR-0249).
+    worked_at: Option<i64>,
+}
+
+impl Tracked {
+    /// Notes when the series was last fine, after it was judged at `at`,
+    /// or could not be. Without a sample that says so, as after a restart,
+    /// that is one interval before the first bad one.
+    fn saw(&mut self, at: i64, judged: bool, interval_ms: Option<u64>) {
+        if self.state.is_ok() {
+            if judged {
+                self.worked_at = Some(at);
+            }
+        } else if self.worked_at.is_none() {
+            let since = self.state.warning_since.into_iter();
+            let interval = i64::try_from(interval_ms.unwrap_or(DEFAULT_INTERVAL_MS)).unwrap_or(0);
+            self.worked_at = since
+                .chain(self.state.critical_since)
+                .min()
+                .map(|first| first - interval);
+        }
+    }
 }
 
 /// What the engine keeps of one series a richer rule reads.
@@ -469,6 +493,8 @@ impl Engine {
                         Counters::add(&self.out.counters.out_of_order);
                         break;
                     };
+                    let interval = server.intervals.of(&point.metric);
+                    tracked.saw(at, value.is_some(), interval);
                     if !self.record(peer, &key, rule, evaluation, at, value).await {
                         break;
                     }
@@ -876,6 +902,7 @@ impl Engine {
                     let tracked = Tracked {
                         state: s.state,
                         incident: s.incident,
+                        worked_at: None,
                     };
                     (s.key, tracked)
                 }));
@@ -1059,9 +1086,12 @@ impl Output {
         change: Change<'_>,
     ) -> bool {
         let mut event = change.transition;
+        let worked_at = tracked
+            .worked_at
+            .and_then(|ms| Timestamp::from_millisecond(ms).ok());
         let held = || {
             self.holds
-                .series(key.server_id, &key.metric, &key.instance)
+                .series(key.server_id, &key.metric, &key.instance, worked_at)
                 .is_some()
         };
         let incident = match (tracked.state.firing, tracked.incident, rule) {
