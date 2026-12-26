@@ -1,0 +1,35 @@
+# HashiCorp: Terraform, Vault, Consul, Nomad, Packer and the others.
+#
+# Repositories: https://www.hashicorp.com/official-packaging-guide and
+# https://rpm.releases.hashicorp.com/RHEL/hashicorp.repo.
+#
+# Key: "D55C 0D1A C78A 8D81 26CB 631C FC9C A96A CA02 6560", in force since the
+# rotation of 10 September 2026 (bulletin HCSEC-2026-33,
+# https://discuss.hashicorp.com/t/77734). HashiCorp's CI was attacked on 5
+# December 2026; its bulletin HCSEC-2026-64 of 17 December
+# (https://discuss.hashicorp.com/t/78844) found no sign that a signing key left
+# or that a package changed.
+vendor = "HashiCorp"
+docs = "https://www.hashicorp.com/official-packaging-guide"
+product = "HashiCorp"
+about = { en = "Terraform, Vault, Consul, Nomad and Packer", fr = "Terraform, Vault, Consul, Nomad et Packer" }
+
+[[template]]
+key = "hashicorp-apt"
+name = { en = "HashiCorp for Debian and Ubuntu", fr = "HashiCorp pour Debian et Ubuntu" }
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://apt.releases.hashicorp.com"
+suite = "{codename}"
+components = ["main"]
+key_url = "https://apt.releases.hashicorp.com/gpg"
+fingerprint = "D55C0D1AC78A8D8126CB631CFC9CA96ACA026560"
+
+[[template]]
+key = "hashicorp-rpm"
+name = { en = "HashiCorp for RHEL and derivatives", fr = "HashiCorp pour RHEL et dérivées" }
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://rpm.releases.hashicorp.com/RHEL/$releasever/$basearch/stable"
+key_url = "https://rpm.releases.hashicorp.com/gpg"
+fingerprint = "D55C0D1AC78A8D8126CB631CFC9CA96ACA026560"

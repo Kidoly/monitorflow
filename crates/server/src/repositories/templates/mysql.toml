@@ -12,7 +12,7 @@ about = { en = "MySQL Community database", fr = "Base de données MySQL Communit
 [[template]]
 key = "mysql-9.7-apt"
 name = { en = "MySQL 9.7 LTS for Debian and Ubuntu, amd64", fr = "MySQL 9.7 LTS pour Debian et Ubuntu, amd64" }
-product = "MySQL 9.7 LTS"
+product = "MySQL"
 family = "apt"
 on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
 url = "https://repo.mysql.com/apt/{os}"
@@ -25,7 +25,7 @@ fingerprint = "BCA43417C3B485DD128EC6D4B7B3B788A8D3785C"
 [[template]]
 key = "mysql-9.7-rpm"
 name = { en = "MySQL 9.7 LTS for RHEL and derivatives", fr = "MySQL 9.7 LTS pour RHEL et dérivées" }
-product = "MySQL 9.7 LTS"
+product = "MySQL"
 family = "dnf"
 on = ["el-10", "el-9", "centos-10", "centos-9"]
 url = "https://repo.mysql.com/yum/mysql-9.7-community/el/$releasever/$basearch"
@@ -35,7 +35,7 @@ fingerprint = "BCA43417C3B485DD128EC6D4B7B3B788A8D3785C"
 [[template]]
 key = "mysql-8.4-apt"
 name = { en = "MySQL 8.4 LTS for Debian and Ubuntu, amd64", fr = "MySQL 8.4 LTS pour Debian et Ubuntu, amd64" }
-product = "MySQL 8.4 LTS"
+product = "MySQL"
 family = "apt"
 on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
 url = "https://repo.mysql.com/apt/{os}"
@@ -48,7 +48,7 @@ fingerprint = "BCA43417C3B485DD128EC6D4B7B3B788A8D3785C"
 [[template]]
 key = "mysql-8.4-rpm"
 name = { en = "MySQL 8.4 LTS for RHEL and derivatives", fr = "MySQL 8.4 LTS pour RHEL et dérivées" }
-product = "MySQL 8.4 LTS"
+product = "MySQL"
 family = "dnf"
 on = ["el-10", "el-9", "centos-10", "centos-9"]
 url = "https://repo.mysql.com/yum/mysql-8.4-community/el/$releasever/$basearch"

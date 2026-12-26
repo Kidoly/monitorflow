@@ -1,0 +1,52 @@
+# Elastic: Elasticsearch, Kibana, Logstash, the Beats and Elastic Agent.
+#
+# Repositories and key ("4609 5ACC 8548 582C 1A26 99A9 D27D 666C D88E 42B4"):
+# https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-elasticsearch-with-debian-package
+# and .../install-elasticsearch-with-rpm.
+vendor = "Elastic"
+docs = "https://www.elastic.co/docs/deploy-manage/deploy/self-managed/installing-elasticsearch"
+about = { en = "Elasticsearch, Kibana, Logstash and Beats", fr = "Elasticsearch, Kibana, Logstash et Beats" }
+
+[[template]]
+key = "elastic-9.x-apt"
+name = { en = "Elastic 9.x for Debian and Ubuntu", fr = "Elastic 9.x pour Debian et Ubuntu" }
+product = "Elastic"
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://artifacts.elastic.co/packages/9.x/apt"
+suite = "stable"
+components = ["main"]
+key_url = "https://artifacts.elastic.co/GPG-KEY-elasticsearch"
+fingerprint = "46095ACC8548582C1A2699A9D27D666CD88E42B4"
+
+[[template]]
+key = "elastic-9.x-rpm"
+name = { en = "Elastic 9.x for RHEL and derivatives", fr = "Elastic 9.x pour RHEL et dérivées" }
+product = "Elastic"
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://artifacts.elastic.co/packages/9.x/yum"
+key_url = "https://artifacts.elastic.co/GPG-KEY-elasticsearch"
+fingerprint = "46095ACC8548582C1A2699A9D27D666CD88E42B4"
+
+[[template]]
+key = "elastic-8.x-apt"
+name = { en = "Elastic 8.x for Debian and Ubuntu", fr = "Elastic 8.x pour Debian et Ubuntu" }
+product = "Elastic"
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://artifacts.elastic.co/packages/8.x/apt"
+suite = "stable"
+components = ["main"]
+key_url = "https://artifacts.elastic.co/GPG-KEY-elasticsearch"
+fingerprint = "46095ACC8548582C1A2699A9D27D666CD88E42B4"
+
+[[template]]
+key = "elastic-8.x-rpm"
+name = { en = "Elastic 8.x for RHEL and derivatives", fr = "Elastic 8.x pour RHEL et dérivées" }
+product = "Elastic"
+family = "dnf"
+on = ["el-10", "el-9", "centos-10", "centos-9"]
+url = "https://artifacts.elastic.co/packages/8.x/yum"
+key_url = "https://artifacts.elastic.co/GPG-KEY-elasticsearch"
+fingerprint = "46095ACC8548582C1A2699A9D27D666CD88E42B4"
