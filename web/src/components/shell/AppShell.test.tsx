@@ -174,6 +174,7 @@ describe("AppShell", () => {
       "Incidents",
       "On call",
       "Linux mirrors",
+      "Package repositories",
       "Agent updates",
       "Campaigns",
       "Approvals",

@@ -194,6 +194,10 @@ export const LICENSE_PATH = "/settings/license/";
 
 /** Package mirrors and automatic updates stay under `/admin/`: they belong to Updates, not Settings. */
 export const MIRRORS_PATH = "/admin/mirrors/";
+/** Package repositories of any vendor (ADR-0238). */
+export const REPOSITORIES_PATH = "/repositories/";
+/** Adding one: the list of software, then its form (`?product=docker-ce`). */
+export const NEW_REPOSITORY_PATH = "/repositories/new/";
 /** Automatic agent and relay updates (ADR-0055). */
 export const AUTO_UPDATE_PATH = "/admin/updates/";
 
@@ -236,6 +240,16 @@ export function backupDownloadHref(name: string): string {
 /** Link to the page of the mirror `id`. */
 export function mirrorHref(id: string): string {
   return `/admin/mirrors/view/?id=${encodeURIComponent(id)}`;
+}
+
+/** Link to the form changing the repository `id`. */
+export function repositoryHref(id: string): string {
+  return `/repositories/edit/?id=${encodeURIComponent(id)}`;
+}
+
+/** The repositories, saying that `id` was just added. */
+export function addedRepositoryHref(id: string): string {
+  return `${REPOSITORIES_PATH}?added=${encodeURIComponent(id)}`;
 }
 
 /** Link to the page of the relay `id`. */

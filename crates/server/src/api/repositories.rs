@@ -264,7 +264,7 @@ impl From<StoreError> for ApiError {
     fn from(error: StoreError) -> Self {
         match error {
             StoreError::Invalid(invalid) => ApiError::Invalid(invalid.0),
-            StoreError::Taken(message) => ApiError::Conflict(message),
+            StoreError::Taken(message) => ApiError::NameTaken(message),
             StoreError::Secrets(e) => ApiError::Internal(e.to_string()),
             StoreError::Database(e) => ApiError::Database(e),
         }
@@ -437,7 +437,7 @@ pub async fn create(
         let mirror = mirror_store::create_in(&mut tx, &spec, keys, ("user", &actor))
             .await
             .map_err(|e| match e {
-                MirrorStoreError::Duplicate(_) => ApiError::Conflict(format!(
+                MirrorStoreError::Duplicate(_) => ApiError::NameTaken(format!(
                     "a mirror is named `{}`: choose another short name",
                     spec.name
                 )),

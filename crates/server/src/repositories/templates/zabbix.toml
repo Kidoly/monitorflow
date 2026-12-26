@@ -10,7 +10,7 @@
 # packages; arm64 has its own trees, added with the free form.
 vendor = "Zabbix"
 docs = "https://www.zabbix.com/download"
-product = "Zabbix 7.0"
+product = "Zabbix"
 about = { en = "Zabbix server, proxy and agent", fr = "Serveur, proxy et agent Zabbix" }
 # Zabbix gives no fingerprint: see above.
 fingerprint_published = false

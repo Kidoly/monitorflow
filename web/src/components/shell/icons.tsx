@@ -22,6 +22,8 @@ const PATHS = {
       <path d="M8 5v3l2 1" />
     </>
   ),
+  // A closed box: packages.
+  repositories: <path d="M2.5 5L8 2l5.5 3v6L8 14l-5.5-3zM2.5 5L8 8l5.5-3M8 8v6" />,
   // Stacked waves: a campaign rolls an update out in waves.
   campaigns: <path d="M8 2l6 3-6 3-6-3zM2 8l6 3 6-3M2 11l6 3 6-3" />,
   // Two turning arrows: updates that apply themselves.

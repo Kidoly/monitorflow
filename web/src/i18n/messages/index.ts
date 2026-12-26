@@ -42,6 +42,7 @@ import * as registry from "./registry";
 import * as remediation from "./remediation";
 import * as files from "./files";
 import * as remote from "./remote";
+import * as repositories from "./repositories";
 import * as reports from "./reports";
 import * as repositoriesOn from "./repositoriesOn";
 import * as rollback from "./rollback";
@@ -111,6 +112,7 @@ export const en = {
   services: services.en,
   files: files.en,
   remote: remote.en,
+  repositories: repositories.en,
   reports: reports.en,
   repositoriesOn: repositoriesOn.en,
   rollback: rollback.en,
@@ -178,6 +180,7 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   services: services.fr,
   files: files.fr,
   remote: remote.fr,
+  repositories: repositories.fr,
   reports: reports.fr,
   repositoriesOn: repositoriesOn.fr,
   rollback: rollback.fr,

@@ -60,6 +60,10 @@ pub enum ApiError {
         "The first request with this Idempotency-Key is still running. Try again in a moment."
     )]
     IdempotencyInProgress,
+    /// What is created would have the short name of another one; the
+    /// message says which.
+    #[error("{0}")]
+    NameTaken(String),
     /// A state-changing request without the CSRF header, or cross-site.
     #[error("cross-site request rejected")]
     CrossSite,
@@ -104,7 +108,7 @@ impl ApiError {
         match self {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::BadRequest | Self::Invalid(_) => StatusCode::BAD_REQUEST,
-            Self::Conflict(_) | Self::AlreadyResolved => StatusCode::CONFLICT,
+            Self::Conflict(_) | Self::NameTaken(_) | Self::AlreadyResolved => StatusCode::CONFLICT,
             Self::Gone(_) => StatusCode::GONE,
             Self::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
             Self::Unauthorized | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
@@ -131,6 +135,7 @@ impl ApiError {
             Self::BadRequest => "invalid_request",
             Self::Invalid(_) => "invalid",
             Self::Conflict(_) => "conflict",
+            Self::NameTaken(_) => "name_taken",
             Self::AlreadyResolved => "already_resolved",
             Self::Gone(_) => "gone",
             Self::TooManyRequests(_) => "rate_limited",
@@ -155,11 +160,12 @@ impl ApiError {
 }
 
 /// Every code [`ApiError::code`] can give, for the OpenAPI document.
-pub const CODES: [&str; 45] = [
+pub const CODES: [&str; 46] = [
     "invalid_request",
     "invalid",
     "not_found",
     "conflict",
+    "name_taken",
     "already_resolved",
     "gone",
     "unauthenticated",
@@ -277,6 +283,7 @@ mod tests {
             ApiError::Forbidden,
             ApiError::NoAccess,
             ApiError::KeyScope,
+            ApiError::NameTaken(String::new()),
             ApiError::IdempotencyKeyReused,
             ApiError::IdempotencyInProgress,
             ApiError::CrossSite,

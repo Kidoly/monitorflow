@@ -17,6 +17,7 @@ about = { en = "PostgreSQL database, every supported version", fr = "Base de don
 
 [[template]]
 key = "postgresql-pgdg-apt"
+product = "PostgreSQL"
 name = { en = "PostgreSQL (PGDG) for Debian and Ubuntu", fr = "PostgreSQL (PGDG) pour Debian et Ubuntu" }
 docs = "https://wiki.postgresql.org/wiki/Apt"
 family = "apt"
@@ -29,6 +30,7 @@ fingerprint = "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
 
 [[template]]
 key = "postgresql-pgdg-19-el"
+product = "PostgreSQL"
 name = { en = "PostgreSQL 19 (PGDG) for RHEL and derivatives, x86_64", fr = "PostgreSQL 19 (PGDG) pour RHEL et dérivées, x86_64" }
 docs = "https://yum.postgresql.org/repopackages/"
 family = "dnf"
@@ -41,6 +43,7 @@ note.fr = "Ajoutez aussi PostgreSQL commun (PGDG) : il contient les paquets dont
 
 [[template]]
 key = "postgresql-pgdg-18-el"
+product = "PostgreSQL"
 name = { en = "PostgreSQL 18 (PGDG) for RHEL and derivatives, x86_64", fr = "PostgreSQL 18 (PGDG) pour RHEL et dérivées, x86_64" }
 docs = "https://yum.postgresql.org/repopackages/"
 family = "dnf"
@@ -53,6 +56,7 @@ note.fr = "Ajoutez aussi PostgreSQL commun (PGDG) : il contient les paquets dont
 
 [[template]]
 key = "postgresql-pgdg-17-el"
+product = "PostgreSQL"
 name = { en = "PostgreSQL 17 (PGDG) for RHEL and derivatives, x86_64", fr = "PostgreSQL 17 (PGDG) pour RHEL et dérivées, x86_64" }
 docs = "https://yum.postgresql.org/repopackages/"
 family = "dnf"
@@ -65,6 +69,7 @@ note.fr = "Ajoutez aussi PostgreSQL commun (PGDG) : il contient les paquets dont
 
 [[template]]
 key = "postgresql-pgdg-common-el"
+product = "PostgreSQL"
 name = { en = "PostgreSQL common (PGDG) for RHEL and derivatives, x86_64", fr = "PostgreSQL commun (PGDG) pour RHEL et dérivées, x86_64" }
 docs = "https://yum.postgresql.org/repopackages/"
 family = "dnf"
