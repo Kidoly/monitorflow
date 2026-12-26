@@ -21,6 +21,15 @@ Repositories are on **Updates › Package repositories**, also reached with **Do
 
 It is named "Docker CE, Debian 13"; **Details** lets you change that. Servers on another release need their own repository: do it again for Ubuntu 24.04. On RHEL and its derivatives, one direct repository serves every release, and the form says which.
 
+## Install it on your servers
+
+Once the repository is added, MonitorFlow asks where to install it: choose a site or a server, then click **Install**. **Install on…** in the menu of its row does the same later.
+
+- A site gives it to all its servers that can use it, those added later included.
+- The list offers only the servers of its package format. Choose those of the distribution it is made for: Docker's repository for Debian 13 is not the one for Ubuntu 24.04.
+
+**See where it stands** opens the server or the site, whose **Additional repositories** say whether it is in place. [How to put a package repository on your servers](put-repositories-on-servers.md) explains each state, what is written on the server and how to remove it.
+
 ## Example: GitLab
 
 Choose **GitLab CE**, **GitLab EE** or **GitLab Runner**, then the distribution. GitLab signs its apt and dnf packages with different keys: MonitorFlow reads the right one.

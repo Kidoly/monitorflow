@@ -21,6 +21,7 @@ import { NEW_REPOSITORY_PATH, mirrorHref, repositoryHref } from "@/lib/routes";
 import { usePolledData } from "@/lib/usePolledData";
 
 import { NoRepositories } from "./fields";
+import { InstallOn, type Sent } from "./InstallOn";
 import styles from "./Repositories.module.css";
 
 const RUN_TONES = { succeeded: "ok", running: "info", failed: "bad", never: "neutral" } satisfies Record<string, Tone>;
@@ -49,7 +50,12 @@ function RepositoryList({ me }: { me: Me }) {
   const [removing, setRemoving] = useState<string | null>(null);
   const params = useSearchParams();
   const search = (params.get("q") ?? "").trim().toLowerCase();
-  const added = data?.repositories.find((r) => r.id === params.get("added"));
+  const addedId = params.get("added");
+  const added = data?.repositories.find((r) => r.id === addedId);
+  // One just added goes on with where to install it.
+  const [installing, setInstalling] = useState<string | null>(addedId);
+  const toInstall = data?.repositories.find((r) => r.id === installing);
+  const [sent, setSent] = useState<Sent | null>(null);
   const addButton = (
     <ButtonLink variant="k" href={NEW_REPOSITORY_PATH}>
       <span aria-hidden="true">+</span> {t("repositories.add")}
@@ -118,25 +124,59 @@ function RepositoryList({ me }: { me: Me }) {
   }
 
   const rows = data.repositories.filter((r) => `${r.name} ${sourceText(r)}`.toLowerCase().includes(search));
+  /** One form at a time. */
+  const open = (which: (id: string) => void, id: string) => {
+    setInstalling(null);
+    setRemoving(null);
+    setSent(null);
+    which(id);
+  };
   const items = (r: Repository): RowMenuItem[] => [
+    { label: t("repositories.install.action"), onSelect: () => open(setInstalling, r.id) },
+    ...(changesRepository(me, r) ? changing(r) : []),
+  ];
+  const changing = (r: Repository): RowMenuItem[] => [
     { label: t("repositories.change"), href: repositoryHref(r.id) },
     ...(mirrors?.some((m) => m.id === r.mirror_id) ? [{ label: t("repositories.openMirror"), href: mirrorHref(r.mirror_id!) }] : []),
-    { label: t("repositories.remove"), onSelect: () => setRemoving(r.id), danger: true },
+    { label: t("repositories.remove"), onSelect: () => open(setRemoving, r.id), danger: true },
   ];
 
   return (
     <Page>
       {header}
       {stale && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
-      {added && (
+      {sent ? (
         <Banner tone="ok" role="status">
-          {t("repositories.added", { name: added.name })} {t("repositories.added.notYet")}
+          <div className={styles.sent}>
+            {t("repositories.install.done", { name: sent.repository, place: sent.place })}
+            <ButtonLink size="small" href={sent.href}>
+              {t("repositories.install.follow")}
+            </ButtonLink>
+          </div>
         </Banner>
+      ) : (
+        added && (
+          <Banner tone="ok" role="status">
+            {t("repositories.added", { name: added.name })} {installing === added.id && t("repositories.added.next")}
+          </Banner>
+        )
       )}
       {data.repositories.length === 0 ? (
         <EmptyState title={t("repositories.empty.title")} actions={addButton}>{t("repositories.empty.text")}</EmptyState>
       ) : (
         <>
+          {toInstall && (
+            <InstallOn
+              key={toInstall.id}
+              me={me}
+              repository={toInstall}
+              onCancel={() => setInstalling(null)}
+              onDone={(place) => {
+                setInstalling(null);
+                setSent(place);
+              }}
+            />
+          )}
           <FilterBar
             label={t("repositories.search")}
             filters={[]}
@@ -150,9 +190,7 @@ function RepositoryList({ me }: { me: Me }) {
               columns={columns}
               rows={rows}
               rowKey={(r) => r.id}
-              rowActions={(r) =>
-                changesRepository(me, r) && <RowMenu label={t("repositories.actions", { name: r.name })} items={items(r)} />
-              }
+              rowActions={(r) => <RowMenu label={t("repositories.actions", { name: r.name })} items={items(r)} />}
               rowDetail={(r) =>
                 removing === r.id && (
                   <InlineConfirm

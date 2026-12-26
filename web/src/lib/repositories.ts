@@ -2,13 +2,32 @@
 
 import { activeLocale } from "@/i18n/locale";
 
-import type { Me, Repository, RepositoryDelivery, RepositoryTemplate, TemplateRelease } from "./api";
+import type { Me, Repository, RepositoryDelivery, RepositoryTemplate, Server, Site, TemplateRelease } from "./api";
 import { administersCustomer, administersEverything } from "./me";
 import { upstreamText } from "./mirrors";
+import { runsAgent } from "./serverState";
 
 /** Whether `me` changes and removes `repository`: a mirrored one is shared by every customer. UX only: the API decides. */
 export function changesRepository(me: Me | null, repository: Repository): boolean {
   return repository.customer_id === null ? administersEverything(me) : administersCustomer(me, repository.customer_id);
+}
+
+/**
+ * The sites and servers `me` can give `repository` to: those of its
+ * customer, or of every customer for a mirrored one, and only servers of
+ * its package format. A site without one is left out. UX only: the API
+ * decides.
+ */
+export function placesFor(me: Me | null, repository: Repository, sites: readonly Site[], servers: readonly Server[]) {
+  const mine = (p: { customer_id: string }) =>
+    (repository.customer_id === null || repository.customer_id === p.customer_id) && administersCustomer(me, p.customer_id);
+  const family = repository.family === "apt" ? "debian" : "rhel";
+  const able = servers.filter((s) => mine(s) && runsAgent(s) && !s.revoked_at && s.package_updates !== false && s.os_family === family);
+  const withOne = new Set(able.map((s) => s.site_id));
+  return {
+    sites: sites.filter((s) => withOne.has(s.id)).sort((a, b) => a.name.localeCompare(b.name)),
+    servers: able.sort((a, b) => a.hostname.localeCompare(b.hostname)),
+  };
 }
 
 /** "9DC8 5822 9FC7 DD38…": groups of four digits, as vendors print fingerprints. */
