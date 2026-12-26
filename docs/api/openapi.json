@@ -50350,7 +50350,7 @@
           "sensors"
         ],
         "summary": "Read the recent values of a server's sensors",
-        "description": "Every sensor the server runs (its effective configuration), each with the metric that stands for it (for an application check, its template's `primary`, with a series per container or node when it is `per` one) and, per instance seen, a sparkline of the last hour (30 points, one every two minutes, each the worst value of its step: the highest for usage, the lowest for what is left or up), the last value and its time. `reason` says why a sensor has no series at all (\"No data yet\") or why an instance's last sample is late (\"No data for 5 minutes\"). For other ranges or metrics, use the metric queries.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
+        "description": "Every sensor the server runs (its effective configuration), each with the metric that stands for it (for an application check, its template's `primary`, with a series per container or node when it is `per` one) and, per instance seen, a sparkline of the last hour (30 points, one every two minutes, each the worst value of its step: the highest for usage, the lowest for what is left or up), the last value and its time. `reason` says why a sensor has no series at all (\"No data yet\") or why an instance's last sample is late (\"No data for 5 minutes\"). `failing` is true when the check does not work, and the sensor's `reason` then says why, in the agent's words: it refused the check, a permanent error stopped it, or its readings keep failing. An older agent does not report the last kind; its check is `failing` once it has had no value for three intervals, and at least five minutes, while others have. For other ranges or metrics, use the metric queries.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
         "operationId": "sensor_values",
         "parameters": [
           {
@@ -50376,6 +50376,7 @@
                   "end": 1763294400,
                   "sensors": [
                     {
+                      "failing": false,
                       "instance": "",
                       "metric": "monitorflow_cpu_usage_ratio",
                       "name": "cpu",
@@ -50400,6 +50401,7 @@
                       ]
                     },
                     {
+                      "failing": false,
                       "instance": "",
                       "metric": "monitorflow_port_5432_up",
                       "name": "port_5432",
@@ -50424,6 +50426,7 @@
                       ]
                     },
                     {
+                      "failing": false,
                       "instance": "",
                       "metric": "monitorflow_service_nginx_active",
                       "name": "service_nginx",
@@ -50431,6 +50434,15 @@
                       "series": []
                     },
                     {
+                      "failing": true,
+                      "instance": "",
+                      "metric": "monitorflow_backup_status",
+                      "name": "backup",
+                      "reason": "stopped by a permanent error: the script is not executable",
+                      "series": []
+                    },
+                    {
+                      "failing": false,
                       "instance": "",
                       "metric": "monitorflow_docker_container_running",
                       "name": "docker",
@@ -89700,9 +89712,14 @@
           "name",
           "instance",
           "metric",
-          "series"
+          "series",
+          "failing"
         ],
         "properties": {
+          "failing": {
+            "type": "boolean",
+            "description": "The check does not work: its agent says it cannot run or read it,\nor sends other checks' values and never one of this one."
+          },
           "instance": {
             "type": "string",
             "description": "`\"\"` when the sensor is not limited to one instance."
@@ -89719,7 +89736,7 @@
               "string",
               "null"
             ],
-            "description": "Why there is no series at all: \"No data yet\"."
+            "description": "Why there is no series at all: \"No data yet\"; while `failing`, what\nis wrong, even with a series."
           },
           "series": {
             "type": "array",

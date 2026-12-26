@@ -67,23 +67,29 @@ stands for it (for an application check, its template's `primary`, with a series
 it is `per` one) and, per instance seen, a sparkline of the last hour (30 points, one every two minutes, each the \
 worst value of its step: the highest for usage, the lowest for what is left or up), the last value and its \
 time. `reason` says why a sensor has no series at all (\"No data yet\") or why an instance's last sample is \
-late (\"No data for 5 minutes\"). For other ranges or metrics, use the metric queries.\n\n\
+late (\"No data for 5 minutes\"). `failing` is true when the check does not work, and the sensor's `reason` \
+then says why, in the agent's words: it refused the check, a permanent error stopped it, or its readings \
+keep failing. An older agent does not report the last kind; its check is `failing` once it has had \
+no value for three intervals, and at least five minutes, while others have. For other ranges or metrics, use the metric queries.\n\n\
 **Who**: any role on the server's site. **Area**: `servers`.",
     params(("id" = uuid::Uuid, Path, description = "The server")),
     responses(
         (status = 200, description = "The sensors and their values", body = sensor_values::SensorValues,
             example = json!({"start": 1_763_290_800, "end": 1_763_294_400, "step": 120, "sensors": [
-                {"name": "cpu", "instance": "", "metric": "monitorflow_cpu_usage_ratio", "reason": null,
+                {"name": "cpu", "instance": "", "metric": "monitorflow_cpu_usage_ratio", "reason": null, "failing": false,
                  "series": [{"instance": "total", "points": [[1_763_290_800, 0.12], [1_763_290_920, 0.31]],
                              "last_value": 0.18, "last_at": "2026-11-16T12:39:40Z", "reason": null}]},
-                {"name": "port_5432", "instance": "", "metric": "monitorflow_port_5432_up", "reason": null,
+                {"name": "port_5432", "instance": "", "metric": "monitorflow_port_5432_up", "reason": null, "failing": false,
                  "series": [{"instance": "127.0.0.1:5432", "points": [[1_763_290_800, 1.0], [1_763_290_920, null]],
                              "last_value": 1.0, "last_at": "2026-11-16T12:34:12Z",
                              "reason": "No data for 5 minutes"}]},
                 {"name": "service_nginx", "instance": "", "metric": "monitorflow_service_nginx_active",
-                 "reason": "No data yet", "series": []},
+                 "reason": "No data yet", "failing": false, "series": []},
+                {"name": "backup", "instance": "", "metric": "monitorflow_backup_status",
+                 "reason": "stopped by a permanent error: the script is not executable", "failing": true,
+                 "series": []},
                 {"name": "docker", "instance": "", "metric": "monitorflow_docker_container_running",
-                 "reason": null,
+                 "reason": null, "failing": false,
                  "series": [{"instance": "web", "points": [[1_763_290_800, 1.0], [1_763_290_920, 1.0]],
                              "last_value": 1.0, "last_at": "2026-11-16T12:39:52Z", "reason": null}]}
             ]})),

@@ -66,7 +66,7 @@ Ensuite, dans l’interface web :
 
 Un plugin empaqueté fonctionne aussi. L’entrée « Mises à jour en attente (check_apt) » du catalogue demande d’abord de lier `check_apt` dans le dossier : `ln -s /usr/lib/nagios/plugins/check_apt /etc/monitorflow/scripts.d/`. Liez les plugins un par un, jamais tout le dossier.
 
-Si la ligne du contrôle reste sur « En attente d’une première valeur », l’agent a refusé le script : absent, modifiable par d’autres, ou sans ligne `#!`. `sensors probe` donne la raison. Corrigez-le sur le serveur : l’agent réessaie dans les 5 minutes.
+Si la ligne du contrôle indique « Ne fonctionne pas », l’agent a refusé le script : absent, modifiable par d’autres, ou sans ligne `#!`. La raison est sous le nom du contrôle, et `sensors probe` la donne aussi. Corrigez-le sur le serveur : l’agent réessaie dans les 5 minutes.
 
 ## Modifier l’alerte
 

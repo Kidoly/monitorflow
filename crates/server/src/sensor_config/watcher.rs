@@ -16,15 +16,15 @@ use monitorflow_common::tls::PeerRole;
 use tokio::sync::mpsc;
 use tokio::time::{interval, timeout, MissedTickBehavior};
 
-use super::{Resolved, SensorConfigStore};
+use super::{Applied, Resolved, SensorConfigStore};
 use crate::grpc::Registry;
 
-/// Acknowledgements wait in a map, the latest revision per agent, so none
+/// Acknowledgements wait in a map, the latest per agent, so none
 /// is ever dropped and the map never holds more than the fleet: a queue of
 /// 1,024 dropped most of a 1,600-agent site's acknowledgements, and one of
 /// 16,384 those of a 20,000-agent site (docs/load-test.md). A channel of
 /// one wakes the watcher.
-type Acks = Arc<Mutex<HashMap<String, u64>>>;
+type Acks = Arc<Mutex<HashMap<String, Applied>>>;
 
 /// Most acknowledgements in one statement.
 const ACK_BATCH: usize = 2_000;
@@ -78,15 +78,17 @@ impl SensorConfigs {
         self.store.load(peer_id).await
     }
 
-    /// Queues the revision acknowledged by `peer_id` for writing.
-    pub fn applied(&self, peer_id: &str, revision: u64) {
-        lock(&self.acks).insert(peer_id.to_owned(), revision);
+    /// Queues what `peer_id` acknowledged for writing.
+    pub fn applied(&self, peer_id: &str, applied: Applied) {
+        lock(&self.acks).insert(peer_id.to_owned(), applied);
         // Full: a wake is pending already, and takes this one too.
         let _ = self.wake.try_send(());
     }
 }
 
-fn lock(acks: &Mutex<HashMap<String, u64>>) -> std::sync::MutexGuard<'_, HashMap<String, u64>> {
+fn lock(
+    acks: &Mutex<HashMap<String, Applied>>,
+) -> std::sync::MutexGuard<'_, HashMap<String, Applied>> {
     // Inserts and takes only: a panic leaves the map consistent.
     acks.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -98,7 +100,7 @@ struct Watcher {
     acks: Acks,
     woken: mpsc::Receiver<()>,
     /// Acknowledgements not written yet, latest per agent.
-    pending: HashMap<String, u64>,
+    pending: HashMap<String, Applied>,
 }
 
 impl Watcher {
@@ -124,12 +126,15 @@ impl Watcher {
     }
 
     async fn record(&mut self) {
-        let pending: Vec<(String, u64)> = std::mem::take(&mut self.pending).into_iter().collect();
+        let pending: Vec<(String, Applied)> =
+            std::mem::take(&mut self.pending).into_iter().collect();
         for batch in pending.chunks(ACK_BATCH) {
             if let Err(error) = self.store.record_applied_many(batch).await {
                 tracing::warn!(agents = batch.len(), %error, "could not record the applied sensor configurations; will retry");
-                for (id, revision) in batch {
-                    self.pending.entry(id.clone()).or_insert(*revision);
+                for (id, applied) in batch {
+                    self.pending
+                        .entry(id.clone())
+                        .or_insert_with(|| applied.clone());
                 }
             }
         }
