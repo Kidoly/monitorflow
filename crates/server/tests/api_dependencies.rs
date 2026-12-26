@@ -402,6 +402,87 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn a_link_says_why_it_is_there_and_stays_undone(pool: PgPool) {
+        let f = fleet(&pool).await;
+        let admin = session(&pool, "alice", Role::Administrator).await;
+        let viewer = session(&pool, "vera", Role::Viewer).await;
+        for name in ["service_nginx", "port_80"] {
+            sqlx::query(
+                "INSERT INTO sensor_configs (server_id, kind, name, interval_ms)
+                 VALUES ($1, 'port', $2, 60000)",
+            )
+            .bind(f.web)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO dependencies (server_id, check_name, parent_server_id, parent_check_name, reason)
+             VALUES ($1, 'port_80', $1, 'service_nginx', 'same_service') RETURNING id",
+        )
+        .bind(f.web)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let uri = format!("/api/servers/{}/dependencies", f.web);
+        let (_, page) = call(&pool, &viewer, "GET", &uri, None).await;
+        let link = page["parents"].as_array().unwrap().iter().find(|d| d["id"] == json!(id)).unwrap();
+        assert_eq!(link["reason"], "same_service");
+        assert_eq!(link["automatic"], false);
+        assert_eq!(link["can_change"], false);
+
+        // The service's incident names the port, which fails with it.
+        let incident: Uuid = sqlx::query_scalar(
+            "INSERT INTO incidents (server_id, metric, instance, severity, opened_at, last_value,
+                                    last_value_at, peak_value, threshold)
+             VALUES ($1, 'monitorflow_service_nginx_active', 'nginx.service', 'critical', now(), 0,
+                     now(), 0, '{}') RETURNING id",
+        )
+        .bind(f.web)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let of = format!("/api/incidents/{incident}");
+        let (_, detail) = call(&pool, &viewer, "GET", &of, None).await;
+        assert_eq!(detail["also_failing"], json!([]), "{detail}");
+        sqlx::query(
+            "INSERT INTO alert_states (server_id, metric, instance, critical_since, last_sample_at)
+             VALUES ($1, 'monitorflow_port_80_up', '127.0.0.1:80', now(), now())",
+        )
+        .bind(f.web)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (_, detail) = call(&pool, &viewer, "GET", &of, None).await;
+        assert_eq!(detail["also_failing"][0]["check"]["name"], "port_80", "{detail}");
+        assert_eq!(detail["hides"], json!([]));
+
+        // Undone, it is remembered; set by hand, it is a person's.
+        let one = format!("/api/dependencies/{id}");
+        assert_eq!(call(&pool, &viewer, "DELETE", &one, None).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call(&pool, &admin, "DELETE", &one, None).await.0, StatusCode::NO_CONTENT);
+        let refused = || async {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM dependency_refusals
+                 WHERE server_id = $1 AND check_name = 'port_80' AND parent_check_name = 'service_nginx'
+                   AND refused_by IS NOT NULL",
+            )
+            .bind(f.web)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        };
+        assert_eq!(refused().await, 1);
+        let body = json!({"parent": {"server_id": f.web, "check": {"name": "service_nginx"}},
+                          "children": [{"server_id": f.web, "check": {"name": "port_80"}}]});
+        let (status, made) = call(&pool, &admin, "POST", "/api/dependencies", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        assert_eq!(made["dependencies"][0]["reason"], Value::Null);
+        assert_eq!(refused().await, 0);
+    }
+
+    #[sqlx::test]
     async fn a_key_does_all_of_it_through_v1(pool: PgPool) {
         let f = fleet(&pool).await;
         let admin = session(&pool, "alice", Role::Administrator).await;

@@ -353,3 +353,16 @@ fn every_rule_runs_listed_commands_only() {
         );
     }
 }
+
+#[test]
+fn a_service_may_listen_on_the_ports_its_rule_names() {
+    let on = |service: &str, port| may_listen(rules(), System::Linux, service, port);
+    assert!(on("nginx.service", 443));
+    assert!(on("nginx", 80));
+    assert!(on("postgresql@16-main.service", 5432));
+    assert!(!on("nginx.service", 5432));
+    // `web` names port 80 for servers it does not recognise.
+    assert!(!on("custom.service", 80));
+    assert!(may_listen(rules(), System::Windows, "w3svc", 80));
+    assert!(!may_listen(rules(), System::Linux, "w3svc", 80));
+}

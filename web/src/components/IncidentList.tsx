@@ -11,7 +11,7 @@ import { administersEverything, modifiesSite, multiCustomer, multiSite, useMe } 
 import { NOTIFICATIONS_PATH, incidentPageHref, incidentPeerHref, incidentsHref } from "@/lib/routes";
 import { type Scope, scopedHref, useScope } from "@/lib/scope";
 import { incidentValue } from "@/lib/rules";
-import { seriesTitle, sensorOf } from "@/lib/sensors";
+import { sensorOf } from "@/lib/sensors";
 import { RowMenu } from "@/components/ui/RowMenu";
 import { type Selection, oncePer, useBulkRunner, useSelection } from "@/lib/bulk";
 import { usePolledData } from "@/lib/usePolledData";
@@ -82,7 +82,7 @@ type Item = { kind: "row"; incident: Incident } | { kind: "group"; key: string; 
 
 /** The kind of check an incident is about, without its instance: "Disk used", "Offline". */
 const kindOf = (i: Incident) => (isOffline(i) ? "offline" : i.metric);
-const kindName = (i: Incident) => (isOffline(i) ? t("incidents.offline") : seriesTitle(undefined, i.metric, ""));
+const kindName = (i: Incident) => incidentTitle({ metric: i.metric, instance: "", check: i.check });
 
 /**
  * A short section lists its incidents one by one; a long one gathers

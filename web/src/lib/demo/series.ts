@@ -101,6 +101,7 @@ function diskBusy(server: DemoServer, t: number): number {
 /** Whether the service is running at `t`. */
 function serviceActive(server: DemoServer, service: string, t: number): number {
   if (server.hostname === "files-01" && service === "DFSR" && since(t, 38) > 0) return 0;
+  if (server.hostname === "web-04" && service === "nginx.service" && since(t, 9) > 0) return 0;
   return 1;
 }
 
@@ -166,6 +167,7 @@ export function valueAt(server: DemoServer, metric: string, instance: string, t:
     case "services_active":
       return serviceActive(server, instance, t);
     case "port_up":
+      return serviceActive(server, "nginx.service", t);
     case "docker_up":
     case "docker_container_running":
       return 1;

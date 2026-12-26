@@ -119,7 +119,7 @@ const SPECS: Spec[] = [
   { hostname: "web-01", os: "debian12", role: "web", services: ["nginx.service", "php8.2-fpm.service"], load: 0.35 },
   { hostname: "web-02", os: "debian12", role: "web", services: ["nginx.service", "php8.2-fpm.service"], load: 0.33 },
   { hostname: "web-03", os: "debian12", role: "web", services: ["nginx.service", "php8.2-fpm.service"], load: 0.62, state: "warning" },
-  { hostname: "web-04", os: "debian12", role: "web", services: ["nginx.service", "php8.2-fpm.service"], load: 0.3 },
+  { hostname: "web-04", os: "debian12", role: "web", services: ["nginx.service", "php8.2-fpm.service"], load: 0.3, state: "critical" },
   { hostname: "proxy-01", os: "debian12", role: "proxy", services: ["haproxy.service"], load: 0.25 },
   { hostname: "proxy-02", os: "debian12", role: "proxy", services: ["haproxy.service"], load: 0.22 },
   { hostname: "db-01", os: "debian12", role: "db", services: ["postgresql@16-main.service"], load: 0.45, disks: ["/", "/var/lib/postgresql"] },

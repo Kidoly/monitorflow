@@ -27,10 +27,10 @@ import {
   eventSummary,
 } from "@/lib/remediation";
 import { t } from "@/i18n";
+import { incidentTitle } from "@/lib/incidents";
 import { auditHref, incidentsHref, serverHref } from "@/lib/routes";
 import { administersEverything, useMe, useMultiSite } from "@/lib/me";
 import { scopedHref, useScope } from "@/lib/scope";
-import { seriesTitle } from "@/lib/sensors";
 import { usePolledData } from "@/lib/usePolledData";
 import { ButtonLink } from "@/components/ui/Button";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
@@ -182,7 +182,7 @@ export function RemediationAudit({ filters }: { filters: AuditFilters }) {
             <>
               {severalSites && `${e.site_name} · `}
               <Link href={scopedHref(auditHref({ incident: e.incident_id }), scope)} title={t("remediation.audit.onlyThis")}>
-                {t("remediation.audit.eventOf", { title: seriesTitle(undefined, e.metric, e.instance), seq: String(e.seq) })}
+                {t("remediation.audit.eventOf", { title: incidentTitle(e), seq: String(e.seq) })}
               </Link>
             </>
           }
@@ -213,7 +213,7 @@ export function RemediationAudit({ filters }: { filters: AuditFilters }) {
           <Banner tone={incident.chain.valid ? "ok" : "bad"}>
             <strong>
               {t("remediation.audit.on", {
-                title: seriesTitle(undefined, incident.metric, incident.instance),
+                title: incidentTitle(incident),
                 hostname: incident.hostname,
               })}
             </strong>{" "}

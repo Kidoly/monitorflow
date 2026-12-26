@@ -46,6 +46,12 @@ Procédez de même pour les deux contrôles de port et « Erreurs critiques de 
 
 Dans l’onglet « Capteurs », ouvrez le menu de la ligne et choisissez « Modifier ». « Alerte » choisit critique ou avertissement, « Pendant au moins » le nombre de minutes que doit durer le problème (`0` alerte dès la première mauvaise valeur), et « Appliquer à » ce serveur seul ou tous ceux du site. Pour un site, utilisez « Quand alerter » sur sa page « Alertes et contrôles ».
 
+## Une seule alerte quand nginx s’arrête
+
+Quand nginx s’arrête, ses ports et son site échouent aussi. MonitorFlow relie ces contrôles quand l’agent voit que c’est bien nginx qui écoute le port : seul l’incident du service s’ouvre, et il nomme les autres contrôles en échec, « port_80 and http fail with it ». Un port qui se ferme alors que nginx tourne garde sa propre alerte. Si un autre serveur web ou un proxy tourne sur la même machine, MonitorFlow ne devine pas et garde des incidents séparés.
+
+Les liens sont dans l’onglet « Dépend de » du serveur, avec la mention « par MonitorFlow ». Choisissez « Retirer » dans le menu d’une ligne pour retrouver des alertes séparées.
+
 ## Où part l’alerte
 
 Chaque alerte s’affiche dans « Supervision › Incidents » et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site ; « Envoyer un test » le vérifie. Si nginx tombe sur plusieurs serveurs à la fois, un seul message part. Une alerte critique que personne ne prend en charge dans les 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
@@ -53,7 +59,7 @@ Chaque alerte s’affiche dans « Supervision › Incidents » et sur la page 
 ## Quand l’alerte se déclenche
 
 ```
-Critical: service_nginx_active nginx.service is 0 on web-1 (paris)
+Critical: service_nginx_active nginx.service is 0 on web-1 (paris); port_80 and port_443 fail with it
 Critical: port_443_up is 0 on web-1 (paris)
 Warning: log_error_matches is 3 on web-1 (paris)
 ```

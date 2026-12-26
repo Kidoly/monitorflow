@@ -8657,7 +8657,7 @@
           "alerts"
         ],
         "summary": "List dependencies",
-        "description": "What is behind what, among the servers, devices and relays the key reads. A dependency says that a child (a server, a device, or one of its checks) is behind a parent (a server, a device, a relay, or one check such as an uplink ping). While a parent is down, what is behind it opens no incident of its own and notifies nobody: it is unreachable, and the parent's incident speaks for it. Children are judged again 2 minutes after the parent's incident resolves.\n\nA parent is down while its offline incident is open (a server's agent, a relay), while a ping check of it has a critical incident open (a server or device), or, for a check, while that check has a critical incident open.\n\nThis lists the dependencies people set; the automatic ones (a server behind its relay, a check behind the relay that runs it) are in `GET /api/v1/servers/{id}/dependencies`.\n\n**Who**: any role. **Area**: `alerts`.\n\n**Filter**: `server_id` for those whose child or parent is that server or device or one of its checks, `relay_id` for those behind that relay. Unknown parameters are 400.",
+        "description": "What is behind what, among the servers, devices and relays the key reads. A dependency says that a child (a server, a device, or one of its checks) is behind a parent (a server, a device, a relay, or one check such as an uplink ping). While a parent is down, what is behind it opens no incident of its own and notifies nobody: it is unreachable, and the parent's incident speaks for it. Children are judged again 2 minutes after the parent's incident resolves.\n\nA parent is down while its offline incident is open (a server's agent, a relay), while a ping check of it has a critical incident open (a server or device), or, for a check, while that check has a critical incident open.\n\nBetween two checks of one server that fail for the same cause, MonitorFlow sets the dependency itself, with `reason`: a port behind the service that listens on it, a website of the server behind its port. Such a one holds back less: only while the parent says it is stopped, and never a check that was seen working after its parent stopped. The parent's incident names what fails with it (`also_failing`).\n\nThis lists the dependencies people or MonitorFlow set; the automatic ones (a server behind its relay, a check behind the relay that runs it) are in `GET /api/v1/servers/{id}/dependencies`.\n\n**Who**: any role. **Area**: `alerts`.\n\n**Filter**: `server_id` for those whose child or parent is that server or device or one of its checks, `relay_id` for those behind that relay. Unknown parameters are 400.",
         "operationId": "list_dependencies",
         "parameters": [
           {
@@ -8712,7 +8712,8 @@
                         "relay_id": null,
                         "server_id": "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b",
                         "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f"
-                      }
+                      },
+                      "reason": null
                     }
                   ]
                 }
@@ -8866,7 +8867,8 @@
                         "relay_id": null,
                         "server_id": "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b",
                         "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f"
-                      }
+                      },
+                      "reason": null
                     }
                   ]
                 }
@@ -8970,7 +8972,7 @@
           "alerts"
         ],
         "summary": "Remove a dependency",
-        "description": "The child is no longer behind the parent: it opens its own incidents again at its next check that fails. Automatic dependencies have no ID and cannot be removed.\n\n**Who**: operator or above on the sites of both ends. **Area**: `alerts`. Audited as `dependency.remove`.",
+        "description": "The child is no longer behind the parent: it opens its own incidents again at its next check that fails. MonitorFlow never sets again one that was removed between two checks of a server; adding it with `POST /api/v1/dependencies` puts it back. Automatic dependencies have no ID and cannot be removed.\n\n**Who**: operator or above on the sites of both ends. **Area**: `alerts`. Audited as `dependency.remove`.",
         "operationId": "remove_dependency",
         "parameters": [
           {
@@ -15645,6 +15647,7 @@
                   "acknowledged_at": null,
                   "acknowledged_by": null,
                   "acknowledged_via": null,
+                  "also_failing": [],
                   "can_acknowledge": false,
                   "customer_id": "9c1e5f3a-7b2d-4c8e-8f6a-0d4b3e2a1c5f",
                   "events": [
@@ -33005,7 +33008,8 @@
                         "relay_id": "3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7",
                         "server_id": null,
                         "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f"
-                      }
+                      },
+                      "reason": null
                     }
                   ],
                   "parents": [],
@@ -44116,7 +44120,8 @@
                         "relay_id": null,
                         "server_id": "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b",
                         "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f"
-                      }
+                      },
+                      "reason": null
                     },
                     {
                       "automatic": true,
@@ -44139,7 +44144,8 @@
                         "relay_id": "3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7",
                         "server_id": null,
                         "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f"
-                      }
+                      },
+                      "reason": null
                     }
                   ],
                   "suggestions": [
@@ -74074,6 +74080,53 @@
           }
         }
       },
+      "CheckRef": {
+        "type": "object",
+        "description": "The check behind a metric, enough to name it.",
+        "required": [
+          "kind",
+          "name",
+          "params"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Like `port`, `systemd` or `http`."
+          },
+          "name": {
+            "type": "string",
+            "description": "The check's technical name, which its metrics start with."
+          },
+          "params": {
+            "type": "object",
+            "description": "The settings that say what it watches, like `port`, `host` or\n`url`; never a password, nor what a URL holds besides its address.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "primary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrimaryMetric",
+                "description": "As in `GET /api/servers/{id}/sensors`; absent for a kind without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "probe": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who runs it (ADR-0148): `null` for the agent, `central` or `relay`."
+          }
+        }
+      },
       "CheckResult": {
         "type": "object",
         "description": "Body of `POST /api/server-update/check`.",
@@ -74994,6 +75047,17 @@
           "in_maintenance"
         ],
         "properties": {
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, to name it as people do: \"Port\n80\", not `port_80_up`. `null` for a built-in metric or a\ncheck removed since."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "hostname": {
             "type": "string"
           },
@@ -75623,7 +75687,7 @@
               "string",
               "null"
             ],
-            "description": "Who added it; `null` for an automatic one, an import's without a\nperson, or once the account is removed."
+            "description": "Who added it; `null` for an automatic one, one MonitorFlow set\n(`reason`), an import's without a person, or once the account is\nremoved."
           },
           "id": {
             "type": [
@@ -75635,6 +75699,17 @@
           },
           "parent": {
             "$ref": "#/components/schemas/DependencyEnd"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DependencyReason",
+                "description": "Why MonitorFlow set it itself, between two checks of one server that\nfail for the same cause (ADR-0249): `same_service`, the parent\nwatches the service that listens on the child's port;\n`same_address`, both connect to the same port of the server. `null`\nfor any other. Once removed, it is not set again."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -75762,6 +75837,14 @@
             }
           }
         }
+      },
+      "DependencyReason": {
+        "type": "string",
+        "description": "Why MonitorFlow linked two checks.",
+        "enum": [
+          "same_service",
+          "same_address"
+        ]
       },
       "DependencyRequest": {
         "type": "object",
@@ -78682,6 +78765,7 @@
               "events",
               "notification_groups",
               "hides",
+              "also_failing",
               "hidden"
             ],
             "properties": {
@@ -78691,6 +78775,13 @@
                   "null"
                 ],
                 "description": "`page` (the web interface or the API), `link` (the link in a\nnotification) or `psa` (its ticket closed or taken in the PSA,\nADR-0191): where it was acknowledged; `null` until then."
+              },
+              "also_failing": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DependencyEnd"
+                },
+                "description": "While it is open: the other checks of its server that fail for the\nsame cause and open no incident of their own, by the links\nMonitorFlow set between them (ADR-0249)."
               },
               "events": {
                 "type": "array",
@@ -78811,6 +78902,17 @@
           "can_acknowledge": {
             "type": "boolean",
             "description": "Whether the reader may acknowledge it: open, not acknowledged, and\nthe reader an operator or above of its site."
+          },
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, to name it as people do: \"Port\n80\", not `port_80_up`. `null` for a built-in metric, an offline incident or a\ncheck removed since."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "customer_id": {
             "type": "string",
@@ -84864,6 +84966,17 @@
           "can_reject": {
             "type": "boolean"
           },
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, as in `GET /api/incidents`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "command": {
             "type": "string",
             "description": "The proposed command, exactly as it would run."
@@ -86804,6 +86917,17 @@
           "updated_at"
         ],
         "properties": {
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, as in `GET /api/incidents`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "checked_at": {
             "type": [
               "string",
@@ -88052,6 +88176,17 @@
             ],
             "description": "The user's name when `actor_kind` is `user` and the user still\nexists, else `null`."
           },
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, as in `GET /api/incidents`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -88186,6 +88321,17 @@
             ],
             "format": "uuid",
             "description": "The threshold incident that opened it, see `/api/incidents`."
+          },
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, as in `GET /api/incidents`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "close_code": {
             "type": [

@@ -54,7 +54,7 @@ describe("CheckRecommendations", () => {
     const box = await screen.findByRole("region", { name: "Recommended checks" });
     expect(box).toHaveTextContent("From what the agent saw");
     expect(box).toHaveTextContent("postgresql@16-main.service is running, port 5432 is listening.");
-    expect(box).toHaveTextContent("Adds: Service postgresql@16-main.service, Port 5432, each with its alert.");
+    expect(box).toHaveTextContent("Adds: Service postgresql@16-main, Port 5432, each with its alert.");
     expect(box).not.toHaveTextContent("Port 2049 on nas.lan");
     // The dismissed one waits behind its button.
     expect(box).not.toHaveTextContent("/mnt/backup");
@@ -83,7 +83,7 @@ describe("CheckRecommendations", () => {
     // The form's buttons take the place of the recommendation's: one Add on screen.
     expect(screen.queryByRole("button", { name: "Add 2 checks for PostgreSQL is running" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Dismiss PostgreSQL is running" })).not.toBeInTheDocument();
-    const service = within(form).getByRole("group", { name: "Service postgresql@16-main.service" });
+    const service = within(form).getByRole("group", { name: "Service postgresql@16-main" });
     const port = within(form).getByRole("group", { name: "Port 5432" });
     expect(within(service).getByRole("textbox", { name: "Service" })).toHaveValue("postgresql@16-main.service");
     expect(within(service).getByRole("textbox", { name: "Service" })).toHaveFocus();
@@ -268,7 +268,7 @@ describe("CheckRecommendations", () => {
     expect(await screen.findByRole("heading", { name: "Contrôles recommandés" })).toBeInTheDocument();
     expect(screen.getByText("PostgreSQL fonctionne")).toBeInTheDocument();
     expect(screen.getByText("postgresql@16-main.service fonctionne, le port 5432 est à l’écoute.")).toBeInTheDocument();
-    expect(screen.getByText("Ajoute : Service postgresql@16-main.service, Port 5432, chacun avec son alerte.")).toBeInTheDocument();
+    expect(screen.getByText("Ajoute : Service postgresql@16-main, Port 5432, chacun avec son alerte.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ajouter 2 contrôles pour « PostgreSQL fonctionne »" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Modifier avant d’ajouter : PostgreSQL fonctionne" })).toHaveTextContent("Modifier…");
     expect(screen.getByRole("button", { name: "Afficher les écartés (1)" })).toBeInTheDocument();
@@ -295,7 +295,7 @@ describe("CheckRecommendations", () => {
     await user.click(await screen.findByRole("button", { name: "Dismiss PostgreSQL is running" }));
     await user.click(screen.getByRole("button", { name: "Show dismissed (1)" }));
     expect(screen.getByText("Dismissed by alice.")).toBeInTheDocument();
-    expect(screen.queryByText(/each with its alert/)).toHaveTextContent("Adds: Service postgresql@16-main.service, Port 5432, each with its alert.");
+    expect(screen.queryByText(/each with its alert/)).toHaveTextContent("Adds: Service postgresql@16-main, Port 5432, each with its alert.");
     await user.click(screen.getByRole("button", { name: "Bring back" }));
     await vi.waitFor(() => expect(sentBodies(fetchMock, "POST /api/servers/srv-1/recommendations/restore")).toEqual([{ key: "share:/mnt/backup" }]));
     expect(sentBodies(fetchMock, "POST /api/servers/srv-1/recommendations/dismiss")).toEqual([{ key: "postgresql" }]);

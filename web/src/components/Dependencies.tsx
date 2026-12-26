@@ -107,8 +107,9 @@ function Added({ dependency, now }: { dependency: Dependency; now: Date }) {
   if (dependency.automatic) return <Label tone="neutral">{t("dependencies.automatic")}</Label>;
   if (!dependency.created_at) return null;
   const when = formatDay(new Date(dependency.created_at), now);
+  const who = dependency.reason ? "MonitorFlow" : dependency.created_by;
   return (
-    <>{dependency.created_by ? t("dependencies.addedBy", { who: dependency.created_by, when }) : t("dependencies.addedWhen", { when })}</>
+    <>{who ? t("dependencies.addedBy", { who, when }) : t("dependencies.addedWhen", { when })}</>
   );
 }
 
@@ -119,7 +120,7 @@ function Remove({ dependency, onRemoved, onClose }: { dependency: Dependency; on
       layout="row"
       trigger={t("dependencies.remove")}
       title={t("dependencies.remove.title", { child: partWords(dependency.child), parent })}
-      consequence={t("dependencies.remove.consequence", { parent })}
+      consequence={t(dependency.reason ? "dependencies.remove.consequenceLink" : "dependencies.remove.consequence", { parent })}
       confirmLabel={t("dependencies.remove.confirm")}
       pendingLabel={t("dependencies.remove.pending")}
       describeError={(e) => t("dependencies.remove.failed", { error: describeError(e) })}
@@ -229,6 +230,7 @@ function Parents({ place, page, onChanged }: { place: Place; page: DependencyPag
       ) : (
         <DependencyTable label={t("dependencies.parents.title")} rows={page.parents} side="parent" onChanged={onChanged} />
       )}
+      {page.parents.some((d) => d.reason) && <p className={admin.fieldNote}>{t("dependencies.links.note")}</p>}
       {page.can_change && page.suggestions.length > 0 && (
         <div aria-label={t("dependencies.suggest.title")} role="group">
           <h3 className={admin.legend}>{t("dependencies.suggest.title")}</h3>
@@ -303,7 +305,9 @@ function ParentForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [kind, id] = parent.split(":");
-  const parentChecks = useChecks(kind === "server" && id ? id : null);
+  // One of its checks may depend on another of them, never all of it.
+  const own = kind === "server" && id === place.id;
+  const parentChecks = useChecks(kind === "server" && id ? id : null).filter((c) => !own || c !== part);
   const devices = candidates?.servers.filter((s) => s.kind === "device") ?? [];
   const servers = candidates?.servers.filter((s) => s.kind !== "device") ?? [];
 
@@ -311,6 +315,10 @@ function ParentForm({
     event.preventDefault();
     if (!parent) {
       setError(t("dependencies.form.pickParent"));
+      return;
+    }
+    if (own && !parentCheck) {
+      setError(t("dependencies.form.pickCheck"));
       return;
     }
     const to: DependencyEndRequest =
@@ -335,7 +343,14 @@ function ParentForm({
       <div className={admin.formGrid}>
         <label className={admin.field}>
           {t("dependencies.form.part")}
-          <select className={fieldClass} value={part} onChange={(e) => setPart(e.target.value)}>
+          <select className={fieldClass} value={part} onChange={(e) => {
+              setPart(e.target.value);
+              if (own) {
+                setParentCheck("");
+                if (!e.target.value) setParent("");
+              }
+            }}
+          >
             <option value="">{t("dependencies.form.whole", { name: place.name })}</option>
             {place.checks.map((c) => (
               <option key={c} value={c}>
@@ -357,6 +372,9 @@ function ParentForm({
             <option value="" disabled>
               {t("dependencies.form.choose")}
             </option>
+            {part && place.checks.length > 1 && (
+              <option value={`server:${place.id}`}>{t("dependencies.form.own", { name: place.name })}</option>
+            )}
             {devices.length > 0 && (
               <optgroup label={t("dependencies.form.group.devices")}>
                 {devices.map((s) => (
@@ -390,7 +408,9 @@ function ParentForm({
           <label className={admin.field}>
             {t("dependencies.form.parentCheck")}
             <select className={fieldClass} value={parentCheck} onChange={(e) => setParentCheck(e.target.value)}>
-              <option value="">{t("dependencies.form.parentWhole")}</option>
+              <option value="" disabled={own}>
+                {own ? t("dependencies.form.chooseCheck") : t("dependencies.form.parentWhole")}
+              </option>
               {parentChecks.map((c) => (
                 <option key={c} value={c}>
                   {c}
@@ -427,6 +447,10 @@ function FormFoot({ busy, error, onCancel }: { busy: boolean; error: string | nu
 /** What is behind the place, and the form to put several behind it at once. */
 function Children({ place, page, onChanged }: { place: Place; page: DependencyPage; onChanged: () => void }) {
   const [adding, setAdding] = useState(false);
+  // A check behind another of the same server is under "Depends on" already.
+  const elsewhere = (end: DependencyEnd) => place.kind === "relay" || end.server_id !== place.id;
+  const children = page.children.filter((d) => elsewhere(d.child));
+  const behind = page.behind.filter(elsewhere);
   return (
     <section aria-label={t("dependencies.children.title")} className={styles.section}>
       <div className={styles.sectionHead}>
@@ -447,13 +471,13 @@ function Children({ place, page, onChanged }: { place: Place; page: DependencyPa
           onCancel={() => setAdding(false)}
         />
       )}
-      {page.children.length === 0 ? (
+      {children.length === 0 ? (
         <EmptyState>{t("dependencies.children.empty", { name: place.name })}</EmptyState>
       ) : (
-        <DependencyTable label={t("dependencies.children.title")} rows={page.children} side="child" onChanged={onChanged} />
+        <DependencyTable label={t("dependencies.children.title")} rows={children} side="child" onChanged={onChanged} />
       )}
-      {page.behind.length > page.children.length && (
-        <p className={admin.fieldNote}>{t("dependencies.children.through", { count: page.behind.length })}</p>
+      {behind.length > children.length && (
+        <p className={admin.fieldNote}>{t("dependencies.children.through", { count: behind.length })}</p>
       )}
     </section>
   );
@@ -560,6 +584,7 @@ function ChildrenForm({
  */
 export function IncidentDependencies({ incident }: { incident: IncidentDetail }) {
   const hides = incident.hides ?? [];
+  const alsoFailing = incident.also_failing ?? [];
   const hidden = incident.hidden ?? [];
   return (
     <>
@@ -568,6 +593,19 @@ export function IncidentDependencies({ incident }: { incident: IncidentDetail })
           {t("dependencies.incident.hiddenBy")}{" "}
           <Link href={incidentHref(incident.hidden_by)}>{t("dependencies.incident.hiddenByLink")}</Link>
         </Banner>
+      )}
+      {alsoFailing.length > 0 && (
+        <section aria-label={t("dependencies.incident.alsoFailing")} className={styles.section}>
+          <h2 className={styles.sectionTitle}>{t("dependencies.incident.alsoFailing")}</h2>
+          <p className={admin.fieldNote}>{t("dependencies.incident.alsoFailingNote")}</p>
+          <ul className={admin.linkList} aria-label={t("dependencies.incident.alsoFailing")}>
+            {alsoFailing.map((end) => (
+              <li key={`${end.check?.name ?? ""}\t${end.check?.instance ?? ""}`}>
+                <EndLink end={end} />
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {hides.length > 0 && (
         <section aria-label={t("dependencies.incident.hides", { count: hides.length })} className={styles.section}>

@@ -1,10 +1,9 @@
 import { t } from "@/i18n";
 
-import type { EffectiveSensor, Incident, SensorSeries, SensorValueList } from "./api";
+import type { CheckRef, EffectiveSensor, Incident, SensorSeries, SensorValueList } from "./api";
 import { checkTitle } from "./alerts";
 import { formatValue, unitOf } from "./format";
-import { METRIC_PREFIX, metricTitle, shortMetric } from "./metrics";
-import { websiteLabel } from "./website";
+import { METRIC_PREFIX, hasOwnTitle, measureTitle, metricTitle, metricTitleOn, serviceName, shortMetric } from "./metrics";
 
 /**
  * The metric that stands for a sensor in the server's sensor list, by
@@ -151,7 +150,12 @@ export function sensorOf(sensors: EffectiveSensor[], metric: string): EffectiveS
     .sort((a, b) => b.name.length - a.name.length)[0];
 }
 
-/** A row's title: "Disk used /var", "nginx.service", "Port 443". */
+/** The check an incident is about, as the sensor of its titles: `instance` is the incident's. */
+export function sensorOfCheck(check: CheckRef, instance: string): EffectiveSensor {
+  return { origin: "server", entry_id: null, interval_ms: 0, timeout_ms: null, instance: check.probe ? instance : "", ...check };
+}
+
+/** A row's title: "Disk used /var", "Service nginx", "Port 443". */
 export function seriesTitle(sensor: EffectiveSensor | undefined, metric: string, instance: string): string {
   const shown = instance === "total" ? "" : instance;
   const primary = sensor && primaryMetric(sensor).metric === metric;
@@ -179,18 +183,26 @@ export function seriesTitle(sensor: EffectiveSensor | undefined, metric: string,
         return shown ? t("sensors.title.diskioOn", { instance: shown }) : t("sensors.title.diskio");
       case "systemd":
       case "windows_service":
-        return shown || sensor.name;
+        return shown ? t("checks.title.service", { name: serviceName(shown) }) : checkTitle(sensor);
       case "port":
-        return t("sensors.title.port", { port: shown || sensor.name });
       case "http":
-        return t("sensors.title.website", { host: websiteLabel(sensor.params.url) || sensor.name });
       case "log":
       case "eventlog":
       case "script":
-        return sensor.name;
+        return checkTitle(sensor);
     }
   }
-  return `${metricTitle(metric)}${shown ? ` ${shown}` : ""}`;
+  // Another metric of a check: "Port 80 · connection time".
+  const short = shortMetric(metric);
+  if (sensor && !primary && !hasOwnTitle(metric) && short.startsWith(`${sensor.name}_`)) {
+    const service = shown && (sensor.kind === "systemd" || sensor.kind === "windows_service");
+    const title = measureTitle(
+      service ? t("checks.title.service", { name: serviceName(shown) }) : checkTitle(sensor),
+      short.slice(sensor.name.length + 1),
+    );
+    return service || !shown || shown === sensor.instance ? title : `${title} ${shown}`;
+  }
+  return metricTitleOn(metric, shown);
 }
 
 /** The words of a metric that is a state, for 0 and for 1: "closed" and "open"; null for a metric that is a quantity. */
