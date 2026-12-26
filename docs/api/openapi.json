@@ -37529,7 +37529,7 @@
           "scripts"
         ],
         "summary": "Cancel a script run",
-        "description": "Cancels a run that waits for approval or for its time. Commands already sent are not recalled.\n\n**Who**: the person who asked for it, or an approver or above on every server's site. **Area**: `remediation`. Audited as `script_run.cancel`.",
+        "description": "Cancels a run that waits for approval or for its time. Of a run already sent, cancels the commands of the servers that have not started it, offline ones for example; the others finish, and the run stays `dispatched`. When no server had started, it becomes `cancelled`.\n\n**Who**: the person who asked for it, or an approver or above on every server's site. **Area**: `remediation`. Audited as `script_run.cancel`.",
         "operationId": "cancel_run",
         "parameters": [
           {
@@ -37681,7 +37681,7 @@
             }
           },
           "409": {
-            "description": "Sent, or ended already: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "description": "Started on every server, or ended already: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -89032,7 +89032,8 @@
             "description": "UX hints; the routes check again."
           },
           "can_cancel": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Waiting for approval or for its time, or sent with a server that has\nnot started yet."
           },
           "can_reject": {
             "type": "boolean"
