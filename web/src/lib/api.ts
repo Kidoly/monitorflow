@@ -1090,8 +1090,10 @@ export interface SensorValue {
   instance: string;
   metric: string;
   series: SensorSeries[];
-  /** Why there is no series at all: "No data yet". */
+  /** Why there is no series at all: "No data yet"; while `failing`, what is wrong. */
   reason: string | null;
+  /** The check does not work: the agent said so, or no value ever came. Absent from older servers. */
+  failing?: boolean;
 }
 
 /** Body of `GET /api/servers/{id}/sensor-values`: every sensor in one answer. */

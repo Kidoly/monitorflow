@@ -219,7 +219,13 @@ export function ServerSensorsTab({
         const silence = silenceOf(row);
         return (
           <>
-            {row.waiting ? <Label tone="neutral">{t("server.sensors.waiting")}</Label> : <StatusLabel kind="sensor" value={row.status} />}
+            {row.failing ? (
+              <Label tone="warn">{t("server.sensors.failing")}</Label>
+            ) : row.waiting ? (
+              <Label tone="neutral">{t("server.sensors.waiting")}</Label>
+            ) : (
+              <StatusLabel kind="sensor" value={row.status} />
+            )}
             {silence && (
               <>
                 {" "}

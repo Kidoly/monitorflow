@@ -46,7 +46,7 @@ Services are customer-wide objects, like dashboards shared with a customer (ADR-
 A **report** is the availability of a customer's services, servers, devices and checks over a period, any period from one hour to 13 months:
 
 - **Summary first**, in plain words: the overall line ("2 services, 14 servers and devices; 3 outages for 1 h 12 min in all; planned maintenance 4 h"), each service with its availability, target and whether it was met.
-- **Then the details**: services with outages, longest outage and error budget; servers and devices with the same; checks that had outages (checks at 100 % are counted, not listed); every outage with what it was, start, end and length; planned maintenance with its reason.
+- **Then the details**: services with outages, longest outage and error budget; servers and devices with the same (those without an outage are counted in one line, ADR-0180); checks that had outages (checks at 100 % are counted, not listed); every outage with what it was, start, end and length; planned maintenance with its reason.
 
 It is computed on demand from incidents and silences, never stored: a report for last month is the same today and next week, except when a server or service was removed since, which takes it out. The web interface shows it on **Reports** for any period (this month by default), and gives it as **PDF** and **CSV** in the same words. The CSV has one row per service, server, device or check with its numbers, then one row per outage, with a `kind` column, so a spreadsheet can filter it.
 

@@ -3,8 +3,8 @@
 
 use monitorflow_common::time::Timestamp;
 
-use monitorflow_server::sensor_config::{SensorConfigStore, Spec};
-use serde_json::json;
+use monitorflow_server::sensor_config::{Applied, Problem, SensorConfigStore, Spec};
+use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -266,8 +266,10 @@ db_tests! {
         store.record_applied("nobody", 1).await.unwrap();
         // Several at once, in one statement.
         server(&pool, "db-01", paris).await;
+        let problem = Problem { name: "systemd".into(), instance: "".into(), message: "odd output".into() };
+        let broken = Applied { revision: 8, problems: vec![problem] };
         store
-            .record_applied_many(&[("web-01".into(), 8), ("db-01".into(), 3), ("nobody".into(), 2)])
+            .record_applied_many(&[("web-01".into(), broken.clone()), ("db-01".into(), Applied::new(3)), ("nobody".into(), Applied::new(2))])
             .await
             .unwrap();
         let applied: Vec<(String, Option<i64>)> =
@@ -276,6 +278,12 @@ db_tests! {
                 .await
                 .unwrap();
         assert_eq!(applied, [("db-01".into(), Some(3)), ("web-01".into(), Some(8))]);
+        // Each with the checks that do not work, until it says otherwise.
+        let problems = || sqlx::query_scalar::<_, Value>("SELECT sensor_problems FROM servers ORDER BY peer_id").fetch_all(&pool);
+        let expected = json!([{"name": "systemd", "instance": "", "message": "odd output"}]);
+        assert_eq!(problems().await.unwrap(), [json!([]), expected]);
+        store.record_applied("web-01", 8).await.unwrap();
+        assert_eq!(problems().await.unwrap(), [json!([]), json!([])]);
     }
 
     #[sqlx::test]
@@ -305,7 +313,7 @@ db_tests! {
             WatcherSettings::default(),
         );
         for n in 1..=AGENTS {
-            configs.applied(&format!("agent-{n}"), 9);
+            configs.applied(&format!("agent-{n}"), Applied::new(9));
         }
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         loop {
