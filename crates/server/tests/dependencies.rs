@@ -171,10 +171,10 @@ db_tests! {
         for child in [web, printer] {
             assert_eq!(
                 now.of(&Node::Server(child)),
-                Some(&Hold::Unreachable { cause: Node::Server(switch), incident: down })
+                Some(&Hold::Unreachable { cause: Node::Server(switch), incident: down, link: false })
             );
         }
-        assert_eq!(now.series(web, "offline", ""), now.of(&Node::Server(web)).cloned());
+        assert_eq!(now.series(web, "offline", "", None), now.of(&Node::Server(web)).cloned());
         assert_eq!(now.behind(&Node::Server(switch)).len(), 2);
         // Resolved a minute ago: settling for one more minute; the warning
         // never counted.
@@ -232,7 +232,7 @@ db_tests! {
         let now = holds(&pool, &none).await;
         assert_eq!(now.of(&Node::Server(web)), Some(&Hold::Doubt));
         assert_eq!(now.of(&Node::Server(db)), Some(&Hold::Doubt));
-        assert_eq!(now.series(nas, "monitorflow_ping_up", ""), Some(Hold::Doubt));
+        assert_eq!(now.series(nas, "monitorflow_ping_up", "", None), Some(Hold::Doubt));
 
         // Turned off: never in doubt, as it never opens an incident.
         sqlx::query("UPDATE servers SET offline_alerts = false WHERE id = $1")
@@ -260,13 +260,13 @@ db_tests! {
         let now = holds(&pool, &none).await;
         assert_eq!(
             now.of(&Node::Server(web)),
-            Some(&Hold::Unreachable { cause: Node::Server(host), incident: offline })
+            Some(&Hold::Unreachable { cause: Node::Server(host), incident: offline, link: false })
         );
         assert_eq!(
             now.of(&Node::Server(db)),
-            Some(&Hold::Unreachable { cause: Node::Relay(relay), incident: relay_down })
+            Some(&Hold::Unreachable { cause: Node::Relay(relay), incident: relay_down, link: false })
         );
-        assert!(now.series(nas, "monitorflow_ping_up", "").unwrap().unreachable().is_some());
+        assert!(now.series(nas, "monitorflow_ping_up", "", None).unwrap().unreachable().is_some());
         // An incident hidden by another never makes its server down.
         sqlx::query("UPDATE incidents SET hidden_by = $1 WHERE id = $2")
             .bind(relay_down)

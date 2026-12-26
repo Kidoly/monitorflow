@@ -9,6 +9,9 @@
 //! It is in doubt while an agent or relay whose offline alerts are on has
 //! no stream, or while the critical condition of such a check holds but
 //! has not lasted its duration yet (`alert_states`).
+//!
+//! [`link_facts`] reads the parents of links apart, by stricter rules
+//! (ADR-0249).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -19,8 +22,10 @@ use monitorflow_common::tls::PeerRole;
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
-use super::holds::Down;
-use super::{CheckRef, Edge, Facts, Holds, Node, RECENT};
+use super::holds::{Down, LinkFacts};
+use super::{
+    says_stopped, CheckRef, Edge, Facts, Holds, Link, LinkReason, Node, LINK_DOUBT, RECENT,
+};
 use crate::alerting::offline::OFFLINE_METRIC;
 use crate::notify::silence::check_covers;
 use crate::sensor_config::builtin_defaults;
@@ -67,10 +72,13 @@ pub async fn edges(db: &mut sqlx::PgConnection) -> Result<Vec<Edge>, sqlx::Error
         Option<Uuid>,
         Option<String>,
         String,
+        Option<String>,
+        Timestamp,
     );
     let lines: Vec<Line> = sqlx::query_as(
         "SELECT d.id, d.server_id, d.check_name, d.check_instance, d.parent_server_id,
-                d.parent_relay_id, d.parent_check_name, d.parent_check_instance
+                d.parent_relay_id, d.parent_check_name, d.parent_check_instance,
+                d.reason, d.created_at
          FROM dependencies d
          JOIN servers s ON s.id = d.server_id
          LEFT JOIN servers p ON p.id = d.parent_server_id
@@ -93,6 +101,8 @@ pub async fn edges(db: &mut sqlx::PgConnection) -> Result<Vec<Edge>, sqlx::Error
                 parent_relay,
                 parent_check,
                 parent_instance,
+                reason,
+                since,
             )| {
                 let parent = match (parent_server, parent_relay) {
                     (Some(p), _) => check_node(p, parent_check, parent_instance),
@@ -103,6 +113,9 @@ pub async fn edges(db: &mut sqlx::PgConnection) -> Result<Vec<Edge>, sqlx::Error
                     id: Some(id),
                     child: check_node(server, check, instance),
                     parent,
+                    link: reason
+                        .and_then(|r| LinkReason::parse(&r))
+                        .map(|reason| Link { reason, since }),
                 })
             },
         )
@@ -156,7 +169,11 @@ pub async fn facts(
     now: Timestamp,
 ) -> Result<Facts, sqlx::Error> {
     let names = Arc::new(check_names(&mut *db).await?);
-    let parents: HashSet<&Node> = edges.iter().map(|e| &e.parent).collect();
+    let parents: HashSet<&Node> = edges
+        .iter()
+        .filter(|e| e.link.is_none())
+        .map(|e| &e.parent)
+        .collect();
     let relays: Vec<Uuid> = parents
         .iter()
         .filter_map(|n| match n {
@@ -169,6 +186,7 @@ pub async fn facts(
     servers.dedup();
     let mut facts = Facts {
         names: names.clone(),
+        links: link_facts(&mut *db, edges, &names, now).await?,
         ..Facts::default()
     };
     if relays.is_empty() && servers.is_empty() {
@@ -303,6 +321,118 @@ pub async fn facts(
         for node in nodes_of(server, &metric, &instance) {
             if !down.contains(&node) {
                 facts.doubt.insert(node);
+            }
+        }
+    }
+    Ok(facts)
+}
+
+/// What is known now of the parents of the links among `edges` (ADR-0249).
+/// A parent is down with a critical incident that says what it watches is
+/// stopped, and in doubt while that condition has not lasted its duration
+/// yet, for [`LINK_DOUBT`] at most. Neither when a silence of chosen checks
+/// covered it from the start: nobody was told of it, so it speaks for
+/// nothing.
+async fn link_facts(
+    db: &mut sqlx::PgConnection,
+    edges: &[Edge],
+    names: &[String],
+    now: Timestamp,
+) -> Result<LinkFacts, sqlx::Error> {
+    let mut facts = LinkFacts::default();
+    // The ends of links, by server.
+    let mut parents: HashMap<Uuid, Vec<(CheckRef, &Node)>> = HashMap::new();
+    let mut children: HashMap<Uuid, Vec<(CheckRef, &Node)>> = HashMap::new();
+    for edge in edges.iter().filter(|e| e.link.is_some()) {
+        for (node, ends) in [(&edge.parent, &mut parents), (&edge.child, &mut children)] {
+            if let (Some(server), Some(check)) = (node.server(), node.check_ref()) {
+                let ends = ends.entry(server).or_default();
+                if !ends.iter().any(|(_, n)| *n == node) {
+                    ends.push((check, node));
+                }
+            }
+        }
+    }
+    if parents.is_empty() {
+        return Ok(facts);
+    }
+    let servers: Vec<Uuid> = parents.keys().copied().collect();
+    let stopped = |server: Uuid, metric: &str, instance: &str| -> Vec<Node> {
+        parents
+            .get(&server)
+            .into_iter()
+            .flatten()
+            .filter(|(check, _)| says_stopped(check, metric, instance))
+            .map(|(_, node)| (*node).clone())
+            .collect()
+    };
+
+    let incidents: Vec<(Uuid, Uuid, String, String, Timestamp, Option<Timestamp>)> =
+        sqlx::query_as(
+            "SELECT i.id, i.server_id, i.metric, i.instance, i.opened_at, i.resolved_at
+             FROM incidents i
+             JOIN servers s ON s.id = i.server_id
+             JOIN sites si ON si.id = s.site_id
+             WHERE (i.state = 'open' OR i.resolved_at > $2)
+               AND i.server_id = ANY($1) AND i.severity = 'critical' AND i.kind = 'value'
+               AND i.hidden_by IS NULL
+               AND (i.metric LIKE '%\\_active' OR i.metric LIKE '%\\_up')
+               AND NOT EXISTS (
+                   SELECT 1 FROM covering_silences(s.id, NULL, si.id, si.customer_id,
+                                                   i.metric, i.instance) x
+                   WHERE x.checks IS NOT NULL AND x.starts_at <= i.opened_at)
+             ORDER BY i.opened_at, i.id",
+        )
+        .bind(&servers)
+        .bind(now - RECENT)
+        .fetch_all(&mut *db)
+        .await?;
+    for (incident, server, metric, instance, since, resolved) in incidents {
+        for node in stopped(server, &metric, &instance) {
+            match resolved {
+                // The latest one: an older one says less of what fails now.
+                None => {
+                    facts.down.insert(node, Down { incident, since });
+                }
+                Some(at) => {
+                    let last = facts.recovered.entry(node).or_insert(at);
+                    *last = (*last).max(at);
+                }
+            }
+        }
+    }
+    let down = &facts.down;
+    facts.recovered.retain(|node, _| !down.contains_key(node));
+
+    let states: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
+        "SELECT a.server_id, a.metric, a.instance,
+                coalesce(a.kind = 'value' AND a.critical_since > $2
+                         AND a.severity IS DISTINCT FROM 'critical'
+                         AND NOT EXISTS (
+                             SELECT 1 FROM covering_silences(s.id, NULL, si.id, si.customer_id,
+                                                             a.metric, a.instance) x
+                             WHERE x.checks IS NOT NULL AND x.starts_at <= a.critical_since),
+                         false)
+         FROM alert_states a
+         JOIN servers s ON s.id = a.server_id
+         JOIN sites si ON si.id = s.site_id
+         WHERE a.server_id = ANY($1)",
+    )
+    .bind(&servers)
+    .bind(now - LINK_DOUBT)
+    .fetch_all(&mut *db)
+    .await?;
+    for (server, metric, instance, pending) in states {
+        if pending {
+            for node in stopped(server, &metric, &instance) {
+                if !facts.down.contains_key(&node) {
+                    facts.doubt.insert(node);
+                }
+            }
+        }
+        for (check, node) in children.get(&server).into_iter().flatten() {
+            if check_covers(check, names, &metric, &instance) {
+                facts.failing.insert((*node).clone());
             }
         }
     }

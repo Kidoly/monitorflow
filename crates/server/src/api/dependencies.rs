@@ -751,6 +751,7 @@ pub async fn create(
             id: Some(id),
             child: child.clone(),
             parent: parent.clone(),
+            link: None,
         });
     }
     let refs: Vec<&Edge> = created.iter().collect();
