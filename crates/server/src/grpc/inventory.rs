@@ -188,6 +188,11 @@ impl Inventory for DbInventory {
             );
         }
         crate::discovery::record(&self.pool, id, received_at, &discovered, dropped).await?;
+        // Which checks fail for the same cause (ADR-0249). The next report
+        // tries again.
+        if let Err(error) = crate::dependencies::links::refresh_peer(&self.pool, id).await {
+            tracing::warn!(agent_id = id, %error, "could not link the server's checks");
+        }
         // The answer to "Scan now" (ADR-0232).
         if !report.scan_id.is_empty() {
             crate::discovery_settings::answered(&self.pool, id, &report.scan_id).await?;
