@@ -265,6 +265,10 @@ pub struct IncidentDetail {
     /// While it says a parent is down: everything behind that parent,
     /// unreachable meanwhile (ADR-0152).
     pub hides: Vec<super::dependencies::EndView>,
+    /// While it is open: the other checks of its server that fail for the
+    /// same cause and open no incident of their own, by the links
+    /// MonitorFlow set between them (ADR-0249).
+    pub also_failing: Vec<super::dependencies::EndView>,
     /// The incidents it hid: opened by children a moment before it, never
     /// told.
     pub hidden: Vec<Uuid>,
@@ -445,10 +449,10 @@ async fn detail_of(
             .fetch_optional(&state.pool)
             .await?;
     let follow_up = follow_up_view(&state.pool, &incident).await?;
-    let hides = if incident.state == "open" {
+    let (hides, also_failing) = if incident.state == "open" {
         super::dependencies::hides(state, user, id).await?
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
     let hidden = sqlx::query_scalar(
         "SELECT i.id FROM incidents i
@@ -469,6 +473,7 @@ async fn detail_of(
         acknowledged_via,
         follow_up,
         hides,
+        also_failing,
         hidden,
     })
 }

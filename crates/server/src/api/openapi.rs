@@ -569,7 +569,7 @@ resolved first.",
                      "details": {"reason": "manual", "by": "alice"}}
                 ],
                 "notification_groups": [], "acknowledged_via": null, "follow_up": null,
-                "hides": [], "hidden": []
+                "hides": [], "also_failing": [], "hidden": []
             })))),
         (status = 400, description = "A body other than `{}`: `invalid`", body = ErrorBody),
         (status = 403, description = "The key may only read the incident's site: `forbidden`; or \
