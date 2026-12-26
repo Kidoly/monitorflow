@@ -50297,7 +50297,7 @@
                 "example": {
                   "error": {
                     "code": "conflict",
-                    "message": "This is a dnf repository and this server doesn't use dnf."
+                    "message": "This server doesn't use dnf, which this repository is for."
                   }
                 }
               }

@@ -51,7 +51,7 @@ export function PackageSources({ server }: { server: ServerDetail }) {
   }
   if (server.os_family === "windows") return <UpdateSource source={status.windows_update_source} />;
   const [word, tone] = standing(status);
-  const settled = status.changing_to === null && !status.campaign;
+  const settled = status.changing_to === null && !status.repositories_changing && !status.campaign;
   return (
     <section className={admin.section} aria-labelledby="sources-title">
       <div className={admin.sectionHead}>
@@ -196,7 +196,7 @@ export function SiteSources({ site }: { site: Site }) {
     return <LoadState what={t("mirrors.sources.what")} error={error} onRetry={refresh} label={t("mirrors.sources.loading")} />;
   }
   if (data.servers.length === 0) return null;
-  const free = (s: SiteRow) => s.changing_to === null && !s.campaign;
+  const free = (s: SiteRow) => s.changing_to === null && !s.repositories_changing && !s.campaign;
   const canUse = data.servers.filter((s) => s.using === "own" && !s.problem && free(s)).length;
   const canGoBack = data.servers.filter((s) => s.using === "mirror" && free(s)).length;
   // Servers on their own sources with nothing else to say are counted, not listed one by one.

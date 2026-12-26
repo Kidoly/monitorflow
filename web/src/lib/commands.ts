@@ -36,7 +36,8 @@ export function describeCommand(command: Command): { title: string; sub: string;
         : { title: t("server.commands.all", { reboot }), sub: t("server.commands.allSub") };
     }
     case "configure_sources": {
-      const repositories = Array.isArray(p.repositories) ? p.repositories.length : 0;
+      const direct = Array.isArray(p.direct) ? p.direct.length : 0;
+      const repositories = (Array.isArray(p.repositories) ? p.repositories.length : 0) + direct;
       return {
         title: t("server.commands.configure"),
         sub: `${t("server.commands.repositories", { count: repositories })}${typeof p.mode === "string" ? ` · ${p.mode.toLowerCase()}` : ""}`,

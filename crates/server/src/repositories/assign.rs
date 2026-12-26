@@ -97,7 +97,7 @@ impl Host {
         if os_family(repository.family) != self.os_family {
             return Some(Reason::new(
                 "other_family",
-                format!("This is a {family} repository and this server doesn't use {family}."),
+                format!("This server doesn't use {family}, which this repository is for."),
             ));
         }
         if repository.delivery == Delivery::Direct && !self.direct_repositories {

@@ -44,6 +44,7 @@ import * as files from "./files";
 import * as remote from "./remote";
 import * as repositories from "./repositories";
 import * as reports from "./reports";
+import * as repositoriesOn from "./repositoriesOn";
 import * as rollback from "./rollback";
 import * as services from "./services";
 import * as rules from "./rules";
@@ -113,6 +114,7 @@ export const en = {
   remote: remote.en,
   repositories: repositories.en,
   reports: reports.en,
+  repositoriesOn: repositoriesOn.en,
   rollback: rollback.en,
   rules: rules.en,
   scripts: scripts.en,
@@ -180,6 +182,7 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   remote: remote.fr,
   repositories: repositories.fr,
   reports: reports.fr,
+  repositoriesOn: repositoriesOn.fr,
   rollback: rollback.fr,
   rules: rules.fr,
   scripts: scripts.fr,

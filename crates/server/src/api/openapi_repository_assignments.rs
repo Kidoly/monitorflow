@@ -112,7 +112,7 @@ outside the key's areas: `api_key_scope`", body = ErrorBody),
         (status = 409, description = "It has it already or has 16, or cannot take it: another package \
 family, an agent too old, Windows. The message says which: `conflict`", body = ErrorBody,
             example = json!({"error": {"code": "conflict", "message":
-                "This is a dnf repository and this server doesn't use dnf."}})),
+                "This server doesn't use dnf, which this repository is for."}})),
     ))]
 fn assign_server_repository() {}
 
