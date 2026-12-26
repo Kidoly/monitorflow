@@ -725,6 +725,8 @@ export const MIRRORS: Mirror[] = [
   mirror(6, "ubuntu-24.04-security", "apt", "https://ubuntu.example.com/ubuntu", "noble-security", UBUNTU),
   mirror(7, "rocky-9-baseos", "dnf", "https://rocky.example.com/9/BaseOS/x86_64/os", "", []),
   mirror(8, "rocky-9-appstream", "dnf", "https://rocky.example.com/9/AppStream/x86_64/os", "", []),
+  // The mirror of a package repository (ADR-0238).
+  mirror(9, "docker-ce-debian-12", "apt", "https://download.docker.com/linux/debian", "bookworm", ["stable"]),
 ];
 
 /** The catalog's distributions, those above added. */

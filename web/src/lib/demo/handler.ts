@@ -29,6 +29,7 @@ import {
   type PanelData,
   type Preferences,
   type PublicAddress,
+  type RepositoryKeyLookup,
   type RemoteAccessSettings,
   type RequestOptions,
   type Server,
@@ -83,6 +84,7 @@ import {
   serverRow,
   summary,
 } from "./fleet";
+import { REPOSITORIES, TEMPLATES, readKey } from "./repositories";
 import { SCANS, networksOf, previewOf, probesOf, scanResults } from "./scans";
 import { RULES, RULE_DETAILS, RUNS, RUN_DETAILS, SCRIPTS, SCRIPT_DETAILS } from "./scripts";
 import { SNMP_LOOKUPS } from "./snmp";
@@ -101,6 +103,7 @@ const READ_POSTS = new Set([
   "/api/display/data",
   "/api/settings/ai/models",
   "/api/network-scans/preview",
+  "/api/repositories/key",
   "/api/campaigns/next-window",
   "/api/acknowledge-link",
 ]);
@@ -454,6 +457,10 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/campaigns\/next-window$/, (_m, _q, body) => demoNextWindow(body)],
   [/^\/api\/campaigns\/([^/]+)$/, ([id]) => found(CAMPAIGNS.find((c) => c.id === id))],
   [/^\/api\/software$/, () => ({ software: SOFTWARE })],
+  [/^\/api\/repositories$/, () => ({ repositories: REPOSITORIES })],
+  [/^\/api\/repositories\/templates$/, () => ({ templates: TEMPLATES })],
+  [/^\/api\/repositories\/key$/, (_m, _q, body) => readKey(body as RepositoryKeyLookup)],
+  [/^\/api\/repositories\/([^/]+)$/, ([id]) => found(REPOSITORIES.find((r) => r.id === id))],
   [/^\/api\/mirrors$/, () => ({ mirrors: MIRRORS, keep_snapshots: 5 })],
   [/^\/api\/mirrors\/catalog$/, () => ({
     tools: { available: true, problem: null },

@@ -37,6 +37,19 @@ describe("static demo", () => {
     expect(software.some((e) => e.customer_id === null)).toBe(true);
   });
 
+  it("answers package repositories, their templates and keys", async () => {
+    const { repositories } = await api.repositories();
+    const { mirrors } = await api.mirrors();
+    const mirrored = repositories.filter((r) => r.delivery === "mirror");
+    expect(mirrored).toHaveLength(1);
+    expect(mirrors.map((m) => m.id)).toContain(mirrored[0]!.mirror_id);
+    const { templates } = await api.repositoryTemplates();
+    for (const template of templates) {
+      expect((await api.readRepositoryKey({ template: template.key })).fingerprint).toBe(template.fingerprint);
+    }
+    await expect(api.removeRepository(repositories[0]!.id)).rejects.toThrow(DEMO_REFUSAL);
+  });
+
   it("answers the SNMP and HaloPSA settings pages: built-in lookups, no MIB, no connection", async () => {
     const { lookups } = await api.snmpLookups();
     expect(lookups.map((l) => l.name)).toContain("Interface status (IF-MIB)");

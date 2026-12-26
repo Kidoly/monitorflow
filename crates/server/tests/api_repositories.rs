@@ -115,6 +115,7 @@ db_tests! {
         // customer may use it.
         let (status, error) = h.send("POST", "/api/repositories", &admin, Some(docker(h.customer, 1))).await;
         assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["code"], "name_taken");
         let (status, _) = h.send("POST", "/api/repositories", &stranger, Some(docker(h.other, 1))).await;
         assert_eq!(status, StatusCode::CREATED);
 
