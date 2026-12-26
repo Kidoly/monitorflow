@@ -1,7 +1,7 @@
 # ADR-0238: Package repositories of any kind
 
 Date: 2026-12-21
-Status: accepted; implemented in stages (see the end); amends ADR-0030, ADR-0032 and ADR-0142
+Status: accepted; implemented, except the link with discovery (see the end); amends ADR-0030, ADR-0032 and ADR-0142
 
 ## Context
 
@@ -65,7 +65,7 @@ Every creation, change, removal, assignment and unassignment is audited (`reposi
 
 ### Discovery
 
-When discovery finds a Proxmox node, it also recommends the Proxmox repository, in the format of the declarative discovery rules.
+When discovery finds a Proxmox node, it would also recommend the Proxmox repository. Not done: discovery (ADR-0134) recommends checks only, and accepting one adds a check. A repository needs its key confirmed by a person and a place to go to, so it takes a kind of recommendation of its own.
 
 ### Rejected
 
@@ -89,4 +89,6 @@ When discovery finds a Proxmox node, it also recommends the Proxmox repository, 
 3. Templates, and repositories through the mirror.
 4. Direct repositories and credentials on agents (`ConfigureSources.direct`, `Hello.direct_repositories`), assignments.
 5. The Repositories page and the Updates tab section.
-6. Guides, and the link with discovery.
+6. Guides.
+
+All six are done. The link with discovery is left out, for the reason given above.

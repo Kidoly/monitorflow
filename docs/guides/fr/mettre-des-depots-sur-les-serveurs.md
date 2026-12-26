@@ -12,7 +12,7 @@ Une distribution ne contient pas tout : Docker, GitLab, PostgreSQL, Grafana et b
 
 ## Avant de commencer
 
-Le dépôt doit exister dans MonitorFlow, avec son adresse, sa clé de signature et un identifiant s’il en demande un. Il s’ajoute dans **Mises à jour › Dépôts de paquets**, ou par l’API. Un dépôt que les serveurs téléchargent directement appartient à un client ; un dépôt copié par le miroir est partagé par tous.
+Le dépôt doit exister dans MonitorFlow, avec son adresse, sa clé de signature et un identifiant s’il en demande un. Il s’ajoute dans **Mises à jour › Dépôts de paquets** (voir [Ajouter un dépôt de paquets](ajouter-un-depot-de-paquets.md)), ou par l’API. De là, **Installer sur…** le met aussi sur un site ou un serveur. Un dépôt que les serveurs téléchargent directement appartient à un client ; un dépôt copié par le miroir est partagé par tous.
 
 ## L’ajouter à un serveur ou à un site
 

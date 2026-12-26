@@ -12,7 +12,7 @@ A distribution does not carry everything: Docker, GitLab, PostgreSQL, Grafana an
 
 ## Before you start
 
-The repository must exist in MonitorFlow, with its address, its signing key and a login if it needs one. It is added on **Updates › Package repositories**, or over the API. A repository that servers download from directly belongs to one customer; one copied through the mirror is shared by all of them.
+The repository must exist in MonitorFlow, with its address, its signing key and a login if it needs one. It is added on **Updates › Package repositories** (see [How to add a package repository](add-a-package-repository.md)), or over the API. From there, **Install on…** puts it on a site or a server too. A repository that servers download from directly belongs to one customer; one copied through the mirror is shared by all of them.
 
 ## Add it to a server or a site
 

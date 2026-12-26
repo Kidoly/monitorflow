@@ -21,6 +21,15 @@ Les dépôts sont dans **Mises à jour › Dépôts de paquets**, aussi accessib
 
 Il s’appelle « Docker CE, Debian 13 » ; **Détails** permet de changer ce nom. Des serveurs sous une autre version ont besoin de leur propre dépôt : recommencez pour Ubuntu 24.04. Sous RHEL et ses dérivées, un seul dépôt direct sert toutes les versions, et le formulaire dit lesquelles.
 
+## L’installer sur vos serveurs
+
+Une fois le dépôt ajouté, MonitorFlow demande où l’installer : choisissez un site ou un serveur, puis cliquez sur **Installer**. **Installer sur…**, dans le menu de sa ligne, fait la même chose plus tard.
+
+- Un site le donne à tous ses serveurs qui peuvent l’utiliser, y compris ceux ajoutés plus tard.
+- La liste ne propose que les serveurs de son format de paquets. Choisissez ceux de la distribution pour laquelle il est fait : le dépôt de Docker pour Debian 13 n’est pas celui pour Ubuntu 24.04.
+
+**Voir où il en est** ouvre le serveur ou le site, dont les **Dépôts supplémentaires** disent s’il est en place. [Mettre un dépôt de paquets sur vos serveurs](mettre-des-depots-sur-les-serveurs.md) explique chaque état, ce qui est écrit sur le serveur et comment le retirer.
+
 ## Exemple : GitLab
 
 Choisissez **GitLab CE**, **GitLab EE** ou **GitLab Runner**, puis la distribution. GitLab signe ses paquets apt et dnf avec des clés différentes : MonitorFlow lit la bonne.

@@ -263,7 +263,7 @@ What a first user meets in the first hour: what to watch on a server is proposed
 - [ ] The whole audit log chained by hashes, checked from the command line, the API and the audit page (ADR-0236).
 - [ ] Packages left out of updates, per site, per server and per campaign, applied by MonitorFlow at update time without changing the server, and packages held on the server shown (ADR-0237).
 - [ ] Using a mirror keeps third-party repositories (Proxmox, Docker, PostgreSQL…): only the distribution's own entries are set aside (ADR-0228, amends ADR-0032).
-- [ ] Any package repository from the web interface, direct or through a mirror, with its signing key and optional credentials, ready-made for Proxmox, Ceph, Docker, PostgreSQL, EPEL, Grafana and Zabbix (ADR-0238).
+- [x] Any package repository from the web interface, direct or through a mirror, with its signing key and optional credentials, installed on a site or a server, ready-made for Docker, GitLab, Kubernetes, PostgreSQL, Proxmox, EPEL, Grafana, Zabbix and others (ADR-0238).
 - [ ] Check suggestions by the AI, on demand and off by default: each one accepted, changed or refused by a person, and audited (ADR-0239).
 
 ## Phase 22: Running a fleet day to day
