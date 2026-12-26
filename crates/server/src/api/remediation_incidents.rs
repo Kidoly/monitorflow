@@ -58,6 +58,9 @@ pub struct IncidentView {
     pub metric: String,
     /// `""` for a series without an instance.
     pub instance: String,
+    /// The check that writes the metric, as in `GET /api/incidents`.
+    #[sqlx(skip)]
+    pub check: Option<crate::check_names::CheckRef>,
     pub state: IncidentState,
     pub opened_at: Timestamp,
     pub closed_at: Option<Timestamp>,
@@ -165,6 +168,17 @@ const SELECT: &str = "SELECT i.id, i.customer_id, c.name AS customer_name, s.sit
                              ON i.closed_at IS NOT NULL AND closing.incident_id = i.id
                             AND closing.seq = i.head_seq";
 
+/// Finds the check behind each of `rows`.
+async fn name(pool: &sqlx::PgPool, rows: &mut [IncidentView]) -> Result<(), sqlx::Error> {
+    crate::check_names::attach(
+        pool,
+        rows,
+        |i| Some((i.server_id, i.metric.as_str(), i.instance.as_str())),
+        |i, check| i.check = Some(check),
+    )
+    .await
+}
+
 /// `GET /api/remediation/incidents`: one page of the incidents of the
 /// user's sites, newest first.
 pub async fn list(
@@ -208,6 +222,7 @@ pub async fn list(
     .bind(i64::from(limit) + 1)
     .fetch_all(&state.pool)
     .await?;
+    name(&state.pool, &mut rows).await?;
     let next_cursor = if rows.len() > limit as usize {
         rows.truncate(limit as usize);
         rows.last().map(|r| encode_cursor(&(r.opened_at, r.id)))
@@ -235,7 +250,8 @@ pub async fn detail(
             .fetch_optional(&state.pool)
             .await?;
     authorize(&user, incident.as_ref().map(|i| i.site_id), false)?;
-    let incident = incident.ok_or(ApiError::NotFound)?;
+    let mut incident = incident.ok_or(ApiError::NotFound)?;
+    name(&state.pool, std::slice::from_mut(&mut incident)).await?;
     let events = audit::events(&state.pool, id).await.map_err(from_audit)?;
     let chain = audit::verify(&state.pool, id).await.map_err(from_audit)?;
     if !chain.valid {

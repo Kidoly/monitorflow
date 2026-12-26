@@ -275,7 +275,7 @@ db_tests! {
         settle(&dispatcher).await;
         let sent = taken(&seen);
         assert_eq!(sent.len(), 2, "{sent:?}");
-        assert!(sent.iter().all(|text| !text.contains("service_nginx")), "{sent:?}");
+        assert!(sent.iter().all(|text| !text.contains("Service nginx")), "{sent:?}");
 
         // The server is not silenced; the nginx incident is.
         let server = get(&pool, &format!("/api/servers/{}", p.web), &admin).await;
@@ -298,7 +298,7 @@ db_tests! {
         settle(&dispatcher).await;
         let sent = taken(&seen);
         assert_eq!(sent.len(), 1, "{sent:?}");
-        assert!(sent[0].contains("service_nginx"), "{sent:?}");
+        assert!(sent[0].contains("Service nginx"), "{sent:?}");
     }
 
     #[sqlx::test]

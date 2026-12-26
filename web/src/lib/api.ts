@@ -258,6 +258,8 @@ export interface Dependency {
   parent: DependencyEnd;
   created_at: string | null;
   created_by: string | null;
+  /** Why MonitorFlow set it itself, between two checks of one server that fail for the same cause (ADR-0249). */
+  reason: "same_service" | "same_address" | null;
   can_change: boolean;
 }
 
@@ -733,6 +735,8 @@ export interface PanelAlert {
   hostname: string;
   metric: string;
   instance: string;
+  /** The check that writes the metric, as an incident's. */
+  check?: CheckRef | null;
   severity: "warning" | "critical";
   opened_at: string;
   /** When the last silence covering it ends, if one does now (ADR-0151). */
@@ -1112,6 +1116,12 @@ export interface TagRef {
 }
 
 /** One sensor as the agent receives it. */
+/**
+ * The check behind a metric, enough to name it: "Port 80", not
+ * `port_80_up`. `params` has only what a title needs.
+ */
+export type CheckRef = Pick<EffectiveSensor, "kind" | "name" | "params" | "probe" | "primary">;
+
 export interface EffectiveSensor {
   origin: SensorOrigin;
   /** The `sensor_configs` row; null for a built-in default. */
@@ -2424,6 +2434,8 @@ export interface Incident {
   metric: string;
   /** `""` for a series without an instance. */
   instance: string;
+  /** The check that writes the metric; null for a built-in metric, an offline incident or a check removed since. */
+  check?: CheckRef | null;
   /** The current one, or the last one once resolved. */
   severity: IncidentSeverity;
   state: IncidentState;
@@ -2633,6 +2645,8 @@ export interface IncidentDetail extends Incident {
   follow_up?: FollowUp | null;
   /** While it says a parent is down: everything behind it, unreachable meanwhile (ADR-0152). */
   hides?: DependencyEnd[];
+  /** Other checks of its server that fail for the same cause, without an incident of their own (ADR-0249). */
+  also_failing?: DependencyEnd[];
   /** Incidents children opened a moment before it, never told. */
   hidden?: string[];
 }
@@ -3248,6 +3262,8 @@ export interface RemediationIncident {
   alert_incident_id: string | null;
   metric: string;
   instance: string;
+  /** The check that writes the metric, as an incident's. */
+  check?: CheckRef | null;
   state: RemediationState;
   opened_at: string;
   closed_at: string | null;
@@ -3447,6 +3463,8 @@ export interface RemediationEvent {
   hostname: string;
   metric: string;
   instance: string;
+  /** The check that writes the metric, as an incident's. */
+  check?: CheckRef | null;
 }
 
 export interface RemediationEventList {
@@ -3557,6 +3575,8 @@ export interface PendingApproval {
   alert_incident_id: string | null;
   metric: string;
   instance: string;
+  /** The check that writes the metric, as an incident's. */
+  check?: CheckRef | null;
   command: string;
   /** The AI's text: untrusted, shown as data. */
   diagnosis: string;
@@ -5211,6 +5231,8 @@ export interface PsaTicket {
   checked_at: string | null;
   error: string | null;
   metric: string;
+  /** The check that writes the metric, as an incident's. */
+  check?: CheckRef | null;
   severity: string;
   server_name: string | null;
   site_name: string | null;

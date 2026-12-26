@@ -46,6 +46,12 @@ Do the same for the two port checks and **"nginx critical errors"**. A port chec
 
 On the **"Sensors"** tab, open the row's menu and choose **"Edit"**. **"Alert"** chooses critical or warning, **"For at least"** how many minutes the problem must last (`0` alerts on the first bad value), and **"Apply to"** this server only or every server of the site. For a site, use **"When to alert"** on its **"Alerts and checks"** page.
 
+## One alert when nginx stops
+
+When nginx stops, its ports and its site fail too. MonitorFlow links these checks when the agent sees that nginx is what listens on the port: only the service's incident opens, and it names the others that fail, "port_80 and http fail with it". A port that closes while nginx runs still has its own alert. If another web server or a proxy runs on the same machine, MonitorFlow does not guess and keeps the incidents separate.
+
+The links are on the server's **"Depends on"** tab, marked "by MonitorFlow". Choose **"Remove"** in a row's menu for separate alerts again.
+
 ## Where the alert goes
 
 Every alert shows in **Monitoring › Incidents** and on the server's page. To be told, add a channel under **Settings › Notifications**: email, webhook, Slack, Teams or Discord, for everything, one customer or one site; **"Send test"** checks it. When nginx stops on several servers together, they are sent in one message. A critical alert nobody acknowledges within 15 minutes also goes to the nearest administrators who set how they are reached on the **On call** page.
@@ -53,7 +59,7 @@ Every alert shows in **Monitoring › Incidents** and on the server's page. To b
 ## When the alert fires
 
 ```
-Critical: service_nginx_active nginx.service is 0 on web-1 (paris)
+Critical: service_nginx_active nginx.service is 0 on web-1 (paris); port_80 and port_443 fail with it
 Critical: port_443_up is 0 on web-1 (paris)
 Warning: log_error_matches is 3 on web-1 (paris)
 ```

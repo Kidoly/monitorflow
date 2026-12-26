@@ -74,6 +74,10 @@ pub enum Parent {
     Server(Uuid),
     /// One check of a server or device, down while critical.
     Check(Uuid, CheckRef),
+    /// The same through a link MonitorFlow added at that time (ADR-0249):
+    /// down from then on, while its incident says that what it watches is
+    /// stopped. A past report does not change when a link is added.
+    Link(Uuid, CheckRef, Timestamp),
 }
 
 /// A dependency set by someone: `server_id`, or its `check`, is behind
@@ -388,13 +392,16 @@ async fn dependencies(
             let parent = match &edge.parent {
                 Node::Relay(relay) => Parent::Relay(*relay),
                 Node::Server(id) => Parent::Server(*id),
-                Node::Check(id, name, instance) => Parent::Check(
-                    *id,
-                    CheckRef {
+                Node::Check(id, name, instance) => {
+                    let check = CheckRef {
                         name: name.clone(),
                         instance: instance.clone(),
-                    },
-                ),
+                    };
+                    match edge.link {
+                        Some(link) => Parent::Link(*id, check, link.since),
+                        None => Parent::Check(*id, check),
+                    }
+                }
             };
             if let Some(id) = edge.parent.server() {
                 if seen.insert(id) {

@@ -50,7 +50,7 @@ describe("static demo", () => {
     for (const template of templates) {
       expect((await api.readRepositoryKey({ template: template.key })).fingerprint).toBe(template.fingerprint);
     }
-    await expect(api.removeRepository(repositories[0]!.id)).rejects.toThrow(DEMO_REFUSAL);
+    await expect(api.removeRepository(repositories[0]!.id)).rejects.toMatchObject({ status: 405, code: "demo" });
   });
 
   it("answers the SNMP and HaloPSA settings pages: built-in lookups, no MIB, no connection", async () => {

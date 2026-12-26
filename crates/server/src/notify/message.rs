@@ -99,12 +99,6 @@ fn escaped(text: &str) -> String {
     out
 }
 
-/// A number without trailing zeros, at most two decimals.
-fn number(value: f64) -> String {
-    let text = format!("{value:.2}");
-    text.trim_end_matches('0').trim_end_matches('.').to_owned()
-}
-
 /// "acme / paris": the site, and the customer when not the default one.
 pub(super) fn site_place(details: &Value) -> Option<String> {
     let site = str_at(details, &["site", "name"]);
@@ -129,14 +123,14 @@ fn place(details: &Value) -> String {
     }
 }
 
-/// The sensor of an incident, like `disk_used_percent /var`.
+/// The sensor of an incident as people read it, like "Disk used /var" or
+/// "Port 80".
 pub(super) fn sensor(incident: &Value) -> String {
-    let metric = str_at(incident, &["metric"]).unwrap_or("a sensor");
-    let metric = metric.strip_prefix("monitorflow_").unwrap_or(metric);
-    match str_at(incident, &["instance"]) {
-        Some(instance) => format!("{metric} {instance}"),
-        None => metric.to_owned(),
-    }
+    crate::check_names::title(
+        str_at(incident, &["metric"]).unwrap_or("a sensor"),
+        str_at(incident, &["instance"]).unwrap_or_default(),
+        incident.get("check").unwrap_or(&Value::Null),
+    )
 }
 
 pub(crate) fn capitalized(word: &str) -> String {
@@ -150,7 +144,14 @@ fn incident_text(event: &str, details: &Value) -> String {
     let incident = details.get("incident").unwrap_or(&Value::Null);
     let place = place(details);
     let severity = str_at(incident, &["severity"]).unwrap_or("warning");
-    let value = incident.get("value").and_then(Value::as_f64).map(number);
+    // "is closed", "is 97%".
+    let state = incident.get("value").and_then(Value::as_f64).map(|v| {
+        crate::check_names::state(
+            str_at(incident, &["metric"]).unwrap_or_default(),
+            v,
+            incident.get("check").unwrap_or(&Value::Null),
+        )
+    });
     // Removing a peer closes its incidents of any metric (ADR-0062).
     if event == "incident.resolved" && str_at(incident, &["reason"]) == Some("revoked") {
         return format!("Resolved: {place} was removed");
@@ -204,14 +205,14 @@ fn incident_text(event: &str, details: &Value) -> String {
             };
         }
     }
-    match (event, value) {
+    match (event, state) {
         ("incident.resolved", _) => format!("Resolved: {sensor} on {place}"),
-        ("incident.escalated", Some(v)) => {
-            format!("Escalated to {severity}: {sensor} is {v} on {place}")
+        ("incident.escalated", Some(state)) => {
+            format!("Escalated to {severity}: {sensor} {state} on {place}")
         }
         ("incident.escalated", None) => format!("Escalated to {severity}: {sensor} on {place}"),
-        (_, Some(v)) => format!(
-            "{}: {sensor} is {v} on {place}{}",
+        (_, Some(state)) => format!(
+            "{}: {sensor} {state} on {place}{}",
             capitalized(severity),
             behind(incident)
         ),
@@ -225,25 +226,29 @@ fn incident_text(event: &str, details: &Value) -> String {
 
 /// What the dispatcher counted behind a parent that is down (ADR-0152):
 /// "; 14 behind it are unreachable", or nothing; and the checks of its own
-/// server that fail with it (ADR-0249): "; port_80 and http fail with it".
+/// server that fail with it (ADR-0249): "; Port 80 and Service nginx fail
+/// with it".
 fn behind(incident: &Value) -> String {
     let mut text = match incident.get("behind").and_then(Value::as_u64) {
         Some(1) => "; 1 behind it is unreachable".into(),
         Some(n) if n > 1 => format!("; {n} behind it are unreachable"),
         _ => String::new(),
     };
-    let names: Vec<&str> = incident
-        .get("also_failing")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect();
-    match names[..] {
+    let listed = |key: &str| {
+        let list = incident.get(key).and_then(Value::as_array);
+        list.into_iter().flatten().filter_map(Value::as_str)
+    };
+    let mut names: Vec<String> = listed("also_failing_titles").map(str::to_owned).collect();
+    if names.is_empty() {
+        names = listed("also_failing")
+            .map(|name| crate::check_names::check_named(name, &Value::Null))
+            .collect();
+    }
+    match &names[..] {
         [] => {}
         [one] => text.push_str(&format!("; {one} fails with it")),
         [first, second] => text.push_str(&format!("; {first} and {second} fail with it")),
-        [first, ref rest @ ..] => {
+        [first, rest @ ..] => {
             text.push_str(&format!("; {first} and {} others fail with it", rest.len()));
         }
     }
@@ -630,7 +635,7 @@ mod tests {
         let down = render(&event("incident.opened", details.clone()), WEB);
         assert_eq!(
             down.text,
-            "Critical: ping_up is 0 on sw-core (paris); 14 behind it are unreachable"
+            "Critical: Ping does not answer on sw-core (paris); 14 behind it are unreachable"
         );
         let mut offline = incident("offline", "critical", None);
         offline["incident"]["behind"] = 1.into();
@@ -641,7 +646,7 @@ mod tests {
         );
         // Its resolution says nothing of it.
         let up = render(&event("incident.resolved", details), WEB);
-        assert_eq!(up.text, "Resolved: ping_up on sw-core (paris)");
+        assert_eq!(up.text, "Resolved: Ping on sw-core (paris)");
         // The checks of its own server that fail with it, by name.
         let title = |names: &[&str]| {
             let mut details = incident("monitorflow_service_nginx_active", "critical", None);
@@ -649,18 +654,18 @@ mod tests {
             details["incident"]["also_failing"] = names.into();
             render(&event("incident.opened", details), WEB).text
         };
-        let start = "Critical: service_nginx_active on web-1 (paris)";
+        let start = "Critical: Service nginx on web-1 (paris)";
         assert_eq!(
             title(&["port_80"]),
-            format!("{start}; port_80 fails with it")
+            format!("{start}; Port 80 fails with it")
         );
         assert_eq!(
             title(&["port_80", "http"]),
-            format!("{start}; port_80 and http fail with it")
+            format!("{start}; Port 80 and Website fail with it")
         );
         assert_eq!(
             title(&["port_80", "port_443", "http"]),
-            format!("{start}; port_80 and 2 others fail with it")
+            format!("{start}; Port 80 and 2 others fail with it")
         );
     }
 
@@ -1033,15 +1038,15 @@ mod tests {
         };
         assert_eq!(
             incident_text("incident.opened", &details("forecast", 2.0 * 86_400.0)),
-            "Warning: disk_used_ratio / on web-1: Expected to reach 100% in about 2 days"
+            "Warning: Disk used / on web-1: Expected to reach 100% in about 2 days"
         );
         assert_eq!(
             incident_text("incident.opened", &details("nodata", 600.0)),
-            "Warning: disk_used_ratio / on web-1: No data for 10 minutes"
+            "Warning: Disk used / on web-1: No data for 10 minutes"
         );
         assert_eq!(
             incident_text("incident.resolved", &details("forecast", 0.5)),
-            "Resolved: disk_used_ratio / on web-1"
+            "Resolved: Disk used / on web-1"
         );
     }
 }

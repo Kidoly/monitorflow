@@ -13,7 +13,9 @@ import { OnCallPage } from "./OnCall";
 vi.mock("next/navigation", () => import("@/test/navigation"));
 
 const HOUR = 3_600_000;
-const at = (hours: number) => new Date(Date.now() + hours * HOUR).toISOString();
+/** Read once: turns that start together must have the very same start. */
+const NOW = Date.now();
+const at = (hours: number) => new Date(NOW + hours * HOUR).toISOString();
 
 function turn(username: string | null, from: number, to: number, overrides: Partial<OnCallTurn> = {}): OnCallTurn {
   return { seat: 0, starts_at: at(from), ends_at: at(to), user_id: username && `id-${username}`, username, override_id: null, problem: null, ...overrides };

@@ -306,7 +306,7 @@ function RecentTickets() {
       cell: (row) => (
         <Link href={incidentHref(row.incident_id)}>
           {t("psa.ticket.incidentLink", {
-            metric: incidentTitle({ metric: row.metric, instance: "" }),
+            metric: incidentTitle({ metric: row.metric, instance: "", check: row.check }),
             server: row.server_name ?? row.site_name ?? "",
           })}
         </Link>

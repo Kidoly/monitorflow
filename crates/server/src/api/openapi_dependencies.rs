@@ -35,7 +35,7 @@ fn web() -> Value {
 fn dependency() -> Value {
     json!({
         "id": DEPENDENCY, "automatic": false, "child": web(), "parent": switch(),
-        "created_at": "2026-11-18T09:30:00Z", "created_by": "alice", "can_change": true
+        "created_at": "2026-11-18T09:30:00Z", "created_by": "alice", "reason": null, "can_change": true
     })
 }
 
@@ -53,7 +53,7 @@ fn page() -> Value {
             {"id": null, "automatic": true, "child": web(),
              "parent": {"kind": "relay", "server_id": null, "relay_id": ex::RELAY, "name": "gw-1",
                         "site_id": ex::SITE, "check": null},
-             "created_at": null, "created_by": null, "can_change": false}
+             "created_at": null, "created_by": null, "reason": null, "can_change": false}
         ],
         "children": [],
         "behind": [],
@@ -77,7 +77,11 @@ Children are judged again 2 minutes after the parent's incident resolves.\n\n\
 A parent is down while its offline incident is open (a server's agent, a relay), while a ping check of it \
 has a critical incident open (a server or device), or, for a check, while that check has a critical \
 incident open.\n\n\
-This lists the dependencies people set; the automatic ones (a server behind its relay, a check behind \
+Between two checks of one server that fail for the same cause, MonitorFlow sets the dependency itself, \
+with `reason`: a port behind the service that listens on it, a website of the server behind its port. Such \
+a one holds back less: only while the parent says it is stopped, and never a check that was seen working \
+after its parent stopped. The parent's incident names what fails with it (`also_failing`).\n\n\
+This lists the dependencies people or MonitorFlow set; the automatic ones (a server behind its relay, a check behind \
 the relay that runs it) are in `GET /api/v1/servers/{id}/dependencies`.\n\n\
 **Who**: any role. **Area**: `alerts`.\n\n\
 **Filter**: `server_id` for those whose child or parent is that server or device or one of its checks, \
@@ -122,7 +126,8 @@ fn create_dependencies() {}
 #[utoipa::path(delete, path = "/api/v1/dependencies/{id}", tag = "alerts",
     summary = "Remove a dependency",
     description = "The child is no longer behind the parent: it opens its own incidents again at its \
-next check that fails. Automatic dependencies have no ID and cannot be removed.\n\n\
+next check that fails. MonitorFlow never sets again one that was removed between two checks of a server; \
+adding it with `POST /api/v1/dependencies` puts it back. Automatic dependencies have no ID and cannot be removed.\n\n\
 **Who**: operator or above on the sites of both ends. **Area**: `alerts`. Audited as \
 `dependency.remove`.",
     params(("id" = uuid::Uuid, Path, description = "The dependency")),
@@ -166,7 +171,7 @@ set (`automatic: true`), and what people put behind it. A relay depends on nothi
             example = json!({"parents": [], "children": [{"id": null, "automatic": true, "child": web(),
                 "parent": {"kind": "relay", "server_id": null, "relay_id": ex::RELAY, "name": "gw-1",
                            "site_id": ex::SITE, "check": null},
-                "created_at": null, "created_by": null, "can_change": false}],
+                "created_at": null, "created_by": null, "reason": null, "can_change": false}],
                 "behind": [web()], "suggestions": [], "unreachable": null, "unreachable_checks": [],
                 "can_change": true})),
         (status = 404, description = "No such relay, or one the key does not see: `not_found`",

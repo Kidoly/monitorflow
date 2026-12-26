@@ -26,6 +26,8 @@ The central server turns what it saw into recommendations: "PostgreSQL is runnin
 
 A check that needs something only you have, like a database password or a Proxmox VE token, is not added in one click: its button reads **"Add check…"** and opens those fields, and nothing is added until they are filled in. A recommendation may also say what to do by hand, like making that token or letting the agent use Docker's socket.
 
+The checks of one piece of software often fail together: when nginx stops, so do its port and its site. When what the agent sees leaves no doubt, MonitorFlow links them, so one incident opens for one cause and names the others. This also applies to checks you already had, within the hour. The links are on the server's **"Depends on"** tab, where you can remove them; one you removed does not come back.
+
 Viewers see the recommendations; operators and administrators of the site add and dismiss them.
 
 Just installed something? **"Scan now"**, at the top of the box, asks the agent to look at once instead of waiting for the site's interval. The button reads **"Scanning…"** until the agent answers, usually within seconds, and the box then shows what it found. The request is written to the audit log as `discovery.scan`. An agent that is not up to date shows **"Update the agent to use Scan now."** instead, and a server whose agent is not connected says so.

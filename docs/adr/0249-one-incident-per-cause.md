@@ -20,7 +20,7 @@ Two risks are specific to adding it without being asked. The link may be wrong: 
 
 A site is linked to its port when that port is checked, and the port to the service: a chain, so whichever fails nearest to the cause speaks.
 
-**When a link is set.** After each discovery report, and when recommendations are accepted, MonitorFlow looks at the checks the server's agent runs, whether they came from discovery or were added by hand, before or after this change. It needs no guess for `same_address`: both checks connect to the same port of 127.0.0.1. For `same_service`, all of these must hold in the latest report:
+**When a link is set.** When recommendations are accepted, and after each discovery report (when what runs changed, and every hour at least), MonitorFlow looks at the checks the server's agent runs, whether they came from discovery or were added by hand, before or after this change. It needs no guess for `same_address`: both checks connect to the same port of 127.0.0.1. For `same_service`, all of these must hold in the latest report:
 
 - the port listens and is reached on 127.0.0.1;
 - the unit is running, and a discovery rule says this software listens on this port;
@@ -38,7 +38,7 @@ Anything else is uncertain, and the incidents stay separate. A check of another 
 - *What worked without its parent speaks for itself.* A check seen fine after its parent's incident opened does not need that parent. When it fails later, it opens its own incident, whatever the link says. This catches a wrong link the first time it matters.
 - *Doubt is short.* A parent about to be down (its condition has not lasted its duration) holds its children 6 minutes at most.
 - *A silenced parent does not speak.* When a silence of chosen checks already covered the parent before it failed, nobody is told of it, so its children are judged as if the link did not exist. A silence set after the incident opened, by someone who was told, changes nothing. A silence of the whole server or site covers the children too, as before.
-- *The parent names what fails with it.* Its incident page and message list the linked checks that fail now, not all that could: "Critical: service_nginx_active on web-1 (paris); port_80 and http fail with it". Webhooks get them in `incident.also_failing`. `incident.behind` still counts only what is behind a dependency a person set or an automatic one.
+- *The parent names what fails with it.* Its incident page and message list the linked checks that fail now, not all that could: "Critical: Service nginx is inactive on web-1 (paris); Port 80 and Website shop.example.com fail with it". Webhooks get their technical names in `incident.also_failing`, and the titles the message uses in `incident.also_failing_titles`. `incident.behind` still counts only what is behind a dependency a person set or an automatic one.
 
 **Order of arrival.** The port may be seen closed before the service is seen stopped. It opens nothing while the service's condition is running its minute, or it opens and the dispatcher, which waits at least 10 seconds, holds it until the service has decided. If the service turns out fine, the port is told. If the port was told before anything was known of the service, it keeps its incident, and it resolves on its own. A child that recovers first is not told. A child that still fails 2 minutes after its parent recovered opens its own incident, or its hidden one is told, with the reason `still_failing`.
 

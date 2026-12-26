@@ -426,6 +426,10 @@ impl Dispatcher {
             follow_up::record_step(&mut conn, event, &names).await?;
         }
         fresh.extend(due.into_iter().map(|d| d.event));
+        // A name lost is no reason to keep an alert back.
+        if let Err(error) = name_checks(&self.pool, &mut fresh).await {
+            tracing::warn!(%error, "could not name the checks of notifications");
+        }
         let people = on_call::deliveries(
             &schedules,
             &directory,
@@ -1013,6 +1017,62 @@ fn count_behind(holds: &Holds, events: &mut [Event]) {
             incident.insert("also_failing".into(), names.into());
         }
     }
+}
+
+/// Adds to each incident the check that writes its metric, as
+/// `incident.check`, which names it: "Port 80", not `port_80_up`; and the
+/// titles of `incident.also_failing`, as `incident.also_failing_titles`.
+async fn name_checks(pool: &PgPool, events: &mut [Event]) -> Result<(), sqlx::Error> {
+    crate::check_names::attach(
+        pool,
+        events,
+        |e| {
+            let incident = &e.details["incident"];
+            let instance = incident["instance"].as_str().unwrap_or_default();
+            Some((e.server_id()?, incident["metric"].as_str()?, instance))
+        },
+        |event, check| {
+            if let Some(incident) = event.details["incident"].as_object_mut() {
+                incident.insert("check".into(), serde_json::json!(check));
+            }
+        },
+    )
+    .await?;
+    // The checks that fail with it (ADR-0249), as people read them.
+    let mut others: Vec<(usize, Uuid, String, serde_json::Value)> = Vec::new();
+    for (at, event) in events.iter().enumerate() {
+        let names = event.details["incident"]["also_failing"].as_array();
+        for name in names.into_iter().flatten().filter_map(|n| n.as_str()) {
+            if let Some(server) = event.server_id() {
+                others.push((
+                    at,
+                    server,
+                    format!("monitorflow_{name}_up"),
+                    serde_json::Value::Null,
+                ));
+            }
+        }
+    }
+    crate::check_names::attach(
+        pool,
+        &mut others,
+        |(_, server, metric, _)| Some((*server, metric.as_str(), "")),
+        |other, check| other.3 = serde_json::json!(check),
+    )
+    .await?;
+    for (at, _, metric, check) in others {
+        let name = metric
+            .strip_prefix("monitorflow_")
+            .and_then(|m| m.strip_suffix("_up"))
+            .unwrap_or(&metric);
+        let title = crate::check_names::check_named(name, &check);
+        let incident = &mut events[at].details["incident"];
+        match incident["also_failing_titles"].as_array_mut() {
+            Some(titles) => titles.push(title.into()),
+            None => incident["also_failing_titles"] = vec![title].into(),
+        }
+    }
+    Ok(())
 }
 
 /// Adds to each relay's offline incident how many servers are behind it,
