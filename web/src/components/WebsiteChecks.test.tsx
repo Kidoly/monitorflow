@@ -93,6 +93,16 @@ describe("WebsiteChecks", () => {
     expect(rows[2]).toHaveTextContent("Central server");
   });
 
+  it("shows no status or time for a site that did not answer, and never 0 ms", async () => {
+    const silent = { ...failing, reason: "connect", status_code: null, response_seconds: null, certificate: null };
+    stubFetch({ [ROUTE]: { status: 200, body: { checks: [silent, { ...base, response_seconds: 0.0004 }] } } });
+    render(<WebsiteChecks serverId="srv-1" />);
+    const rows = within(await screen.findByRole("table", { name: "Websites" })).getAllByRole("row").slice(1);
+    expect(rows[0]).toHaveTextContent("Nothing accepts the connection");
+    expect(rows[0]).not.toHaveTextContent(/200|ms/);
+    expect(rows[1]).toHaveTextContent("< 1 ms");
+  });
+
   it("shows nothing without website checks, and speaks French", async () => {
     stubFetch({ [ROUTE]: { status: 200, body: { checks: [] } } });
     const { container } = render(<WebsiteChecks serverId="srv-1" />);

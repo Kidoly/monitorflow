@@ -1837,6 +1837,8 @@ export interface RecommendationNote {
 export interface CheckRecommendation {
   key: string;
   title: string;
+  /** The software in each language, as `title` names it; null for a share, absent from older servers. */
+  name?: RecommendationNote | null;
   evidence: string[];
   checks: ProposedCheck[];
   /** A step a person takes by hand, like making a token or giving the agent access; null when there is none. */

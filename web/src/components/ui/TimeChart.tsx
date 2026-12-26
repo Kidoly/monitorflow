@@ -6,7 +6,7 @@ import { t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
 
 import { niceTicks, nearestIndex, timeTicks } from "./chartScale";
-import { ChartMarks, type ChartVariant, shapeSeries } from "./ChartMarks";
+import { ChartMarks, type ChartVariant, shapeSeries, stacks } from "./ChartMarks";
 import { cx } from "./cx";
 import { missingText } from "./Missing";
 import { dateLocale } from "@/i18n/locale";
@@ -55,6 +55,8 @@ const UNMEASURED = 1000;
 const CHAR = 7.2;
 /** Above the plot: room for the top y label, or a row of markers' labels, two when they would touch. */
 const TOP = 20;
+/** Most labels to look for a place for, all of them together: a chart has two markers. */
+const MAX_PLACED = 4;
 /** The height of a row of markers' labels. */
 const ROW = 16;
 /** Under the plot: the time labels. */
@@ -85,32 +87,44 @@ export interface LabelPlace {
 /**
  * Places labels (their line's x and their width, in pixels, any order) on
  * a drawing `width` wide: right of the line, else left of it, inside the
- * drawing and apart from the labels before them, on the first row where
- * that fits, else on the second.
+ * drawing, apart from the labels placed before them and off the lines of
+ * every other one. A line starts at its label's row, so one on the second
+ * row passes under the first. The first row is preferred, then the right.
  */
 export function placeLabels(labels: { x: number; width: number }[], width: number): LabelPlace[] {
-  const places: LabelPlace[] = [];
-  const ends = [-Infinity, -Infinity];
   const order = labels.map((_, i) => i).sort((a, b) => labels[a]!.x - labels[b]!.x);
-  for (const i of order) {
+  const span = (i: number, { anchor }: LabelPlace): [number, number] => {
     const { x, width: w } = labels[i]!;
-    const sides = (
-      [
-        { anchor: "start", from: x + 4, to: x + 4 + w },
-        { anchor: "end", from: x - 4 - w, to: x - 4 },
-      ] as const
-    ).filter((side) => side.from >= 0 && side.to <= width);
-    // With no room on either row, it overlaps on the first, towards the middle.
-    places[i] = { anchor: x > width / 2 ? "end" : "start", row: 0 };
+    return anchor === "start" ? [x + 4, x + 4 + w] : [x - 4 - w, x - 4];
+  };
+  const crosses = (i: number, a: LabelPlace, j: number, b: LabelPlace) => {
+    const [from, to] = span(i, a);
+    return b.row <= a.row && labels[j]!.x > from && labels[j]!.x < to;
+  };
+  const apart = (i: number, a: LabelPlace, j: number, b: LabelPlace) => {
+    const [from, to] = span(i, a);
+    const [from2, to2] = span(j, b);
+    const clear = a.row !== b.row || from >= to2 + LABEL_GAP / 2 || from2 >= to + LABEL_GAP / 2;
+    return clear && !crosses(i, a, j, b) && !crosses(j, b, i, a);
+  };
+  const places: LabelPlace[] = [];
+  const place = (at: number): boolean => {
+    const i = order[at];
+    if (i === undefined) return true;
     for (const row of [0, 1] as const) {
-      const side = sides.find((s) => s.from >= ends[row]! + LABEL_GAP / 2);
-      if (!side) continue;
-      places[i] = { anchor: side.anchor, row };
-      ends[row] = Math.max(ends[row]!, side.to);
-      break;
+      for (const anchor of ["start", "end"] as const) {
+        const next: LabelPlace = { anchor, row };
+        const [from, to] = span(i, next);
+        if (from < 0 || to > width || !order.slice(0, at).every((j) => apart(i, next, j, places[j]!))) continue;
+        places[i] = next;
+        if (place(at + 1)) return true;
+      }
     }
-  }
-  return places;
+    return false;
+  };
+  if (labels.length <= MAX_PLACED && place(0)) return places;
+  // With no room, they overlap on the first row, towards the middle.
+  return labels.map(({ x }) => ({ anchor: x > width / 2 ? "end" : "start", row: 0 }));
 }
 
 /**
@@ -169,7 +183,8 @@ export function TimeChart({
   format = (v) => formatNumber(v),
   min,
   max,
-  thresholds = [],
+  states: twoStates = false,
+  thresholds: givenThresholds = [],
   markers = [],
   band,
   emptyText = t("ui.chart.empty"),
@@ -198,6 +213,8 @@ export function TimeChart({
   /** Fixed y bounds, like 0 and 100 for a percentage. */
   min?: number;
   max?: number;
+  /** The values are a state, 0 or 1: the axis has these two levels only, and no line where one is the limit. */
+  states?: boolean;
   thresholds?: Threshold[];
   markers?: Marker[];
   band?: Band;
@@ -232,7 +249,10 @@ export function TimeChart({
   const end = endProp ?? times[times.length - 1] ?? start + 1;
   const shaped = shapeSeries(series, variant, start, end, step, additive);
   const values = shaped.series.flatMap((s) => s.points.map((p) => p[1])).filter((v): v is number => v !== null);
-  const yTicks = niceTicks(
+  // Stacked states add up to more than one.
+  const states = twoStates && !stacks(variant, series.length, additive);
+  const thresholds = states ? [] : givenThresholds;
+  const yTicks = states ? [0, 1] : niceTicks(
     min ?? Math.min(0, ...values, ...thresholds.map((t) => t.value)),
     max ?? Math.max(...values, ...thresholds.map((t) => t.value), (min ?? 0) + 1),
   );
@@ -245,7 +265,7 @@ export function TimeChart({
   const areaHeight = useSide(fill ? area : null, "height", usual);
   // Filling, the plot is as tall as its area, which is at least the usual height.
   const height = fill ? Math.max(usual, areaHeight) : usual;
-  const yLabels = yTicks.map((v) => (v === 0 ? "0" : format(v)));
+  const yLabels = yTicks.map((v) => (v === 0 && !states ? "0" : format(v)));
   const allTimeTicks = timeTicks(start, end);
   const timeLabelWidth = Math.max(...allTimeTicks.map((tick) => textWidth(tick.label)));
   const left = Math.max(40, Math.ceil(Math.max(...yLabels.map(textWidth)) + 14));

@@ -23,7 +23,7 @@ import {
 } from "@/lib/dashboards";
 import { formatValue } from "@/lib/format";
 import { metricTitle } from "@/lib/metrics";
-import { formatSensorValue } from "@/lib/sensors";
+import { formatSensorValue, isState } from "@/lib/sensors";
 import { incidentTitle } from "@/lib/incidents";
 import { incidentPageHref, incidentsHref, sensorHref, serverHref } from "@/lib/routes";
 import { type Scope, scopedHref } from "@/lib/scope";
@@ -427,6 +427,7 @@ export function DashboardPanel({
             step={window.step}
             format={format}
             {...chartBounds(panel, data.series.length)}
+            states={panel.combine === "each" && isState(panel.metric ?? "")}
             thresholds={chartThresholds(panel)}
             variant={variantOf(panel)}
             additive={panelAdditive(panel)}

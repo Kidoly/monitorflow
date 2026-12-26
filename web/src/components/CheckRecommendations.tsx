@@ -5,6 +5,7 @@ import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 
 import { type CheckRecommendation, type ProposedCheck, type RecommendedCheckChange, api, describeError } from "@/lib/api";
 import { activeLocale, rich, t } from "@/i18n";
 import { CHECK_TYPES, type CheckType, checkErrors, checkTitle } from "@/lib/alerts";
+import { evidenceText, recommendationTitle } from "@/lib/serverWords";
 import { usePolledData } from "@/lib/usePolledData";
 import { Button } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
@@ -134,8 +135,8 @@ export function CheckRecommendations({
           return (
             <li key={r.key} className={styles.item}>
               <div className={styles.text}>
-                <span className={styles.name}>{r.title}</span>
-                <span className={admin.dim}>{r.evidence.join(", ")}.</span>
+                <span className={styles.name}>{recommendationTitle(r)}</span>
+                <span className={admin.dim}>{r.evidence.map(evidenceText).join(", ")}.</span>
                 <span className={styles.adds}>
                   {isDismissed
                     ? r.dismissed_by
@@ -168,7 +169,7 @@ export function CheckRecommendations({
                           size="small"
                           disabled={busy !== null}
                           ref={keepEditButton}
-                          aria-label={t("checks.rec.addLabelForm", { count, title: r.title })}
+                          aria-label={t("checks.rec.addLabelForm", { count, title: recommendationTitle(r) })}
                           onClick={() => setEditing(r.key)}
                         >
                           {t("checks.rec.addForm", { count })}
@@ -179,7 +180,7 @@ export function CheckRecommendations({
                             variant="k"
                             size="small"
                             disabled={busy !== null}
-                            aria-label={t("checks.rec.addLabel", { count, title: r.title })}
+                            aria-label={t("checks.rec.addLabel", { count, title: recommendationTitle(r) })}
                             onClick={() => void act(r.key, () => api.acceptRecommendations(serverId, [{ key: r.key }]).then(() => undefined), onAdded)}
                           >
                             {busy === r.key ? t("checks.rec.adding") : t("checks.rec.add", { count })}
@@ -188,7 +189,7 @@ export function CheckRecommendations({
                             size="small"
                             disabled={busy !== null}
                             ref={keepEditButton}
-                            aria-label={t("checks.rec.editLabel", { title: r.title })}
+                            aria-label={t("checks.rec.editLabel", { title: recommendationTitle(r) })}
                             onClick={() => setEditing(r.key)}
                           >
                             {t("checks.rec.edit")}
@@ -198,7 +199,7 @@ export function CheckRecommendations({
                       <Button
                         size="small"
                         disabled={busy !== null}
-                        aria-label={t("checks.rec.dismissLabel", { title: r.title })}
+                        aria-label={t("checks.rec.dismissLabel", { title: recommendationTitle(r) })}
                         onClick={() => void act(r.key, () => api.dismissRecommendation(serverId, r.key), () => undefined)}
                       >
                         {t("checks.rec.dismiss")}
@@ -324,7 +325,7 @@ function EditRecommendation({
   return (
     <form ref={formRef} className={cx(form.form, styles.edit)} onSubmit={(e) => void submit(e)} noValidate aria-labelledby={titleId}>
       <h4 id={titleId} className={form.formTitle}>
-        {t("checks.rec.editForm", { title: recommendation.title })}
+        {t("checks.rec.editForm", { title: recommendationTitle(recommendation) })}
       </h4>
       {drafts.map((draft, index) => (
         <fieldset key={index} className={styles.check}>
