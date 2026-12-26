@@ -136,6 +136,8 @@ export const en = {
   "section.monitored": "Already monitored",
   "section.dismissed": "Dismissed",
   "section.nothing": "Nothing new to add: everything that answered is already monitored.",
+  "section.noAnswer":
+    "No address answered. Check that the range is right ({targets}), that {probe} can reach this network, and that a firewall does not block ping or the ports tried.",
   showDismissed: "Show dismissed ({count})",
   hideDismissed: "Hide dismissed",
   "column.address": "Address",
@@ -310,6 +312,8 @@ export const fr: Translation<typeof en> = {
   "section.monitored": "Déjà surveillé",
   "section.dismissed": "Écartés",
   "section.nothing": "Rien de nouveau à ajouter : tout ce qui a répondu est déjà surveillé.",
+  "section.noAnswer":
+    "Aucune adresse n’a répondu. Vérifiez que la plage est la bonne ({targets}), que {probe} peut joindre ce réseau, et qu’aucun pare-feu ne bloque le ping ou les ports essayés.",
   showDismissed: "Afficher les écartés ({count})",
   hideDismissed: "Masquer les écartés",
   "column.address": "Adresse",
