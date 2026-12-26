@@ -117,4 +117,8 @@ export const REPOSITORIES: Repository[] = [
     url: "https://packages.example.com/debian", components: ["main"], key: readKey({ url: "https://packages.example.com/key.asc" }),
     credentials: true, template: null,
   },
+  repository(4, "Docker CE, Ubuntu 24.04", "docker-ce-ubuntu", "ubuntu-24.04"),
+  repository(5, "Docker CE, RHEL", "docker-ce-rhel", "el-9"),
+  repository(6, "PostgreSQL, Debian 12", "postgresql-pgdg-apt", "debian-12"),
+  repository(7, "Grafana", "grafana-apt", "debian-12"),
 ];

@@ -154,6 +154,7 @@ describe("the additional repositories of a site", () => {
     });
     show(customerAdmin, <SiteRepositories site={site} />);
     expect(await screen.findByText(/No repository to add yet/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add a repository…" })).toHaveAttribute("href", expect.stringMatching(/^\/repositories\/new\/?$/));
     expect(screen.getByText("None: only the packages of the distribution.")).toBeInTheDocument();
   });
 });

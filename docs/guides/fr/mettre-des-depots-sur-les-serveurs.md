@@ -1,18 +1,18 @@
 ---
-title: "Installer depuis Docker, GitLab ou votre propre dépôt"
+title: "Mettre un dépôt de paquets sur vos serveurs"
 description: "Ajoutez un dépôt apt ou dnf à côté de ceux de la distribution sur un serveur Linux ou sur tout un site, avec sa propre clé de signature et un identifiant si besoin, voyez où il est en place, et retirez-le."
-slug: ajouter-des-depots-de-paquets
+slug: mettre-des-depots-sur-les-serveurs
 lang: fr
-translation: add-package-repositories
+translation: put-repositories-on-servers
 ---
 
-# Installer depuis Docker, GitLab ou votre propre dépôt
+# Mettre un dépôt de paquets sur vos serveurs
 
 Une distribution ne contient pas tout : Docker, GitLab, PostgreSQL, Grafana et bien d’autres publient leurs paquets dans leurs propres dépôts, et vous avez peut-être le vôtre. MonitorFlow ajoute un tel dépôt à vos serveurs Linux, à côté de ceux de leur distribution, et ses paquets apparaissent alors parmi les mises à jour de chaque serveur.
 
 ## Avant de commencer
 
-Le dépôt doit exister dans MonitorFlow, avec son adresse, sa clé de signature et un identifiant s’il en demande un. Il s’ajoute sur la page **Dépôts**, ou par l’API. Un dépôt que les serveurs téléchargent directement appartient à un client ; un dépôt copié par le miroir est partagé par tous.
+Le dépôt doit exister dans MonitorFlow, avec son adresse, sa clé de signature et un identifiant s’il en demande un. Il s’ajoute dans **Mises à jour › Dépôts de paquets**, ou par l’API. Un dépôt que les serveurs téléchargent directement appartient à un client ; un dépôt copié par le miroir est partagé par tous.
 
 ## L’ajouter à un serveur ou à un site
 

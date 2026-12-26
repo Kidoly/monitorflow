@@ -4556,15 +4556,6 @@ export interface Rollback {
 /** Why a server cannot use a mirror (ADR-0074). */
 export type SourcesProblem = "no_package_updates" | "windows" | "no_distribution" | "no_catalog" | "not_enabled" | "no_mirror" | "copying";
 
-/** A package repository of a customer, or one every customer shares (ADR-0238): what a choice shows. */
-export interface RepositoryChoice {
-  id: string;
-  name: string;
-  family: "apt" | "dnf";
-  url: string;
-  suite: string;
-}
-
 /** What an assigned repository is; its login is never returned. */
 export interface AssignedRepository {
   repository_id: string;
@@ -6379,7 +6370,7 @@ export const api = {
 
   /** The repositories servers of the customer may use: its own and the shared ones (ADR-0238). */
   customerRepositories: (customerId: string, signal?: AbortSignal) =>
-    request<{ repositories: RepositoryChoice[] }>(withQuery("/api/repositories", { customer_id: customerId }), { signal }),
+    request<{ repositories: Repository[] }>(withQuery("/api/repositories", { customer_id: customerId }), { signal }),
 
   /** The server's additional repositories and where each stands. */
   serverRepositories: (serverId: string, signal?: AbortSignal) =>

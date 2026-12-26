@@ -6,7 +6,7 @@ import { type FormEvent, useCallback, useState } from "react";
 import { t } from "@/i18n";
 import {
   type AssignedRepository,
-  type RepositoryChoice,
+  type Repository,
   type RepositoryStatus,
   type ServerDetail,
   type ServerRepositories as ServerData,
@@ -16,12 +16,12 @@ import {
   describeError,
 } from "@/lib/api";
 import { administersCustomer, useMe } from "@/lib/me";
-import { serverHref } from "@/lib/routes";
+import { NEW_REPOSITORY_PATH, serverHref } from "@/lib/routes";
 import { usePolledData } from "@/lib/usePolledData";
 
 import { LoadState } from "./LoadState";
 import styles from "./PackageSources.module.css";
-import { Button, fieldClass } from "./ui/Button";
+import { Button, ButtonLink, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { Field, FormActions } from "./ui/Form";
 import { InlineConfirm } from "./ui/InlineConfirm";
@@ -128,7 +128,7 @@ function Add({
 }: {
   customerId: string;
   /** Only this one's, for a server. */
-  family?: RepositoryChoice["family"];
+  family?: Repository["family"];
   taken: string[];
   actions: Actions;
 }) {
@@ -140,9 +140,17 @@ function Add({
   if (!data) return null;
   const fitting = data.repositories.filter((r) => family === undefined || r.family === family);
   const free = fitting.filter((r) => !taken.includes(r.id));
-  if (free.length === 0) {
-    return <p className={styles.note}>{t(fitting.length === 0 ? "repositoriesOn.noneYet" : "repositoriesOn.nothingToAdd")}</p>;
+  if (fitting.length === 0) {
+    return (
+      <div className={styles.form}>
+        <p className={styles.note}>{t("repositoriesOn.noneYet")}</p>
+        <FormActions>
+          <ButtonLink href={NEW_REPOSITORY_PATH}>{t("repositoriesOn.create")}</ButtonLink>
+        </FormActions>
+      </div>
+    );
   }
+  if (free.length === 0) return <p className={styles.note}>{t("repositoriesOn.nothingToAdd")}</p>;
   // One added meanwhile, by someone else or from the site, is no longer a choice.
   const value = free.some((r) => r.id === chosen) ? chosen : "";
   const add = async (event: FormEvent) => {

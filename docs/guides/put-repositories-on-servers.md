@@ -1,18 +1,18 @@
 ---
-title: "How to install from Docker, GitLab or your own repository"
+title: "How to put a package repository on your servers"
 description: "Add an apt or dnf repository next to the distribution's on one Linux server or on a whole site, with its own signing key and an optional login, see where it is in place, and take it back out."
-slug: add-package-repositories
+slug: put-repositories-on-servers
 lang: en
-translation: ajouter-des-depots-de-paquets
+translation: mettre-des-depots-sur-les-serveurs
 ---
 
-# How to install from Docker, GitLab or your own repository
+# How to put a package repository on your servers
 
 A distribution does not carry everything: Docker, GitLab, PostgreSQL, Grafana and many others publish their packages in repositories of their own, and you may have yours. MonitorFlow adds such a repository to your Linux servers, next to their distribution's, and its packages then appear among the updates of each server.
 
 ## Before you start
 
-The repository must exist in MonitorFlow, with its address, its signing key and a login if it needs one. It is added on the **Repositories** page, or over the API. A repository that servers download from directly belongs to one customer; one copied through the mirror is shared by all of them.
+The repository must exist in MonitorFlow, with its address, its signing key and a login if it needs one. It is added on **Updates › Package repositories**, or over the API. A repository that servers download from directly belongs to one customer; one copied through the mirror is shared by all of them.
 
 ## Add it to a server or a site
 
