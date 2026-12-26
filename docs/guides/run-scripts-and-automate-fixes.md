@@ -32,7 +32,7 @@ Each change of the text or of the parameters makes a new version; earlier ones s
 
 ## Run it
 
-On the script's page, **Run…**: choose servers, a whole site or a business service, give the values, and run now or pick a time. MonitorFlow classifies the script with the same risk rules as AI commands, line by line:
+On the script's page, **Run…**: choose servers, a whole site or a business service, give the values, and run now or pick a time. Scripts run only where the agent is installed: network devices followed by ping or SNMP are not offered, and are left out of a site, a business service or a tag. MonitorFlow classifies the script with the same risk rules as AI commands, line by line:
 
 - a line the rules forbid, like `rm -rf /`, refuses the run;
 - a script of read-only commands (`df -h`, `free -m`) is read-only; anything the rules do not know, loops and variables included, is high impact.

@@ -72,6 +72,41 @@ describe("ScriptPage", () => {
     expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ target: { kind: "tag", tag_id: "t1", customer_id: "c1" } });
   });
 
+  it("offers only servers with an agent", async () => {
+    const host = (id: string, hostname: string, over: object = {}) => ({
+      id, hostname, site_id: "site-1", site_name: "paris", customer_id: "c1", customer_name: "acme", os_family: "debian",
+      revoked_at: null, ...over,
+    });
+    stubFetch({
+      [`GET /api/remediation/scripts/${ID}`]: { status: 200, body: detail },
+      [`GET /api/remediation/script-runs?script_id=${ID}&limit=50`]: { status: 200, body: { runs: [] } },
+      "GET /api/servers": {
+        status: 200,
+        body: {
+          servers: [
+            host("a", "web-1"),
+            host("b", "sw-01", { os_family: "device", kind: "device" }),
+            host("c", "db-1", { awaiting_agent: true }),
+          ],
+          next_cursor: null,
+        },
+      },
+      "GET /api/sites": { status: 200, body: { sites: [] } },
+      "GET /api/business-services": { status: 200, body: { services: [] } },
+      "GET /api/tags": { status: 200, body: { tags: [] } },
+    });
+    render(
+      <As user={me({ role: "operator", customer_id: "c1", site_id: null })}>
+        <ScriptPage id={ID} />
+      </As>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+    expect(await screen.findByRole("checkbox", { name: /^web-1/ })).toBeInTheDocument();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    await userEvent.click(screen.getByRole("radio", { name: "A whole site" }));
+    expect(screen.getByText("Network devices and servers without an agent are left out.")).toBeInTheDocument();
+  });
+
   it("does not offer Run to a viewer, or on another customer", async () => {
     page(viewer);
     expect(await screen.findByText("rm -rf /var/cache/app/*")).toBeInTheDocument();

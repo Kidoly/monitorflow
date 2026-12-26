@@ -37,7 +37,7 @@ use super::store::{self, Script};
 use super::{classify, Interpreter};
 use crate::api::access::{Access, Scope};
 use crate::api::{Role, RoleGrant};
-use crate::commands::acceptance::script_refusal;
+use crate::commands::acceptance::{script_refusal, NO_AGENT};
 use crate::commands::{CommandStore, Commands, NewCommand};
 use crate::remediation::risk::{self, Decision, Tier};
 
@@ -77,14 +77,22 @@ pub struct TargetServer {
     pub site_id: Uuid,
     pub customer_id: Uuid,
     pub os_family: String,
+    pub hostname: String,
+    /// Whether an agent runs there: not on a network device, nor on a
+    /// server whose agent is not installed yet.
+    pub has_agent: bool,
 }
 
-const SERVERS: &str = "SELECT s.id, s.site_id, t.customer_id, s.os_family
-    FROM servers s JOIN sites t ON t.id = s.site_id";
+/// The columns of [`TargetServer`], from `servers s` and its site `t`.
+pub const TARGET_COLUMNS: &str = "s.id, s.site_id, t.customer_id, s.os_family, s.hostname,
+    s.kind = 'agent' AND NOT s.awaiting_agent AS has_agent";
+
+const SERVERS: &str = "FROM servers s JOIN sites t ON t.id = s.site_id";
 
 /// The servers `target` names that exist and are not removed, by
 /// hostname. Servers of a site, a business service or a tag are taken as
-/// they are now.
+/// they are now, without those that have no agent; servers named one by
+/// one come with [`TargetServer::has_agent`] for the caller to refuse.
 pub async fn servers_of(
     db: impl PgExecutor<'_>,
     target: &Target,
@@ -110,12 +118,17 @@ pub async fn servers_of(
         ),
     };
     // SQL-safe: interpolates only constant SQL chosen above.
-    sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SERVERS} WHERE {filter} AND s.revoked_at IS NULL ORDER BY s.hostname, s.id"
+    let mut servers: Vec<TargetServer> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {TARGET_COLUMNS} {SERVERS} WHERE {filter} AND s.revoked_at IS NULL
+         ORDER BY s.hostname, s.id"
     )))
     .bind(ids)
     .fetch_all(db)
-    .await
+    .await?;
+    if !matches!(target, Target::Servers { .. }) {
+        servers.retain(|s| s.has_agent);
+    }
+    Ok(servers)
 }
 
 /// The classification of `body` with `values` on `servers`: by the rules
@@ -356,6 +369,7 @@ struct Due {
     os_family: String,
     peer_id: String,
     removed: bool,
+    has_agent: bool,
     acceptance: Option<String>,
 }
 
@@ -397,7 +411,9 @@ pub async fn dispatch(
     };
     let due: Vec<Due> = sqlx::query_as(
         "SELECT t.server_id, s.site_id, st.customer_id, s.os_family, s.peer_id,
-                s.revoked_at IS NOT NULL AS removed, s.command_kinds->>'run_script' AS acceptance
+                s.revoked_at IS NOT NULL AS removed,
+                s.kind = 'agent' AND NOT s.awaiting_agent AS has_agent,
+                s.command_kinds->>'run_script' AS acceptance
          FROM script_run_targets t JOIN servers s ON s.id = t.server_id
          JOIN sites st ON st.id = s.site_id
          WHERE t.run_id = $1 ORDER BY s.hostname",
@@ -419,6 +435,8 @@ pub async fn dispatch(
                 let decision = classify(script.interpreter, &version.body, &values, &rules[&place]);
                 if server.removed {
                     Some("the server was removed".to_owned())
+                } else if !server.has_agent {
+                    Some(NO_AGENT.to_owned())
                 } else if let Some(why) = requester.refusal(server.site_id) {
                     Some(why.to_owned())
                 } else if !script.interpreter.fits(&server.os_family) {

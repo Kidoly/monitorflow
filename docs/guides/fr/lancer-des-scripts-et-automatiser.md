@@ -32,7 +32,7 @@ Chaque modification du texte ou des paramètres crée une nouvelle version ; l
 
 ## Le lancer
 
-Sur la page du script, **Lancer…** : choisissez des serveurs, un site entier ou un service métier, donnez les valeurs, et lancez tout de suite ou à une heure choisie. MonitorFlow classe le script avec les mêmes règles de risque que les commandes IA, ligne par ligne :
+Sur la page du script, **Lancer…** : choisissez des serveurs, un site entier ou un service métier, donnez les valeurs, et lancez tout de suite ou à une heure choisie. Un script ne tourne que là où l’agent est installé : les équipements réseau suivis par ping ou SNMP ne sont pas proposés, et sont laissés de côté dans un site, un service métier ou une étiquette. MonitorFlow classe le script avec les mêmes règles de risque que les commandes IA, ligne par ligne :
 
 - une ligne que les règles interdisent, comme `rm -rf /`, refuse l’exécution ;
 - un script de commandes en lecture seule (`df -h`, `free -m`) est en lecture seule ; ce que les règles ne connaissent pas, boucles et variables comprises, est à impact élevé.

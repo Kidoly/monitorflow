@@ -24,6 +24,7 @@ import { formatDateTime } from "@/lib/format";
 import { useMe, useMultiCustomer } from "@/lib/me";
 import { SCRIPTS_PATH, scriptRunHref } from "@/lib/routes";
 import { type TargetKind, envName, scheduledAt, targetOf, valuesOf } from "@/lib/scripts";
+import { runsAgent } from "@/lib/serverState";
 import { usePolling } from "@/lib/usePolling";
 import { UUID } from "@/lib/uuid";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
@@ -297,7 +298,7 @@ function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStar
   }, []);
   const fits = (s: Server) => (windows ? s.os_family === "windows" : s.os_family !== "windows");
   const ofOwner = (customerId: string) => !owner || owner === customerId;
-  const serverChoices = (places?.servers ?? []).filter((s) => fits(s) && ofOwner(s.customer_id) && s.revoked_at === null);
+  const serverChoices = (places?.servers ?? []).filter((s) => runsAgent(s) && fits(s) && ofOwner(s.customer_id) && s.revoked_at === null);
   const tagChoices = (places?.tags ?? []).filter((g) => g.customer_id === null || ofOwner(g.customer_id));
   // A global tag runs on one customer's servers: the script's, the only one, or the one chosen.
   const global = tagChoices.find((g) => g.id === tag)?.customer_id === null;
@@ -382,6 +383,7 @@ function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStar
                     </option>
                   ))}
               </select>
+              <span className={admin.fieldNote}>{t("scripts.run.agentsOnly")}</span>
             </label>
           )}
           {kind === "business_service" && (
@@ -397,6 +399,7 @@ function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStar
                     </option>
                   ))}
               </select>
+              <span className={admin.fieldNote}>{t("scripts.run.agentsOnly")}</span>
             </label>
           )}
           {kind === "tag" && (
@@ -411,7 +414,7 @@ function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStar
                     </option>
                   ))}
                 </select>
-                <span className={admin.fieldNote}>{t("scripts.run.tagNote")}</span>
+                <span className={admin.fieldNote}>{t("scripts.run.tagNote")} {t("scripts.run.agentsOnly")}</span>
               </label>
               {global && !owner && tagCustomers.length > 1 && (
                 <label className={admin.field}>
