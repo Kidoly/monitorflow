@@ -14,6 +14,7 @@ import { ButtonLink } from "@/components/ui/Button";
 import { Page } from "@/components/ui/Page";
 import { ErrorState, LoadingBlock, NotFound, PageHeader } from "@/components/ui/PageState";
 
+import { SiteRepositories } from "./AdditionalRepositories";
 import { MonitoringSettings } from "./MonitoringSettings";
 import { SiteSources } from "./PackageSources";
 import { SiteAiCommands } from "./SiteAiCommands";
@@ -72,6 +73,7 @@ export function SitePage({ id }: { id: string | null }) {
       <MonitoringSettings target={target} canEdit={modifiesSite(me, site.customer_id, site.id)} />
       <SiteDiscovery site={site} />
       <SiteSources site={site} />
+      <SiteRepositories site={site} />
       <SiteUpdateExclusions site={site} />
       <SiteAiCommands site={site} />
     </Page>

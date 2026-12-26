@@ -93,6 +93,7 @@ import { FILES_HOSTS, filesListing, filesPreview, filesRoots } from "./files";
 import { processesList } from "./processes";
 import { registryKey } from "./registry";
 import { servicesList } from "./services";
+import { REPOSITORY_CHOICES, repositoriesOf, siteRepositoriesOf } from "./serverRepositories";
 import { wazuhAgents, wazuhAlerts, wazuhConnection, wazuhServer, wazuhServers, wazuhVulnerabilities } from "./wazuh";
 
 /** Writes that only read, answered like a GET. */
@@ -244,6 +245,9 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/servers\/([^/]+)\/third-party$/, () => ({ reported: false, managers: [], packages: [], next_cursor: null })],
   [/^\/api\/servers\/([^/]+)\/update-exclusions$/, () => ({ exclusions: [], site_exclusions: [] })],
   [/^\/api\/sites\/([^/]+)\/update-exclusions$/, () => ({ exclusions: [] })],
+  [/^\/api\/repositories$/, () => ({ repositories: REPOSITORY_CHOICES })],
+  [/^\/api\/servers\/([^/]+)\/repositories$/, ([id]) => repositoriesOf(server(id!))],
+  [/^\/api\/sites\/([^/]+)\/repositories$/, ([id]) => siteRepositoriesOf(site(id!).id)],
   [/^\/api\/servers\/([^/]+)\/proxmox$/, ([id]) => ({
     server_id: server(id!).id, mapping: null, snapshots: { available: false, reason: "disabled" }, clusters: [], candidates: [],
   })],

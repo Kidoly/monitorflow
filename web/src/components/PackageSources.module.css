@@ -22,6 +22,19 @@
   gap: 12px;
 }
 
+/* The form adding a repository, inside the box's own padding. */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.subtitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .dim {
   color: var(--muted);
 }
@@ -41,9 +54,13 @@ tr > td.reason {
 /*
  * A phone: two buttons alone in a row of actions share the line evenly, a long
  * label breaking inside its button, instead of falling one under the
- * other in a cascade.
+ * other in a cascade. Two wrapping columns fit side by side.
  */
 @media (max-width: 640px) {
+  tr > td.reason {
+    min-width: 130px;
+  }
+
   .actions:has(> :is(button, a):nth-child(2):last-child):not(:has(> :not(button, a))) {
     flex: 1 1 100%;
     flex-wrap: nowrap;

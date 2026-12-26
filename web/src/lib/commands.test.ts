@@ -64,6 +64,9 @@ describe("describeCommand", () => {
       title: "Configure package sources",
       sub: "2 repositories · mirror",
     });
+    // The additional repositories count with the distribution's (ADR-0238).
+    const added = { mode: "ADD", repositories: [], direct: [{ url: "https://apt.grafana.com" }] };
+    expect(describeCommand(command({ kind: "configure_sources", parameters: added })).sub).toBe("1 repository · add");
     expect(describeCommand(command({ kind: "revert_sources", parameters: {} })).title).toBe("Revert package sources");
     expect(describeCommand(command({ kind: "reboot", parameters: null })).title).toBe("reboot");
   });

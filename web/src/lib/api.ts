@@ -4440,11 +4440,68 @@ export interface Rollback {
 /** Why a server cannot use a mirror (ADR-0074). */
 export type SourcesProblem = "no_package_updates" | "windows" | "no_distribution" | "no_catalog" | "not_enabled" | "no_mirror" | "copying";
 
+/** A package repository of a customer, or one every customer shares (ADR-0238): what a choice shows. */
+export interface RepositoryChoice {
+  id: string;
+  name: string;
+  family: "apt" | "dnf";
+  url: string;
+  suite: string;
+}
+
+/** What an assigned repository is; its login is never returned. */
+export interface AssignedRepository {
+  repository_id: string;
+  name: string;
+  delivery: "direct" | "mirror";
+  family: "apt" | "dnf";
+  url: string;
+  suite: string;
+  components: string[];
+  key_fingerprint: string;
+  credentials: boolean;
+}
+
+/** Why a repository is not on a server, worded from the translations. */
+export type RepositoryReason =
+  | "sending"
+  | "campaign"
+  | "offline"
+  | "copying"
+  | "blocked"
+  | "failed"
+  | "agent_too_old"
+  | "other_family"
+  | "windows"
+  | "no_package_updates";
+
+/** Where a repository stands on one server. */
+export interface RepositoryStatus {
+  state: "applied" | "pending" | "failed" | "impossible";
+  code: RepositoryReason | null;
+  /** The API's English sentence; with `failed`, the server's own words. */
+  message: string | null;
+}
+
+/** `GET /api/servers/{id}/repositories`: its own and its site's. */
+export interface ServerRepositories {
+  repositories: (AssignedRepository & RepositoryStatus & { assigned_to: "server" | "site" })[];
+  /** No longer assigned, and not off the server yet. */
+  leaving: ({ name: string } & RepositoryStatus)[];
+}
+
+/** `GET /api/sites/{id}/repositories`: each with where it stands on every server. */
+export interface SiteRepositories {
+  repositories: (AssignedRepository & { servers: ({ id: string; hostname: string } & RepositoryStatus)[] })[];
+}
+
 export interface SourcesStatus {
   using: "mirror" | "own";
   mirrors: { name: string; snapshot: string }[];
   /** A change on its way to the server. */
   changing_to: "mirror" | "own" | null;
+  /** A change on its way that only touches the additional repositories; absent from older servers. */
+  repositories_changing?: boolean;
   /** Why the last change failed, when nothing succeeded or started since. */
   failed: string | null;
   /** An update campaign has the sources for now. */
@@ -6200,6 +6257,44 @@ export const api = {
       method: "PUT",
       body: { exclusions },
     }),
+
+  /** The repositories servers of the customer may use: its own and the shared ones (ADR-0238). */
+  customerRepositories: (customerId: string, signal?: AbortSignal) =>
+    request<{ repositories: RepositoryChoice[] }>(withQuery("/api/repositories", { customer_id: customerId }), { signal }),
+
+  /** The server's additional repositories and where each stands. */
+  serverRepositories: (serverId: string, signal?: AbortSignal) =>
+    request<ServerRepositories>(`/api/servers/${encodeURIComponent(serverId)}/repositories`, { signal }),
+
+  /** Assigns a repository to the server and sends it; customer administrators only. */
+  addServerRepository: (serverId: string, repositoryId: string) =>
+    request<ServerRepositories>(`/api/servers/${encodeURIComponent(serverId)}/repositories`, {
+      method: "POST",
+      body: { repository_id: repositoryId },
+    }),
+
+  removeServerRepository: (serverId: string, repositoryId: string) =>
+    request<void>(`/api/servers/${encodeURIComponent(serverId)}/repositories/${encodeURIComponent(repositoryId)}`, { method: "DELETE" }),
+
+  /** Sends again what failed on the server. */
+  applyServerRepositories: (serverId: string) =>
+    request<ServerRepositories>(`/api/servers/${encodeURIComponent(serverId)}/repositories/apply`, { method: "POST" }),
+
+  /** The site's additional repositories, with where each stands on every server. */
+  siteRepositories: (siteId: string, signal?: AbortSignal) =>
+    request<SiteRepositories>(`/api/sites/${encodeURIComponent(siteId)}/repositories`, { signal }),
+
+  addSiteRepository: (siteId: string, repositoryId: string) =>
+    request<SiteRepositories>(`/api/sites/${encodeURIComponent(siteId)}/repositories`, {
+      method: "POST",
+      body: { repository_id: repositoryId },
+    }),
+
+  removeSiteRepository: (siteId: string, repositoryId: string) =>
+    request<void>(`/api/sites/${encodeURIComponent(siteId)}/repositories/${encodeURIComponent(repositoryId)}`, { method: "DELETE" }),
+
+  applySiteRepositories: (siteId: string) =>
+    request<SiteRepositories>(`/api/sites/${encodeURIComponent(siteId)}/repositories/apply`, { method: "POST" }),
 
   sites: (signal?: AbortSignal) => request<SiteList>("/api/sites", { signal }),
 

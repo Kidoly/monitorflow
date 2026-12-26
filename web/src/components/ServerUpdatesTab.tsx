@@ -7,6 +7,7 @@ import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/PageState";
 import { Page } from "@/components/ui/Page";
 
+import { ServerRepositories } from "./AdditionalRepositories";
 import { ServerMajorUpgrade } from "./MajorUpgrade";
 import { PackageSources } from "./PackageSources";
 import { PendingUpdates } from "./PendingUpdates";
@@ -33,6 +34,7 @@ export function ServerUpdatesTab({ server }: { server: ServerDetail }) {
       <PendingUpdates server={server} />
       <ServerUpdateExclusions server={server} />
       <PackageSources server={server} />
+      {server.os_family !== "windows" && <ServerRepositories server={server} />}
       <ServerRollback server={server} />
       <ServerMajorUpgrade server={server} />
       <EmptyState
