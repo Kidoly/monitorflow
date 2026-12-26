@@ -136,11 +136,11 @@ interface RunSpec {
 }
 
 const RUN_SPECS: RunSpec[] = [
-  { script: "rotate-nginx-logs", hosts: ["web-01", "web-02", "web-03", "web-04"], by: "sam", state: "awaiting_approval", tier: "high_impact", minutes: 18, reason: "line 1: a loop is high impact" },
-  { script: "clear-app-cache", hosts: ["app-01", "app-02", "app-03"], by: "alex", state: "dispatched", tier: "low_impact", minutes: 2 * HOUR + 10, reason: "line 1: deletes files under a cache directory" },
-  { script: "collect-diagnostics", hosts: ["db-02"], by: "robin", state: "dispatched", tier: "read_only", minutes: 3 * HOUR, reason: "every line only reads" },
-  { script: "restart-print-spooler", hosts: ["print-01"], rule: 1, state: "dispatched", tier: "low_impact", minutes: DAY + 4 * HOUR, reason: "restarts a service" },
-  { script: "clear-app-cache", hosts: ["app-01", "app-02", "app-04"], by: "alex", state: "dispatched", tier: "low_impact", minutes: 4 * DAY, failed: ["app-04"], reason: "line 1: deletes files under a cache directory" },
+  { script: "rotate-nginx-logs", hosts: ["web-01", "web-02", "web-03", "web-04"], by: "sam", state: "awaiting_approval", tier: "high_impact", minutes: 18, reason: "line 1: the command runs several commands (`;`, `&`, `&&`, `||` or a newline)" },
+  { script: "clear-app-cache", hosts: ["app-01", "app-02", "app-03"], by: "alex", state: "dispatched", tier: "low_impact", minutes: 2 * HOUR + 10, reason: "line 1: clears the configured cache directory /var/cache/app" },
+  { script: "collect-diagnostics", hosts: ["db-02"], by: "robin", state: "dispatched", tier: "read_only", minutes: 3 * HOUR, reason: "every line of the script is read-only" },
+  { script: "restart-print-spooler", hosts: ["print-01"], rule: 1, state: "dispatched", tier: "low_impact", minutes: DAY + 4 * HOUR, reason: "line 1: `restart-service` starts or restarts the named services" },
+  { script: "clear-app-cache", hosts: ["app-01", "app-02", "app-04"], by: "alex", state: "dispatched", tier: "low_impact", minutes: 4 * DAY, failed: ["app-04"], reason: "line 1: clears the configured cache directory /var/cache/app" },
 ];
 
 const OUTPUT: Record<string, string> = {

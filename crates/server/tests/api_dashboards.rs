@@ -437,6 +437,31 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn a_figure_without_a_metric_counts_the_servers_online(pool: PgPool) {
+        let w = world(&pool).await;
+        let viewer = login(&w.app, "viewer1").await;
+        // No agent of the test is connected; a device has none to connect.
+        sqlx::query("UPDATE servers SET kind = 'device', os_family = 'device', address = '192.0.2.1', package_updates = false WHERE id = ANY($1)")
+            .bind(vec![w.a1, w.b1])
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (status, body) = send(&w.app, &viewer, "POST", "/api/dashboard-data",
+            Some(json!({ "range": "1h", "within": { "kind": "all" }, "panels": [
+                { "id": "online", "title": "Online", "kind": "figure", "combine": "count" },
+            ] }))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!((&body["panels"][0]["value"], &body["panels"][0]["servers"]), (&json!(1.0), &json!(1)));
+        let global = login(&w.app, "global").await;
+        let (_, body) = send(&w.app, &global, "POST", "/api/dashboard-data",
+            Some(json!({ "range": "1h", "within": { "kind": "all" }, "panels": [
+                { "id": "online", "title": "Online", "kind": "figure", "combine": "count" },
+            ] }))).await;
+        assert_eq!((&body["panels"][0]["value"], &body["panels"][0]["servers"]), (&json!(2.0), &json!(3)));
+        assert!(w.vm.seen().is_empty(), "{:?}", w.vm.seen());
+    }
+
+    #[sqlx::test]
     async fn a_panel_of_a_tag_follows_it_and_says_when_it_is_gone(pool: PgPool) {
         let w = world(&pool).await;
         let admin = login(&w.app, "admin").await;

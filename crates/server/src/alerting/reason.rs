@@ -231,6 +231,15 @@ pub fn no_data(age_s: Option<i64>) -> String {
     }
 }
 
+/// The sentence for a check that never sent a value, `s` seconds after its
+/// agent took it.
+pub fn never_sent(s: i64) -> String {
+    format!(
+        "No value in the {} since the agent got this check. The agent's log says why",
+        span(s)
+    )
+}
+
 /// The sentence for a sensor that sent nothing in the last `window_s`
 /// seconds.
 pub fn no_data_within(window_s: i64) -> String {

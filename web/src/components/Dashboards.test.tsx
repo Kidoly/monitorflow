@@ -537,7 +537,7 @@ describe("PanelForm", () => {
     form(onDone);
     await screen.findByRole("option", { name: "Total" });
     await show("Server states");
-    expect(within(screen.getByRole("radiogroup", { name: "Draw as" })).getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["State grid", "Pie"]);
+    expect(within(screen.getByRole("radiogroup", { name: "Draw as" })).getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["State grid", "Pie", expect.stringContaining("One figure")]);
     await show("Alerts");
     expect(within(screen.getByRole("radiogroup", { name: "Draw as" })).getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["Open alerts", "Alert timeline"]);
     await userEvent.click(screen.getByRole("radio", { name: "Alert timeline" }));
@@ -609,7 +609,7 @@ describe("Dashboards", () => {
         <DashboardView />
       </As>,
     );
-    expect(await screen.findByRole("heading", { name: "Servers reporting" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Servers online" })).toBeInTheDocument();
     expect(screen.getByText("Ready-made")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     // Back to the list above the title, the ranges with the actions.

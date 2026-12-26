@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import { setActiveLocale } from "@/i18n/locale";
+
 import type { DesktopFrame } from "./api";
 import {
   DESKTOP_MAX,
   DESKTOP_MIN,
   clock,
   decodeChunk,
+  describeEnd,
   desktopAcceptance,
   desktopRefusal,
   desktopSize,
@@ -20,6 +23,23 @@ import {
 import { desktopHref } from "./routes";
 
 describe("remote terminals", () => {
+  it("says why a session ended in the reader's language, and keeps what it does not know", () => {
+    setActiveLocale("fr");
+    try {
+      expect(describeEnd("closed by loadtest")).toBe("fermée par loadtest");
+      expect(describeEnd("closed by alice before it opened")).toBe("fermée par alice avant son ouverture");
+      expect(describeEnd("closed by the central server")).toBe("fermée par le serveur central");
+      expect(describeEnd("closed after 15 minutes without input")).toBe("fermée après 15 minutes sans saisie");
+      expect(describeEnd("closed after 1 minutes without input")).toBe("fermée après 1 minute sans saisie");
+      expect(describeEnd("closed after 12 hours, the longest a session lasts")).toMatch(/^fermée après 12 heures/);
+      expect(describeEnd("the shell exited")).toBe("l’interpréteur de commandes s’est terminé");
+      expect(describeEnd("constructor")).toBe("constructor");
+    } finally {
+      setActiveLocale("en");
+    }
+    expect(describeEnd("closed by loadtest")).toBe("closed by loadtest");
+  });
+
   it("opens the WebSocket on this page's host, secure behind HTTPS", () => {
     expect(socketUrl({ protocol: "https:", host: "mf.example:8443" }, "abc")).toBe(
       "wss://mf.example:8443/api/remote-sessions/abc/socket",

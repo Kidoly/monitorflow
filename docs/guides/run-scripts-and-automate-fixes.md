@@ -32,7 +32,7 @@ Each change of the text or of the parameters makes a new version; earlier ones s
 
 ## Run it
 
-On the script's page, **Run…**: choose servers, a whole site or a business service, give the values, and run now or pick a time. MonitorFlow classifies the script with the same risk rules as AI commands, line by line:
+On the script's page, **Run…**: choose servers, a whole site or a business service, give the values, and run now or pick a time. Scripts run only where the agent is installed: network devices followed by ping or SNMP are not offered, and are left out of a site, a business service or a tag. The list of servers has a search, and a server that refuses library scripts says so before the run. MonitorFlow classifies the script with the same risk rules as AI commands, line by line:
 
 - a line the rules forbid, like `rm -rf /`, refuses the run;
 - a script of read-only commands (`df -h`, `free -m`) is read-only; anything the rules do not know, loops and variables included, is high impact.
@@ -40,6 +40,8 @@ On the script's page, **Run…**: choose servers, a whole site or a business ser
 The run starts at once when your role may approve that risk on every server's site (approver for read-only and low impact, administrator for high impact). Otherwise it waits under **Remediation › Approvals**, in "Scripts waiting for approval", for up to 24 hours.
 
 The run's page shows each server's state, exit code, output and errors (the last 64 KiB). A server that refuses scripts, runs the other system, or was removed is skipped, and the page says why and how to allow scripts there.
+
+**Cancel the run** stops a run that waits for approval or for its time. Once it is sent, it stops the servers that have not started, such as an offline one; a server already running it finishes.
 
 ## Run it when something happens
 

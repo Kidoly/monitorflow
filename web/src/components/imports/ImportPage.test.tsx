@@ -164,7 +164,6 @@ describe("ImportPage", () => {
       "GET /api/sites": { status: 200, body: SITES },
       "GET /api/imports": { status: 200, body: { imports: [] } },
       "POST /api/imports": { status: 201, body: run() },
-      "GET /api/imports/r1": { status: 200, body: run() },
     });
     renderPage();
     // The tool's tiles, then files or its API.
@@ -197,6 +196,8 @@ describe("ImportPage", () => {
     expect(
       await screen.findByText("Example tool: export.yaml"),
     ).toBeInTheDocument();
+    // The answer is the preview: it is not asked for again.
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/r1"))).toBe(false);
   });
 
   it("takes export files dropped on its zone, and changes the site's time zone on demand", async () => {
@@ -311,6 +312,94 @@ describe("ImportPage", () => {
       skip: ["check:web-01:service_nginx"],
     });
     expect(await screen.findByText("Imported")).toBeInTheDocument();
+  });
+
+  describe("with thousands of items", () => {
+    const SERVERS = 1200;
+    const many: ImportItem[] = [
+      ...Array.from({ length: SERVERS }, (_, i) => ({
+        ...items[0]!,
+        id: `server:srv-${i}`,
+        origin: { kind: "device", name: `srv-${i}` },
+        hosts: [`srv-${i}`],
+        create: { object: "server" as const, peer_id: `srv-${i}`, hostname: `srv-${i}`, os_family: "debian", addresses: [] },
+      })),
+      ...Array.from({ length: SERVERS }, (_, i) => ({
+        ...items[1]!,
+        id: `check:srv-${i}:service_nginx`,
+        hosts: [`srv-${i}`],
+        needs: [`server:srv-${i}`],
+      })),
+      items[3]!,
+    ];
+    const big = run({ items: many, counts: { exact: 2 * SERVERS, approximated: 0, not_movable: 1, present: 0, to_create: 2 * SERVERS } });
+    const button = (name: string) => screen.getByRole("button", { name });
+
+    async function open() {
+      setUrl("/settings/import/?id=r1");
+      const fetchMock = stubFetch({
+        "GET /api/imports/r1": { status: 200, body: big },
+        "POST /api/imports/r1/confirm": { status: 409, body: { error: "too old" } },
+      });
+      renderPage();
+      await screen.findByRole("heading", { name: "Same in MonitorFlow" });
+      return fetchMock;
+    }
+
+    it("shows the first lines of each group, and more on demand from the keyboard", async () => {
+      await open();
+      expect(screen.getAllByRole("listitem").length).toBeLessThan(120);
+      expect(screen.getAllByText("50 of 1,200 shown")).toHaveLength(2);
+      const [more] = screen.getAllByRole("button", { name: "Show 50 more" });
+      more!.focus();
+      await userEvent.keyboard("{Enter}");
+      const added = screen.getByRole("checkbox", { name: "srv-50" }).closest("li");
+      expect(added).toHaveFocus();
+      expect(screen.getByText("100 of 1,200 shown")).toBeInTheDocument();
+    });
+
+    it("ticks a whole group and counts the lines not shown", async () => {
+      const fetchMock = await open();
+      expect(button("Create 2,400 items")).toBeEnabled();
+      const servers = () => screen.getByRole("checkbox", { name: "Tick all 1,200, Servers" });
+      const checks = () => screen.getByRole("checkbox", { name: "Tick all 1,200, Checks" });
+      await userEvent.click(screen.getByRole("checkbox", { name: "srv-0" }));
+      expect(button("Create 2,398 items")).toBeEnabled();
+      expect(servers()).toBePartiallyChecked();
+      expect(checks()).toBePartiallyChecked();
+      // Mixed: ticks what was unticked, then unticks everything.
+      await userEvent.click(servers());
+      expect(button("Create 2,400 items")).toBeEnabled();
+      await userEvent.click(servers());
+      expect(button("Create 0 items")).toBeDisabled();
+      expect(servers()).not.toBeChecked();
+      // Every check needs its server: nothing here to tick.
+      expect(checks()).toBeDisabled();
+      await userEvent.click(servers());
+      await userEvent.click(checks());
+      await userEvent.click(button("Create 1,200 items"));
+      const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+      const { skip } = JSON.parse(String(post?.[1]?.body)) as { skip: string[] };
+      expect(skip).toHaveLength(SERVERS);
+      expect(skip).toContain("check:srv-1199:service_nginx");
+    });
+
+    it("finds a line that is not shown, and ticks only what the search found", async () => {
+      await open();
+      const search = screen.getByRole("searchbox", { name: "Search these items" });
+      await userEvent.type(search, "srv-119");
+      // srv-119 and srv-1190 to srv-1199, each with its check.
+      expect(await screen.findByText("22 items found")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Tick the 11 found, Servers" }));
+      expect(button("Create 2,378 items")).toBeEnabled();
+      await userEvent.clear(search);
+      await userEvent.type(search, "nothing like it");
+      expect(await screen.findByText("No item matches this search.")).toBeInTheDocument();
+      expect(button("Create 2,378 items")).toBeEnabled();
+      await userEvent.clear(search);
+      await userEvent.type(search, "eth0");
+      expect(await screen.findByText("Bits received")).toBeVisible();
+    });
   });
 
   it("says what a confirmation created, and undoes it", async () => {

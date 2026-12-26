@@ -48,14 +48,68 @@ pub struct PublicKey {
 /// Reads one public key from `data`: an armored block, with any text
 /// around it, or the binary packets a `.gpg` file holds.
 pub fn parse(data: &[u8]) -> Result<PublicKey, KeyError> {
+    from_packets(packets(data)?)
+}
+
+/// The key with `expected` as primary fingerprint in `data`, which may
+/// hold several keys, in one armored block or in several one after the
+/// other as nginx publishes its own.
+pub fn select(data: &[u8], expected: &str) -> Result<PublicKey, KeyError> {
+    let expected = normalize_fingerprint(expected)?;
+    let packets = all_packets(data)?;
+    let mut starts = Vec::new();
+    let mut rest = packets.as_slice();
+    while !rest.is_empty() {
+        let (tag, _, after) = packet(rest)?;
+        if tag == TAG_PUBLIC_KEY || starts.is_empty() {
+            starts.push(packets.len() - rest.len());
+        }
+        rest = after;
+    }
+    let mut found = Vec::new();
+    for (i, start) in starts.iter().enumerate() {
+        let end = starts.get(i + 1).copied().unwrap_or(packets.len());
+        let key = from_packets(packets[*start..end].to_vec())?;
+        if key.fingerprint == expected {
+            return Ok(key);
+        }
+        found.push(key.fingerprint);
+    }
+    Err(error(format!(
+        "fingerprint is {}, expected {expected}",
+        found.join(", ")
+    )))
+}
+
+/// The binary packets in `data`, armored or not.
+fn packets(data: &[u8]) -> Result<Vec<u8>, KeyError> {
     if data.len() > MAX_KEY_BYTES {
         return Err(error("the key is larger than 256 KiB"));
     }
-    let packets = match std::str::from_utf8(data) {
-        Ok(text) if text.contains(BEGIN) => dearmor(text)?,
-        _ if data.first().is_some_and(|b| b & 0x80 != 0) => data.to_vec(),
-        _ => return Err(error("this is not an OpenPGP public key")),
+    match std::str::from_utf8(data) {
+        Ok(text) if text.contains(BEGIN) => dearmor(text),
+        _ if data.first().is_some_and(|b| b & 0x80 != 0) => Ok(data.to_vec()),
+        _ => Err(error("this is not an OpenPGP public key")),
+    }
+}
+
+/// [`packets`] of every armored block in `data`, one after the other.
+fn all_packets(data: &[u8]) -> Result<Vec<u8>, KeyError> {
+    let blocks = match std::str::from_utf8(data) {
+        Ok(text) if data.len() <= MAX_KEY_BYTES => text.split_inclusive(END),
+        _ => return packets(data),
     };
+    let mut all = Vec::new();
+    for block in blocks.filter(|block| block.contains(BEGIN)) {
+        all.extend(dearmor(block)?);
+    }
+    if all.is_empty() {
+        return packets(data);
+    }
+    Ok(all)
+}
+
+fn from_packets(packets: Vec<u8>) -> Result<PublicKey, KeyError> {
     let (fingerprint, user_ids) = primary(&packets)?;
     Ok(PublicKey {
         fingerprint,
@@ -370,6 +424,23 @@ mod tests {
         let one = dearmor(&key(1).0).unwrap();
         let two = [one.clone(), one].concat();
         assert!(parse(&two).unwrap_err().0.contains("more than one"));
+    }
+
+    #[test]
+    fn selects_one_key_of_several() {
+        let ((first, _), (second, wanted), (_, missing)) = (key(1), key(2), key(3));
+        let both = armor(&[dearmor(&first).unwrap(), dearmor(&second).unwrap()].concat());
+        let selected = select(both.as_bytes(), &wanted).unwrap();
+        assert_eq!(selected, parse(second.as_bytes()).unwrap());
+        assert!(select(both.as_bytes(), &missing)
+            .unwrap_err()
+            .0
+            .contains(&wanted));
+        assert!(select(b"hello", &wanted).is_err());
+
+        let blocks = format!("nginx signing keys\n{first}\n{second}");
+        assert_eq!(select(blocks.as_bytes(), &wanted).unwrap(), selected);
+        assert!(parse(blocks.as_bytes()).is_err());
     }
 
     #[test]

@@ -877,8 +877,8 @@ impl Connection {
         });
     }
 
-    /// Records the revision an agent applied. Refused specs are logged:
-    /// the operator fixes them in the configuration.
+    /// Records the revision an agent applied, and the checks it says do
+    /// not work, which the server's page shows with why.
     fn sensor_config_ack(&mut self, sequence: u64, ack: SensorConfigAck) {
         let id = &self.id;
         if self.role != PeerRole::Agent {
@@ -894,11 +894,11 @@ impl Connection {
             tracing::warn!(
                 agent_id = %id,
                 revision = ack.revision,
-                refused = ack.errors.len(),
+                failing = ack.errors.len(),
                 sensor = %first.name.escape_debug(),
                 instance = %first.instance.escape_debug(),
                 error = %message,
-                "agent refused sensors of its configuration"
+                "checks of the agent do not work"
             );
         } else {
             tracing::debug!(agent_id = %id, revision = ack.revision, "sensor configuration applied");
@@ -908,7 +908,7 @@ impl Connection {
             info.sensor_revision_applied = Some(revision);
         });
         if let Some(configs) = &self.sensor_configs {
-            configs.applied(id, revision);
+            configs.applied(id, ack.into());
         }
     }
 

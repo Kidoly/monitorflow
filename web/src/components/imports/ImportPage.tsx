@@ -6,8 +6,6 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { rich, t } from "@/i18n";
 import {
   ApiError,
-  type ImportItem,
-  type ImportList,
   type ImportRun,
   type ImportSource,
   type Site,
@@ -18,16 +16,11 @@ import {
   LISTS,
   countsText,
   createdAnything,
-  grouped,
-  itemTitle,
-  kindHeading,
+  itemTitles,
   leftOut,
-  noteText,
-  originKind,
-  tickable,
   toCreate,
 } from "@/lib/imports";
-import { formatBytes, formatDateTime } from "@/lib/format";
+import { formatBytes, formatDateTime, formatNumber } from "@/lib/format";
 import { fileBody } from "@/lib/importFile";
 import { isAdministrator, multiSite, useMe } from "@/lib/me";
 import { browserTimeZone, timeZones } from "@/lib/onCall";
@@ -48,13 +41,8 @@ import {
 import { Label } from "../ui/StatusLabel";
 import type { Tone } from "../ui/tone";
 import o from "../Onboarding.module.css";
+import { ItemLists, LINES, LIST_TONES } from "./ItemLists";
 import styles from "./Imports.module.css";
-
-const LIST_TONES: Record<ImportList, Tone> = {
-  exact: "ok",
-  approximated: "warn",
-  not_movable: "neutral",
-};
 
 /** `/settings/import/`: moving from another monitoring tool (ADR-0146). Administrators only. */
 export function ImportPage() {
@@ -72,6 +60,8 @@ export function ImportPage() {
 function Imports() {
   const [params, setParams] = useUrlParams();
   const id = params.get("id");
+  // The preview just read: its page opens without asking for it again.
+  const [read, setRead] = useState<ImportRun | null>(null);
   return (
     <div className={o.column}>
       <div className={o.head}>
@@ -79,10 +69,23 @@ function Imports() {
         <p className={o.lead}>{t("imports.intro")}</p>
       </div>
       {id ? (
-        <RunView id={id} onClose={() => setParams({ id: null })} />
+        <RunView
+          key={id}
+          id={id}
+          read={read?.id === id ? read : null}
+          onClose={() => {
+            setRead(null);
+            setParams({ id: null });
+          }}
+        />
       ) : (
         <>
-          <StartForm onPreview={(run) => setParams({ id: run.id })} />
+          <StartForm
+            onPreview={(run) => {
+              setRead(run);
+              setParams({ id: run.id });
+            }}
+          />
           <History onOpen={(run) => setParams({ id: run.id })} />
         </>
       )}
@@ -496,8 +499,17 @@ function StateLabel({ run }: { run: ImportRun }) {
   );
 }
 
-function RunView({ id, onClose }: { id: string; onClose: () => void }) {
-  const [run, setRun] = useState<ImportRun | null>(null);
+function RunView({
+  id,
+  read,
+  onClose,
+}: {
+  id: string;
+  /** The run, when the page has it already. */
+  read: ImportRun | null;
+  onClose: () => void;
+}) {
+  const [run, setRun] = useState<ImportRun | null>(read);
   const [error, setError] = useState<unknown>(null);
   const load = useCallback(
     (signal?: AbortSignal) =>
@@ -510,10 +522,11 @@ function RunView({ id, onClose }: { id: string; onClose: () => void }) {
     [id],
   );
   useEffect(() => {
+    if (read) return;
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-  }, [load]);
+  }, [load, read]);
 
   if (error) {
     return (
@@ -548,16 +561,17 @@ function Preview({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const out = useMemo(() => leftOut(items, unticked), [items, unticked]);
-  const count = toCreate(items, out);
+  const count = useMemo(() => toCreate(items, out), [items, out]);
 
-  function toggle(item: ImportItem) {
+  const tick = useCallback((ids: readonly string[], on: boolean) => {
     setUnticked((current) => {
       const next = new Set(current);
-      if (next.has(item.id)) next.delete(item.id);
-      else next.add(item.id);
+      for (const id of ids)
+        if (on) next.delete(id);
+        else next.add(id);
       return next;
     });
-  }
+  }, []);
 
   async function confirm() {
     setBusy(true);
@@ -599,7 +613,7 @@ function Preview({
               <Label tone={LIST_TONES[list]} small>
                 {t(`imports.list.${list}`)}
               </Label>{" "}
-              {run.counts[list]}
+              {formatNumber(run.counts[list])}
             </li>
           ))}
           <li>{t("imports.preview.present", { count: run.counts.present })}</li>
@@ -623,169 +637,8 @@ function Preview({
         </div>
         <p className={styles.note}>{t("imports.preview.nothingYet")}</p>
       </section>
-      {LISTS.map((list) => (
-        <ListSection
-          key={list}
-          list={list}
-          items={items}
-          out={out}
-          unticked={unticked}
-          onToggle={toggle}
-        />
-      ))}
+      <ItemLists items={items} out={out} unticked={unticked} onTick={tick} />
     </>
-  );
-}
-
-function ListSection({
-  list,
-  items,
-  out,
-  unticked,
-  onToggle,
-}: {
-  list: ImportList;
-  items: ImportItem[];
-  out?: ReadonlySet<string>;
-  unticked?: ReadonlySet<string>;
-  onToggle?: (item: ImportItem) => void;
-}) {
-  const groups = grouped(items, list);
-  const titleId = useId();
-  if (groups.length === 0) return null;
-  return (
-    <section className={styles.box} aria-labelledby={titleId}>
-      <h2 id={titleId} className={styles.title}>
-        <Label tone={LIST_TONES[list]}>{t(`imports.list.${list}`)}</Label>
-      </h2>
-      <p className={styles.note}>{t(`imports.listNote.${list}`)}</p>
-      {list === "not_movable" ? (
-        // What stays behind is often long: one line says how much, the list opens on demand.
-        <details className={styles.more}>
-          <summary>
-            {t("imports.showLines", {
-              count: groups.reduce((n, g) => n + g.items.length, 0),
-            })}
-          </summary>
-          {groups.map((group) => (
-            <Group
-              key={group.kind}
-              kind={group.kind}
-              groupItems={group.items}
-              items={items}
-              out={out}
-              unticked={unticked}
-              onToggle={onToggle}
-            />
-          ))}
-        </details>
-      ) : (
-        groups.map((group) => (
-          <Group
-            key={group.kind}
-            kind={group.kind}
-            groupItems={group.items}
-            items={items}
-            out={out}
-            unticked={unticked}
-            onToggle={onToggle}
-          />
-        ))
-      )}
-    </section>
-  );
-}
-
-function Group({
-  kind,
-  groupItems,
-  items,
-  out,
-  unticked,
-  onToggle,
-}: {
-  kind: string;
-  groupItems: ImportItem[];
-  items: ImportItem[];
-  out?: ReadonlySet<string>;
-  unticked?: ReadonlySet<string>;
-  onToggle?: (item: ImportItem) => void;
-}) {
-  return (
-    <div className={styles.group}>
-      <h3 className={styles.groupTitle}>
-        {kindHeading(kind)}{" "}
-        <span className={styles.note}>{groupItems.length}</span>
-      </h3>
-      <ul className={styles.items}>
-        {groupItems.map((item) => (
-          <ItemRow
-            key={item.id}
-            item={item}
-            items={items}
-            left={out?.has(item.id) ?? false}
-            ticked={!(unticked?.has(item.id) ?? false)}
-            onToggle={onToggle}
-          />
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function ItemRow({
-  item,
-  items,
-  left,
-  ticked,
-  onToggle,
-}: {
-  item: ImportItem;
-  items: ImportItem[];
-  left: boolean;
-  ticked: boolean;
-  onToggle?: (item: ImportItem) => void;
-}) {
-  const title = itemTitle(item, items);
-  const canTick = onToggle !== undefined && tickable(item);
-  // Left out because something it needs is.
-  const needsOut = left && ticked;
-  return (
-    <li className={cx(styles.item, left && styles.itemOut)}>
-      {canTick ? (
-        <label className={styles.itemHead}>
-          <input
-            type="checkbox"
-            checked={ticked && !needsOut}
-            disabled={needsOut}
-            onChange={() => onToggle(item)}
-          />
-          <span className={styles.itemTitle}>{title}</span>
-        </label>
-      ) : (
-        <span className={styles.itemHead}>
-          <span className={styles.itemTitle}>{title}</span>
-        </span>
-      )}
-      <span className={styles.itemMeta}>
-        {item.present && (
-          <Label tone="neutral" small>
-            {t("imports.item.present")}
-          </Label>
-        )}{" "}
-        {originKind(item.origin.kind)}: {item.origin.name}
-        {item.kind !== "server" &&
-          item.hosts.length > 0 &&
-          ` · ${item.hosts.length > 3 ? t("imports.item.hosts", { count: item.hosts.length }) : item.hosts.join(", ")}`}
-        {needsOut && ` · ${t("imports.item.needsOut")}`}
-      </span>
-      {item.origin.detail && (
-        <code className={styles.detail}>{item.origin.detail}</code>
-      )}
-      {item.note && (
-        <span className={styles.itemNote}>{noteText(item.note)}</span>
-      )}
-    </li>
   );
 }
 
@@ -799,7 +652,18 @@ function Done({
   onClose: () => void;
 }) {
   const result = run.result;
-  const items = run.items ?? [];
+  const items = useMemo(() => run.items ?? [], [run.items]);
+  const failed = result?.failed;
+  const failures = useMemo(() => {
+    if (!failed?.length) return [];
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const titleOf = itemTitles(items);
+    return failed.map((f) => {
+      const item = byId.get(f.item);
+      return { id: f.item, title: item ? titleOf(item) : f.item, error: f.error };
+    });
+  }, [failed, items]);
+  const [failuresShown, setFailuresShown] = useState(LINES);
   const servers = result?.created.server ?? 0;
   return (
     <>
@@ -834,15 +698,22 @@ function Done({
               <Banner tone="warn">
                 {t("imports.done.failed", { count: result.failed.length })}
                 <ul className={styles.failed}>
-                  {result.failed.map((f) => {
-                    const item = items.find((i) => i.id === f.item);
-                    return (
-                      <li key={f.item}>
-                        {item ? itemTitle(item, items) : f.item}: {f.error}
-                      </li>
-                    );
-                  })}
+                  {failures.slice(0, failuresShown).map((f) => (
+                    <li key={f.id}>
+                      {f.title}: {f.error}
+                    </li>
+                  ))}
                 </ul>
+                {failures.length > failuresShown && (
+                  <Button
+                    size="small"
+                    onClick={() => setFailuresShown(failuresShown + LINES)}
+                  >
+                    {t("imports.more", {
+                      count: Math.min(failures.length - failuresShown, LINES),
+                    })}
+                  </Button>
+                )}
               </Banner>
             )}
             {run.state === "confirmed" && servers > 0 && (
@@ -882,9 +753,7 @@ function Done({
           <Button onClick={onClose}>{t("imports.back")}</Button>
         </div>
       </section>
-      {LISTS.map((list) => (
-        <ListSection key={list} list={list} items={items} />
-      ))}
+      <ItemLists items={items} />
     </>
   );
 }

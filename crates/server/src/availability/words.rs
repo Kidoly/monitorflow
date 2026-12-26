@@ -90,9 +90,30 @@ pub fn availability(value: Option<f64>, language: Language) -> String {
     }
 }
 
-/// A date and time in `zone`, like `2026-10-04 14:05`.
-pub fn time(at: Timestamp, zone: &TimeZone) -> String {
-    at.in_zone(zone).strftime("%Y-%m-%d %H:%M").to_string()
+const MONTHS_EN: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+const MONTHS_FR: [&str; 12] = [
+    "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.",
+    "déc.",
+];
+
+/// A date and time in `zone`, like `4 Oct 2026 14:05`, or
+/// `4 oct. 2026 14:05` in French, as the web interface writes them.
+pub fn time(at: Timestamp, zone: &TimeZone, language: Language) -> String {
+    let at = at.in_zone(zone);
+    let months = match language {
+        Language::En => MONTHS_EN,
+        Language::Fr => MONTHS_FR,
+    };
+    let month = months[usize::try_from(at.month() - 1).unwrap_or(0) % 12];
+    format!(
+        "{} {month} {} {:02}:{:02}",
+        at.day(),
+        at.year(),
+        at.hour(),
+        at.minute()
+    )
 }
 
 /// What a cause was, in a few words: "web-1: check disk (/)", "web-1:
@@ -198,6 +219,9 @@ mod tests {
     fn times_in_the_zone() {
         let at = "2026-10-31T23:30:00Z".parse::<Timestamp>().unwrap();
         let paris = monitorflow_common::time::time_zone("Europe/Paris").unwrap();
-        assert_eq!(time(at, &paris), "2026-11-01 00:30");
+        assert_eq!(time(at, &paris, Language::En), "1 Nov 2026 00:30");
+        assert_eq!(time(at, &paris, Language::Fr), "1 nov. 2026 00:30");
+        let at = "2026-02-09T08:05:00Z".parse::<Timestamp>().unwrap();
+        assert_eq!(time(at, &paris, Language::Fr), "9 févr. 2026 09:05");
     }
 }

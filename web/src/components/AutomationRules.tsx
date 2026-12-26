@@ -21,6 +21,7 @@ import { administersCustomer, administersEverything, administersSite, useMe, use
 import { SCRIPTS_PATH, scriptHref, scriptRunHref } from "@/lib/routes";
 import { EVENTS, valuesOf } from "@/lib/scripts";
 import { usePolledData } from "@/lib/usePolledData";
+import { serverReason } from "@/lib/serverReasons";
 import { Button, ButtonLink, fieldClass } from "@/components/ui/Button";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
@@ -258,7 +259,7 @@ function Firings({ rule }: { rule: AutomationRule }) {
     {
       key: "result",
       header: t("scripts.rules.firing.result"),
-      cell: (f) => (f.run_id ? <Link href={scriptRunHref(f.run_id)}>{t("scripts.rules.firing.run")}</Link> : f.skipped),
+      cell: (f) => (f.run_id ? <Link href={scriptRunHref(f.run_id)}>{t("scripts.rules.firing.run")}</Link> : f.skipped && serverReason(f.skipped)),
       className: admin.wrap,
     },
   ];

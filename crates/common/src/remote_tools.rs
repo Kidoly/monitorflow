@@ -30,6 +30,39 @@ pub const MAX_COMMAND_LINE: usize = 4 * 1024;
 /// Services in one list; the last by name are left out.
 pub const MAX_SERVICES: usize = 5_000;
 
+/// Bytes Linux keeps of a process's name (`TASK_COMM_LEN` less its NUL).
+const COMM_LEN: usize = 15;
+
+/// A process's name in full: Linux cuts `name` at 15 bytes, and the
+/// program or the script its command line starts with has the rest
+/// (`monitorflow-age` runs `/usr/bin/monitorflow-agent run`). Only that
+/// file name is taken, when it starts with `name`: never an argument,
+/// which may hold a secret. The central server does it too, for agents
+/// older than this.
+pub fn full_name(name: &str, command_line: &str) -> String {
+    if name.len() != COMM_LEN {
+        return name.to_owned();
+    }
+    command_line
+        .split_whitespace()
+        .take(2)
+        .enumerate()
+        // The program, or the script after its interpreter, by its path.
+        .filter(|(i, word)| *i == 0 || word.starts_with('/'))
+        .filter_map(|(_, word)| word.rsplit('/').next())
+        // `name: what it does`, as daemons title themselves.
+        .map(|file| file.trim_end_matches(':'))
+        .find(|file| {
+            file.len() > COMM_LEN
+                && file.starts_with(name)
+                && file
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || "-_.+@".contains(c))
+        })
+        .unwrap_or(name)
+        .to_owned()
+}
+
 /// The Services tab's words, the same on Linux and Windows (ADR-0241).
 pub mod service {
     /// `ServiceChange.action`.
@@ -271,6 +304,37 @@ mod tests {
         // A session kind is never another tool's, nor a change kind.
         assert_eq!(Tool::named("files"), None);
         assert_eq!(Tool::of_change(command::REMOTE_PROCESSES), None);
+    }
+
+    #[test]
+    fn names_linux_cut_are_completed_from_the_program_alone() {
+        let full = |line| full_name("monitorflow-age", line);
+        assert_eq!(full("/usr/bin/monitorflow-agent run"), "monitorflow-agent");
+        assert_eq!(full("monitorflow-agent: worker"), "monitorflow-agent");
+        assert_eq!(
+            full_name(
+                "unattended-upgr",
+                "/usr/bin/python3 /usr/bin/unattended-upgrade-shutdown --wait"
+            ),
+            "unattended-upgrade-shutdown"
+        );
+        // Never an argument, nor something that is no file name.
+        for line in [
+            "",
+            "/usr/bin/other",
+            "/bin/sh -c /opt/monitorflow-agent",
+            "/bin/sh monitorflow-agent-secret",
+            "monitorflow-agent=secret",
+            "/usr/bin/monitorflow-age",
+        ] {
+            assert_eq!(full(line), "monitorflow-age", "{line}");
+        }
+        // Not cut: kept, whatever runs it. Windows names never are.
+        assert_eq!(full_name("nginx", "/usr/sbin/nginx-debug"), "nginx");
+        assert_eq!(
+            full_name("SearchIndex.exe", r"C:\Windows\SearchIndex.exe -x"),
+            "SearchIndex.exe"
+        );
     }
 
     #[test]

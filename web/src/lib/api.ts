@@ -1088,8 +1088,10 @@ export interface SensorValue {
   instance: string;
   metric: string;
   series: SensorSeries[];
-  /** Why there is no series at all: "No data yet". */
+  /** Why there is no series at all: "No data yet"; while `failing`, what is wrong. */
   reason: string | null;
+  /** The check does not work: the agent said so, or no value ever came. Absent from older servers. */
+  failing?: boolean;
 }
 
 /** Body of `GET /api/servers/{id}/sensor-values`: every sensor in one answer. */
@@ -1837,6 +1839,8 @@ export interface RecommendationNote {
 export interface CheckRecommendation {
   key: string;
   title: string;
+  /** The software in each language, as `title` names it; null for a share, absent from older servers. */
+  name?: RecommendationNote | null;
   evidence: string[];
   checks: ProposedCheck[];
   /** A step a person takes by hand, like making a token or giving the agent access; null when there is none. */
@@ -2080,6 +2084,8 @@ export interface Site {
   id: string;
   name: string;
   server_count: number;
+  /** Those online: connected agents, and devices whose ping does not fail. */
+  online_count?: number;
   /** Enrolled relays, without removed ones. */
   relay_count: number;
   customer_id: string;
@@ -4306,6 +4312,116 @@ export interface MirrorRun extends MirrorRunSummary {
   output: string;
 }
 
+/** A package repository's signing key, as the central server read it (ADR-0238). */
+export interface RepositoryKey {
+  /** Uppercase hex, to compare with the one the vendor publishes. */
+  fingerprint: string;
+  user_ids: string[];
+  armored: string;
+}
+
+/** `direct`: servers download from the vendor; `mirror`: a mirror of this install copies it. */
+export type RepositoryDelivery = "direct" | "mirror";
+
+/** One package repository of `GET /api/repositories` (ADR-0238). */
+export interface Repository {
+  id: string;
+  /** Null for one copied by a mirror, shared by every customer. */
+  customer_id: string | null;
+  name: string;
+  slug: string;
+  delivery: RepositoryDelivery;
+  family: "apt" | "dnf";
+  url: string;
+  /** apt suite, or a flat repository's path ending with `/`; empty for dnf. */
+  suite: string;
+  components: string[];
+  /** Empty: every architecture the server has. */
+  architectures: string[];
+  key: RepositoryKey;
+  /** Whether it has a login, which is never returned. */
+  credentials: boolean;
+  /** The template it was filled from. */
+  template: string | null;
+  mirror_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+type Localized = { en: string; fr: string };
+
+/** A distribution a template serves, with what to fill for it. */
+export interface TemplateRelease {
+  id: string;
+  name: string;
+  url: string;
+  suite: string;
+  /** What `$releasever` reads on it, such as `9`; empty for apt. */
+  releasever: string;
+}
+
+/** One vendor's repository of `GET /api/repositories/templates`. */
+export interface RepositoryTemplate {
+  key: string;
+  vendor: string;
+  /** What a person looks for: "Docker CE"; several templates share it. */
+  product: Localized;
+  about: Localized;
+  name: Localized;
+  docs: string;
+  family: "apt" | "dnf";
+  url: string;
+  suites: string[];
+  components: string[];
+  architectures: string[];
+  releases: TemplateRelease[];
+  key_url: string;
+  fingerprint: string;
+  /** False when the vendor publishes no fingerprint to compare with. */
+  fingerprint_published: boolean;
+  /** Whether it needs a login. */
+  credentials: boolean;
+  note: Localized | null;
+}
+
+/** Exactly one of them. */
+export type RepositoryKeyLookup = { armored: string } | { url: string } | { template: string };
+
+export interface RepositoryCredentials {
+  username: string;
+  password: string;
+}
+
+/** What `PATCH /api/repositories/{id}` changes. */
+export interface RepositoryChange {
+  name?: string;
+  url?: string;
+  suite?: string;
+  components?: string[];
+  architectures?: string[];
+  key?: { armored: string; fingerprint: string };
+  /** Null removes the login; absent keeps it. */
+  credentials?: RepositoryCredentials | null;
+}
+
+/** Body of `POST /api/repositories`. */
+export interface RepositoryRequest {
+  delivery: RepositoryDelivery;
+  /** The customer of a direct repository; absent for a mirror's. */
+  customer_id?: string;
+  name: string;
+  family: "apt" | "dnf";
+  url: string;
+  suite?: string;
+  components?: string[];
+  architectures?: string[];
+  key: { armored: string; fingerprint: string };
+  credentials?: RepositoryCredentials;
+  template?: string;
+  /** For a mirror. */
+  mode?: MirrorMode;
+}
+
 /** One mirror of `GET /api/mirrors`; mirrors are global. */
 export interface Mirror {
   id: string;
@@ -5458,10 +5574,13 @@ export interface AiForm {
 }
 
 /**
- * What a write answers in the static demo (docs/demo.md): an `ApiError`
- * with this message, which `describeError` shows in the reader's language.
+ * What a write answers in the static demo (docs/demo.md): an `ApiError` in
+ * the reader's language. Like the server's own messages it has no full
+ * stop, as some pages show those words inside a sentence of theirs.
  */
-export const DEMO_REFUSAL = "This is a demo: changes are not saved.";
+export function demoRefusal(): ApiError {
+  return new ApiError(405, t("common.error.demo"), { code: "demo" });
+}
 
 /** What made something down for a while in an availability report (ADR-0155). */
 export interface AvailabilityCause {
@@ -5873,8 +5992,8 @@ export function describeError(error: unknown): string {
   if (!(error instanceof ApiError)) {
     return t("common.error.unknown");
   }
-  if (error.message === DEMO_REFUSAL) {
-    return t("common.error.demo");
+  if (error.code === "demo") {
+    return `${error.message}.`;
   }
   switch (error.status) {
     case 0:
@@ -7275,6 +7394,30 @@ export const api = {
       `/api/campaigns/${encodeURIComponent(id)}/${action}`,
       { method: "POST" },
     ),
+
+  /** The package repositories the user sees, by name (ADR-0238). */
+  repositories: (signal?: AbortSignal) => request<{ repositories: Repository[] }>("/api/repositories", { signal }),
+
+  repository: (id: string, signal?: AbortSignal) =>
+    request<Repository>(`/api/repositories/${encodeURIComponent(id)}`, { signal }),
+
+  repositoryTemplates: (signal?: AbortSignal) =>
+    request<{ templates: RepositoryTemplate[] }>("/api/repositories/templates", { signal }),
+
+  /** Reads a signing key without saving it, for a person to check its fingerprint. */
+  readRepositoryKey: (lookup: RepositoryKeyLookup, signal?: AbortSignal) =>
+    request<RepositoryKey>("/api/repositories/key", { method: "POST", body: lookup, signal }),
+
+  /** 409 `name_taken` when another one has its short name; `conflict` says why its mirror cannot be made. */
+  addRepository: (repository: RepositoryRequest) =>
+    request<Repository>("/api/repositories", { method: "POST", body: repository }),
+
+  changeRepository: (id: string, change: RepositoryChange) =>
+    request<Repository>(`/api/repositories/${encodeURIComponent(id)}`, { method: "PATCH", body: change }),
+
+  /** Its mirror goes with it; 409 while a server or a campaign uses it. */
+  removeRepository: (id: string) =>
+    request<void>(`/api/repositories/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   /** Every mirror, by name; global administrators only. */
   mirrors: (signal?: AbortSignal) =>

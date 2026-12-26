@@ -42,12 +42,15 @@ import * as registry from "./registry";
 import * as remediation from "./remediation";
 import * as files from "./files";
 import * as remote from "./remote";
+import * as repositories from "./repositories";
 import * as reports from "./reports";
 import * as rollback from "./rollback";
 import * as services from "./services";
 import * as rules from "./rules";
 import * as scripts from "./scripts";
+import * as sendErrors from "./sendErrors";
 import * as sensors from "./sensors";
+import * as serverReasons from "./serverReasons";
 import * as server from "./server";
 import * as serverUpdate from "./serverUpdate";
 import * as settings from "./settings";
@@ -108,11 +111,14 @@ export const en = {
   services: services.en,
   files: files.en,
   remote: remote.en,
+  repositories: repositories.en,
   reports: reports.en,
   rollback: rollback.en,
   rules: rules.en,
   scripts: scripts.en,
+  sendErrors: sendErrors.en,
   sensors: sensors.en,
+  serverReasons: serverReasons.en,
   server: server.en,
   serverUpdate: serverUpdate.en,
   settings: settings.en,
@@ -172,11 +178,14 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   services: services.fr,
   files: files.fr,
   remote: remote.fr,
+  repositories: repositories.fr,
   reports: reports.fr,
   rollback: rollback.fr,
   rules: rules.fr,
   scripts: scripts.fr,
+  sendErrors: sendErrors.fr,
   sensors: sensors.fr,
+  serverReasons: serverReasons.fr,
   server: server.fr,
   serverUpdate: serverUpdate.fr,
   settings: settings.fr,

@@ -2995,7 +2995,7 @@
           "campaigns"
         ],
         "summary": "Create a campaign",
-        "description": "Makes a `draft` campaign: nothing is sent to any server until it is\nstarted. Its servers are frozen now: those of `server_ids`, the\nunrevoked servers of `site_id` and those with the tag `tag_id` (a\nglobal tag or the customer's, ADR-0240), all of the customer, sorted by\nhost name. A server added to the site or given the tag later is not\nadded to this run; editing the campaign or running it again plans its\nservers again from the site and the tag as they are then. A tag never\noverrides a server's consent: one that refuses software is still left\nout when its batch is queued.\nThey are split into batches by `waves`, in order: explicit server\nlists first, then `{\"size\": n}` and `{\"percent\": p}` (of all servers,\nrounded up) take the next servers by host name; the servers left form\none last batch. Without `waves`, one batch.\n\nOnce started, each server gets one signed command, sent when its agent\nis connected and has no other command in flight:\n\n- a package update (`apply_updates` with `packages`, `security_only`\n  and `allow_reboot`; empty `packages` upgrades everything). A server\n  whose agent does not accept package updates is left out of its\n  batch. Where it can, MonitorFlow takes a local snapshot of the server\n  first (`snapshot_command_id`). With `sources`, the server's package\n  sources are first pointed at the pinned mirror snapshots and put back\n  after the update (`sources_command_id`, `restore_command_id`); the\n  central server needs mirrors and `mirror_public_url` for that;\n- or, with `agent_version`, an agent update (`self_update`) to that\n  version, which takes no package options.\n\nThese commands come from an administrator, so they are not classified\nby the risk rules and need no approval.\n\nCommands are queued only while a maintenance window of `windows` is\nopen, or at any time without windows: `weekly` on chosen weekdays,\n`monthly` on a day of the month (`{\"kind\": \"monthly\", \"month_day\": 15,\n...}`) or a weekday of a week of it (the second Tuesday is\n`\"month_week\": 2, \"weekday\": 2`, the last Friday `\"month_week\": 5,\n\"weekday\": 5`) in chosen `months` (one month for a yearly window), or\n`once` between two times.\n\nTo copy a campaign, read it and send its `name`, `customer_id`,\n`site_id`, `tag_id`, `server_ids`, `wave_specs` (as `waves`), the fields of\n`spec`, `command_ttl_s`, `failure_threshold`, `windows`, `sources` and\n`agent_version` here: the copy is a new draft, with the servers of the\nsite as they are now.\n\nNeeds an administrator role on the customer as a whole and the key\narea \"updates\". Audited as `campaign.create`. Not safe to repeat: send\n`Idempotency-Key` to retry.",
+        "description": "Makes a `draft` campaign: nothing is sent to any server until it is\nstarted. Its servers are frozen now: those of `server_ids`, the\nunrevoked servers of `site_id` (network devices have no agent and are\nleft out) and those with the tag `tag_id` (a\nglobal tag or the customer's, ADR-0240), all of the customer, sorted by\nhost name. A server added to the site or given the tag later is not\nadded to this run; editing the campaign or running it again plans its\nservers again from the site and the tag as they are then. A tag never\noverrides a server's consent: one that refuses software is still left\nout when its batch is queued.\nThey are split into batches by `waves`, in order: explicit server\nlists first, then `{\"size\": n}` and `{\"percent\": p}` (of all servers,\nrounded up) take the next servers by host name; the servers left form\none last batch. Without `waves`, one batch.\n\nOnce started, each server gets one signed command, sent when its agent\nis connected and has no other command in flight:\n\n- a package update (`apply_updates` with `packages`, `security_only`\n  and `allow_reboot`; empty `packages` upgrades everything). A server\n  whose agent does not accept package updates is left out of its\n  batch. Where it can, MonitorFlow takes a local snapshot of the server\n  first (`snapshot_command_id`). With `sources`, the server's package\n  sources are first pointed at the pinned mirror snapshots and put back\n  after the update (`sources_command_id`, `restore_command_id`); the\n  central server needs mirrors and `mirror_public_url` for that;\n- or, with `agent_version`, an agent update (`self_update`) to that\n  version, which takes no package options.\n\nThese commands come from an administrator, so they are not classified\nby the risk rules and need no approval.\n\nCommands are queued only while a maintenance window of `windows` is\nopen, or at any time without windows: `weekly` on chosen weekdays,\n`monthly` on a day of the month (`{\"kind\": \"monthly\", \"month_day\": 15,\n...}`) or a weekday of a week of it (the second Tuesday is\n`\"month_week\": 2, \"weekday\": 2`, the last Friday `\"month_week\": 5,\n\"weekday\": 5`) in chosen `months` (one month for a yearly window), or\n`once` between two times.\n\nTo copy a campaign, read it and send its `name`, `customer_id`,\n`site_id`, `tag_id`, `server_ids`, `wave_specs` (as `waves`), the fields of\n`spec`, `command_ttl_s`, `failure_threshold`, `windows`, `sources` and\n`agent_version` here: the copy is a new draft, with the servers of the\nsite as they are now.\n\nNeeds an administrator role on the customer as a whole and the key\narea \"updates\". Audited as `campaign.create`. Not safe to repeat: send\n`Idempotency-Key` to retry.",
         "operationId": "create_campaign",
         "parameters": [
           {
@@ -3188,7 +3188,7 @@
             }
           },
           "400": {
-            "description": "`invalid`, with `error` saying why: not the expected JSON, no `site_id`, `tag_id` nor `server_ids`, `unknown site <id>`, `unknown tag <id>` or `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an unknown classification, a bad held update, a bad exclusion or one that matches a package the campaign names, `exclude` with `agent_version`, `major_upgrade` or `software`, `unknown catalogue entry <id>`, a software campaign whose `sources` replace the servers' own, a mirror of its software without a published snapshot, or `recurring` without a weekly, monthly or yearly window or for a major upgrade, `retry_offline` for a major upgrade",
+            "description": "`invalid`, with `error` saying why: not the expected JSON, no `site_id`, `tag_id` nor `server_ids`, `unknown site <id>`, `unknown tag <id>` or `unknown server <id>` (not of the customer), `server <id> is revoked`, a network device in `server_ids`, a bad name, `command_ttl_s` outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an unknown classification, a bad held update, a bad exclusion or one that matches a package the campaign names, `exclude` with `agent_version`, `major_upgrade` or `software`, `unknown catalogue entry <id>`, a software campaign whose `sources` replace the servers' own, a mirror of its software without a published snapshot, or `recurring` without a weekly, monthly or yearly window or for a major upgrade, `retry_offline` for a major upgrade",
             "content": {
               "application/json": {
                 "schema": {
@@ -6986,6 +6986,7 @@
                   "id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
                   "name": "paris",
                   "offline_alerts": true,
+                  "online_count": 0,
                   "relay_count": 0,
                   "server_count": 0
                 }
@@ -37529,7 +37530,7 @@
           "scripts"
         ],
         "summary": "Cancel a script run",
-        "description": "Cancels a run that waits for approval or for its time. Commands already sent are not recalled.\n\n**Who**: the person who asked for it, or an approver or above on every server's site. **Area**: `remediation`. Audited as `script_run.cancel`.",
+        "description": "Cancels a run that waits for approval or for its time. Of a run already sent, cancels the commands of the servers that have not started it, offline ones for example; the others finish, and the run stays `dispatched`. When no server had started, it becomes `cancelled`.\n\n**Who**: the person who asked for it, or an approver or above on every server's site. **Area**: `remediation`. Audited as `script_run.cancel`.",
         "operationId": "cancel_run",
         "parameters": [
           {
@@ -37681,7 +37682,7 @@
             }
           },
           "409": {
-            "description": "Sent, or ended already: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "description": "Started on every server, or ended already: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -38800,7 +38801,7 @@
           "scripts"
         ],
         "summary": "Run a script",
-        "description": "Runs the script on one server or a group of servers (`servers`), every server of a site (`site`), of a business service (`business_service`) or of one customer with a tag (`tag`, ADR-0240; `customer_id` is needed for a global tag), all of one customer, now or at `scheduled_at`. The servers of a site, a service or a tag are those of the moment the run is made: the run keeps them, approved or not, whatever the tag does later. A tag gives no right: only the servers the caller reads are taken. The risk rules classify it for each server's site: forbidden is 400; otherwise it is `scheduled` when the caller may approve its tier on every site (approver for `read_only` and `low_impact`, administrator for `high_impact`), else `awaiting_approval` until an approver decides, for 24 hours at most. When its time comes, each server gets a signed `run_script` command; a server that removed, runs another system, has scripts turned off, or that a rule now forbids is `skipped` with the reason. A command waits an hour for an offline server.\n\n**Who**: the script's `run_role` on every server's site. **Area**: `remediation`. Audited as `script.run`.",
+        "description": "Runs the script on one server or a group of servers (`servers`), every server of a site (`site`), of a business service (`business_service`) or of one customer with a tag (`tag`, ADR-0240; `customer_id` is needed for a global tag), all of one customer, now or at `scheduled_at`. The servers of a site, a service or a tag are those of the moment the run is made: the run keeps them, approved or not, whatever the tag does later. A tag gives no right: only the servers the caller reads are taken. Network devices and servers without an agent run nothing: named, they are refused, and they are left out of a site, a service or a tag. The risk rules classify it for each server's site: forbidden is 400; otherwise it is `scheduled` when the caller may approve its tier on every site (approver for `read_only` and `low_impact`, administrator for `high_impact`), else `awaiting_approval` until an approver decides, for 24 hours at most. When its time comes, each server gets a signed `run_script` command; a server that was removed, runs another system, has scripts turned off, or that a rule now forbids is `skipped` with the reason. A command waits an hour for an offline server.\n\n**Who**: the script's `run_role` on every server's site. **Area**: `remediation`. Audited as `script.run`.",
         "operationId": "run_script",
         "parameters": [
           {
@@ -38965,7 +38966,7 @@
             }
           },
           "400": {
-            "description": "No server, servers of several customers, another customer's script, a global tag without `customer_id` or a customer's tag with another, a missing or bad parameter, an unknown version, a time over a year ahead, or forbidden by the risk rules: `invalid`",
+            "description": "No server, one without an agent, servers of several customers, another customer's script, a global tag without `customer_id` or a customer's tag with another, a missing or bad parameter, an unknown version, a time over a year ahead, or forbidden by the risk rules: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -40631,7 +40632,7 @@
             }
           },
           "409": {
-            "description": "Its short name is taken, by another repository of the customer or by a mirror, or the mirror tools are not available: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "description": "Its short name is taken, by another repository of the customer or by a mirror: `name_taken`; or the mirror tools are not available: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -40687,7 +40688,7 @@
           "repositories"
         ],
         "summary": "Read a repository key",
-        "description": "Reads an OpenPGP public key, pasted as `armored` or downloaded by the\ncentral server from `url` (armored or binary, at most 256 KiB, no\nredirect followed), and answers its fingerprint and user IDs for a\nperson to check against the vendor's documentation. Changes nothing.\nOnly global administrators may have it downloaded from a private\naddress.\n\nAny administrator. Through an API key: access \"Administer\" and the\n\"updates\" area.",
+        "description": "Reads an OpenPGP public key, pasted as `armored` or downloaded by the\ncentral server from `url` (armored or binary, at most 256 KiB, no\nredirect followed), and answers its fingerprint and user IDs for a\nperson to check against the vendor's documentation. Changes nothing.\nWith `template`, the central server downloads the key from the\ntemplate's vendor, following its redirects, and answers it only when it\nhas the template's fingerprint, alone when the file holds several.\nOnly global administrators may have it downloaded from a private\naddress.\n\nAny administrator. Through an API key: access \"Administer\" and the\n\"updates\" area.",
         "operationId": "read_repository_key",
         "parameters": [
           {
@@ -40734,7 +40735,7 @@
             }
           },
           "400": {
-            "description": "Not exactly one of `armored` and `url`, a URL that cannot be downloaded, or what it holds is not one public key: `invalid`",
+            "description": "Not exactly one of `armored`, `url` and `template`, a URL that cannot be downloaded, or what it holds is not one public key or not the template's: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -40830,7 +40831,7 @@
           "repositories"
         ],
         "summary": "List repository templates",
-        "description": "Vendors' repositories ready to fill: Proxmox VE, Proxmox Backup Server,\nProxmox's Ceph, Docker CE, PostgreSQL (PGDG), EPEL, Grafana and Zabbix.\nEach gives the URL, the suites to choose from, the components, where the\nvendor publishes its key and the fingerprint its documentation gives.\nRead the key from `key_url` with `POST /api/v1/repositories/key`, then\nadd the repository with `template` set: it is refused unless the key is\nthe one documented. A template needing a login says so in\n`credentials`, and `note` says what to give.\n\nAny role. Through an API key: the \"updates\" area.",
+        "description": "Vendors' repositories ready to fill, such as Docker CE, PostgreSQL\n(PGDG) or EPEL. Each gives the URL, the components, where the vendor\npublishes its key, that key's fingerprint, and in `releases` the\ndistributions it serves with the URL and suite of each. The templates\nof one `product` differ by the distributions they serve.\n\nRead the key with `POST /api/v1/repositories/key` and `template`, then\nadd the repository with `template` set and the `url` and `suite` of the\ndistribution chosen: it is refused unless the key is the template's.\n`fingerprint_published` is false when the vendor publishes no\nfingerprint: it was then read from the vendor's key, which signs the\nrepository. For a mirror, replace the variables of a dnf URL:\n`$releasever` with the release's `releasever`, `$basearch` with an\narchitecture. A template needing a login says so in `credentials`, and\n`note` says what to give.\n\nAny role. Through an API key: the \"updates\" area.",
         "operationId": "list_repository_templates",
         "responses": {
           "200": {
@@ -40843,6 +40844,10 @@
                 "example": {
                   "templates": [
                     {
+                      "about": {
+                        "en": "Containers",
+                        "fr": "Conteneurs"
+                      },
                       "architectures": [],
                       "components": [
                         "stable"
@@ -40851,6 +40856,7 @@
                       "docs": "https://docs.docker.com/engine/install/debian/",
                       "family": "apt",
                       "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                      "fingerprint_published": true,
                       "key": "docker-ce-debian",
                       "key_url": "https://download.docker.com/linux/debian/gpg",
                       "name": {
@@ -40858,6 +40864,19 @@
                         "fr": "Docker CE pour Debian"
                       },
                       "note": null,
+                      "product": {
+                        "en": "Docker CE",
+                        "fr": "Docker CE"
+                      },
+                      "releases": [
+                        {
+                          "id": "debian-13",
+                          "name": "Debian 13",
+                          "releasever": "",
+                          "suite": "trixie",
+                          "url": "https://download.docker.com/linux/debian"
+                        }
+                      ],
                       "suites": [
                         "trixie",
                         "bookworm"
@@ -43993,7 +44012,7 @@
             }
           },
           "409": {
-            "description": "The server is removed, has no package manager MonitorFlow can drive (`apply_updates`), or does not take software from the catalogue (`software`: its administrator did not allow it, or its agent is too old): `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "description": "The server is removed, is a network device without an agent, has no package manager MonitorFlow can drive (`apply_updates`), or does not take software from the catalogue (`software`: its administrator did not allow it, or its agent is too old): `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -48234,6 +48253,10 @@
                         "port 5432 is listening"
                       ],
                       "key": "postgresql",
+                      "name": {
+                        "en": "PostgreSQL",
+                        "fr": "PostgreSQL"
+                      },
                       "note": {
                         "en": "The PostgreSQL check signs in with a read-only account. Create it as a superuser with `CREATE ROLE monitorflow LOGIN PASSWORD 'choose-a-long-password';` and `GRANT pg_monitor TO monitorflow;`, then give its password in the form.",
                         "fr": "Le contrôle PostgreSQL se connecte avec un compte en lecture seule. Créez-le en superutilisateur avec `CREATE ROLE monitorflow LOGIN PASSWORD 'un-long-mot-de-passe';` et `GRANT pg_monitor TO monitorflow;`, puis donnez son mot de passe dans le formulaire."
@@ -50328,7 +50351,7 @@
           "sensors"
         ],
         "summary": "Read the recent values of a server's sensors",
-        "description": "Every sensor the server runs (its effective configuration), each with the metric that stands for it (for an application check, its template's `primary`, with a series per container or node when it is `per` one) and, per instance seen, a sparkline of the last hour (30 points, one every two minutes, each the worst value of its step: the highest for usage, the lowest for what is left or up), the last value and its time. `reason` says why a sensor has no series at all (\"No data yet\") or why an instance's last sample is late (\"No data for 5 minutes\"). For other ranges or metrics, use the metric queries.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
+        "description": "Every sensor the server runs (its effective configuration), each with the metric that stands for it (for an application check, its template's `primary`, with a series per container or node when it is `per` one) and, per instance seen, a sparkline of the last hour (30 points, one every two minutes, each the worst value of its step: the highest for usage, the lowest for what is left or up), the last value and its time. `reason` says why a sensor has no series at all (\"No data yet\") or why an instance's last sample is late (\"No data for 5 minutes\"). `failing` is true when the check does not work, and the sensor's `reason` then says why, in the agent's words: it refused the check, a permanent error stopped it, or its readings keep failing. An older agent does not report the last kind; its check is `failing` once it has had no value for three intervals, and at least five minutes, while others have. For other ranges or metrics, use the metric queries.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
         "operationId": "sensor_values",
         "parameters": [
           {
@@ -50354,6 +50377,7 @@
                   "end": 1763294400,
                   "sensors": [
                     {
+                      "failing": false,
                       "instance": "",
                       "metric": "monitorflow_cpu_usage_ratio",
                       "name": "cpu",
@@ -50378,6 +50402,7 @@
                       ]
                     },
                     {
+                      "failing": false,
                       "instance": "",
                       "metric": "monitorflow_port_5432_up",
                       "name": "port_5432",
@@ -50402,6 +50427,7 @@
                       ]
                     },
                     {
+                      "failing": false,
                       "instance": "",
                       "metric": "monitorflow_service_nginx_active",
                       "name": "service_nginx",
@@ -50409,6 +50435,15 @@
                       "series": []
                     },
                     {
+                      "failing": true,
+                      "instance": "",
+                      "metric": "monitorflow_backup_status",
+                      "name": "backup",
+                      "reason": "stopped by a permanent error: the script is not executable",
+                      "series": []
+                    },
+                    {
+                      "failing": false,
                       "instance": "",
                       "metric": "monitorflow_docker_container_running",
                       "name": "docker",
@@ -57733,6 +57768,7 @@
                       "id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
                       "name": "paris",
                       "offline_alerts": true,
+                      "online_count": 11,
                       "relay_count": 1,
                       "server_count": 12
                     },
@@ -57744,6 +57780,7 @@
                       "id": "5a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
                       "name": "lyon",
                       "offline_alerts": true,
+                      "online_count": 4,
                       "relay_count": 0,
                       "server_count": 4
                     }
@@ -57894,6 +57931,7 @@
                   "id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
                   "name": "paris",
                   "offline_alerts": true,
+                  "online_count": 11,
                   "relay_count": 1,
                   "server_count": 12
                 }
@@ -75513,6 +75551,7 @@
               "invalid",
               "not_found",
               "conflict",
+              "name_taken",
               "already_resolved",
               "gone",
               "unauthenticated",
@@ -82862,7 +82901,7 @@
               "string",
               "null"
             ],
-            "description": "Full name, `monitorflow_…`; not for alerts."
+            "description": "Full name, `monitorflow_…`; not for alerts. Without one, states and\npie panels show the servers' states, and a figure with `count` how\nmany are online."
           },
           "min": {
             "type": [
@@ -84352,7 +84391,8 @@
             "minimum": 0
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "In full: where Linux cut it at 15 bytes, its program completes it."
           },
           "parent_pid": {
             "type": "integer",
@@ -85810,7 +85850,7 @@
       },
       "ReadRepositoryKeyRequest": {
         "type": "object",
-        "description": "Body of `POST /api/repositories/key`: the key as text, or where the\ncentral server downloads it from. Exactly one.",
+        "description": "Body of `POST /api/repositories/key`: the key as text, where the\ncentral server downloads it from, or the template it belongs to.\nExactly one.",
         "properties": {
           "armored": {
             "type": [
@@ -85818,6 +85858,13 @@
               "null"
             ],
             "description": "An armored OpenPGP public key."
+          },
+          "template": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A template's key: downloaded from its vendor, and refused unless it\nhas the template's fingerprint."
           },
           "url": {
             "type": [
@@ -85855,6 +85902,17 @@
             "type": "string",
             "description": "Stable for what it is about, for dismissals: `postgresql`,\n`share:/mnt/backup`."
           },
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecommendationNote",
+                "description": "The software as `title` names it, in each language of the interface;\nnull for a share."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "note": {
             "oneOf": [
               {
@@ -85888,7 +85946,7 @@
       },
       "RecommendationNote": {
         "type": "object",
-        "description": "A rule's note in each language of the interface.",
+        "description": "A rule's note or name in each language of the interface.",
         "required": [
           "en",
           "fr"
@@ -88130,13 +88188,27 @@
         "description": "A vendor's repository, ready to fill.",
         "required": [
           "key",
+          "vendor",
+          "product",
+          "about",
           "name",
+          "docs",
           "family",
           "url",
+          "suites",
+          "components",
+          "architectures",
+          "releases",
           "key_url",
-          "fingerprint"
+          "fingerprint",
+          "fingerprint_published",
+          "credentials"
         ],
         "properties": {
+          "about": {
+            "$ref": "#/components/schemas/RepositoryTemplateText",
+            "description": "What the product is, in a few words."
+          },
           "architectures": {
             "type": "array",
             "items": {
@@ -88162,7 +88234,11 @@
           },
           "fingerprint": {
             "type": "string",
-            "description": "The key's fingerprint as the vendor documents it."
+            "description": "The fingerprint of the key that signs the repository."
+          },
+          "fingerprint_published": {
+            "type": "boolean",
+            "description": "Whether the vendor publishes that fingerprint. When it does not,\nMonitorFlow read it from the vendor's key and checked that this key\nsigns the repository."
           },
           "key": {
             "type": "string",
@@ -88186,6 +88262,17 @@
               }
             ]
           },
+          "product": {
+            "$ref": "#/components/schemas/RepositoryTemplateText",
+            "description": "What it installs, such as `Docker CE`: the templates of one product\ndiffer by version or by the distributions they serve."
+          },
+          "releases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryTemplateRelease"
+            },
+            "description": "The distributions it serves, the newest first, with the URL and\nsuite of each."
+          },
           "suites": {
             "type": "array",
             "items": {
@@ -88194,14 +88281,14 @@
             "description": "apt: the suites to choose from, the first one by default. Empty for\ndnf."
           },
           "url": {
-            "type": "string"
+            "type": "string",
+            "description": "The URL for the first of `releases`."
           },
           "vendor": {
             "type": "string",
             "description": "Who publishes it, such as `Proxmox`."
           }
-        },
-        "additionalProperties": false
+        }
       },
       "RepositoryTemplateList": {
         "type": "object",
@@ -88215,6 +88302,39 @@
             "items": {
               "$ref": "#/components/schemas/RepositoryTemplate"
             }
+          }
+        }
+      },
+      "RepositoryTemplateRelease": {
+        "type": "object",
+        "description": "A distribution a template serves, with what apt or dnf needs there.",
+        "required": [
+          "id",
+          "name",
+          "url",
+          "suite",
+          "releasever"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Such as `debian-13`, `ubuntu-24.04`, `rhel-9`, or `el-9` for RHEL 9\nand its derivatives."
+          },
+          "name": {
+            "type": "string",
+            "description": "Such as `Debian 13`."
+          },
+          "releasever": {
+            "type": "string",
+            "description": "dnf: what `$releasever` stands for there, to write a URL without\nvariables for a mirror. Empty for apt."
+          },
+          "suite": {
+            "type": "string",
+            "description": "apt: the suite there. Empty for dnf."
+          },
+          "url": {
+            "type": "string",
+            "description": "The URL there; a dnf one may hold variables."
           }
         }
       },
@@ -89032,7 +89152,8 @@
             "description": "UX hints; the routes check again."
           },
           "can_cancel": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Waiting for approval or for its time, or sent with a server that has\nnot started yet."
           },
           "can_reject": {
             "type": "boolean"
@@ -89598,9 +89719,14 @@
           "name",
           "instance",
           "metric",
-          "series"
+          "series",
+          "failing"
         ],
         "properties": {
+          "failing": {
+            "type": "boolean",
+            "description": "The check does not work: its agent says it cannot run or read it,\nor sends other checks' values and never one of this one."
+          },
           "instance": {
             "type": "string",
             "description": "`\"\"` when the sensor is not limited to one instance."
@@ -89617,7 +89743,7 @@
               "string",
               "null"
             ],
-            "description": "Why there is no series at all: \"No data yet\"."
+            "description": "Why there is no series at all: \"No data yet\"; while `failing`, what\nis wrong, even with a series."
           },
           "series": {
             "type": "array",
@@ -91437,6 +91563,7 @@
           "id",
           "name",
           "server_count",
+          "online_count",
           "relay_count",
           "customer_id",
           "customer_name",
@@ -91473,6 +91600,11 @@
           "offline_alerts": {
             "type": "boolean",
             "description": "Whether servers and relays of the site open incidents when offline\n(ADR-0072)."
+          },
+          "online_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those of them that are online: an agent while it is connected, a\ndevice unless its ping fails."
           },
           "relay_count": {
             "type": "integer",
@@ -96710,6 +96842,7 @@
               "null"
             ],
             "format": "int32",
+            "description": "Null, like the fields below, when the last run found none: nothing\nanswered. Never the value of an earlier run.",
             "minimum": 0
           },
           "up": {

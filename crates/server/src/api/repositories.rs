@@ -212,8 +212,9 @@ where
     Option::<T>::deserialize(deserializer).map(Some)
 }
 
-/// Body of `POST /api/repositories/key`: the key as text, or where the
-/// central server downloads it from. Exactly one.
+/// Body of `POST /api/repositories/key`: the key as text, where the
+/// central server downloads it from, or the template it belongs to.
+/// Exactly one.
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[schema(as = ReadRepositoryKeyRequest)]
 #[serde(deny_unknown_fields)]
@@ -222,6 +223,9 @@ pub struct KeyLookup {
     pub armored: Option<String>,
     /// An http or https URL serving the key, armored or binary.
     pub url: Option<String>,
+    /// A template's key: downloaded from its vendor, and refused unless it
+    /// has the template's fingerprint.
+    pub template: Option<String>,
 }
 
 /// Whether `user` may change repositories of `customer`: its
@@ -258,7 +262,7 @@ impl From<StoreError> for ApiError {
     fn from(error: StoreError) -> Self {
         match error {
             StoreError::Invalid(invalid) => ApiError::Invalid(invalid.0),
-            StoreError::Taken(message) => ApiError::Conflict(message),
+            StoreError::Taken(message) => ApiError::NameTaken(message),
             StoreError::Secrets(e) => ApiError::Internal(e.to_string()),
             StoreError::Database(e) => ApiError::Database(e),
         }
@@ -431,7 +435,7 @@ pub async fn create(
         let mirror = mirror_store::create_in(&mut tx, &spec, keys, ("user", &actor))
             .await
             .map_err(|e| match e {
-                MirrorStoreError::Duplicate(_) => ApiError::Conflict(format!(
+                MirrorStoreError::Duplicate(_) => ApiError::NameTaken(format!(
                     "a mirror is named `{}`: choose another short name",
                     spec.name
                 )),
@@ -550,17 +554,42 @@ pub async fn read_key(
         KeyLookup {
             armored: Some(armored),
             url: None,
+            template: None,
         } => armored.into_bytes(),
         KeyLookup {
             armored: None,
             url: Some(url),
+            template: None,
         } => {
-            let global = require_global_admin(&user).is_ok();
-            download(&url, global).await?
+            validate_url(Family::Apt, &url).map_err(|e| ApiError::Invalid(e.0))?;
+            let client = if require_global_admin(&user).is_ok() {
+                send::http_client()
+            } else {
+                send::refuse_private_address_in(&url).map_err(|e| ApiError::Invalid(e.message))?;
+                send::public_http_client()
+            };
+            download(&client, &url).await?
+        }
+        KeyLookup {
+            armored: None,
+            url: None,
+            template: Some(name),
+        } => {
+            let template = templates::get(&name)
+                .ok_or_else(|| ApiError::Invalid(format!("no template is named `{name}`")))?;
+            let data = download(&send::vendor_http_client(), &template.key_url).await?;
+            let key = openpgp::select(&data, &template.fingerprint).map_err(|e| {
+                ApiError::Invalid(format!(
+                    "{} is not the key MonitorFlow knows for {}: {}",
+                    template.key_url, template.name.en, e.0
+                ))
+            })?;
+            return Ok(Json(key.into()));
         }
         _ => {
             return Err(ApiError::Invalid(
-                "give the key as `armored` or where to download it as `url`, not both".into(),
+                "give the key as `armored`, where to download it as `url`, or a `template`: one of them"
+                    .into(),
             ))
         }
     };
@@ -568,16 +597,8 @@ pub async fn read_key(
     Ok(Json(key.into()))
 }
 
-/// The bytes at `url`, at most [`MAX_KEY_BYTES`]; private addresses only
-/// for a global administrator.
-async fn download(url: &str, global: bool) -> Result<Vec<u8>, ApiError> {
-    validate_url(Family::Apt, url).map_err(|e| ApiError::Invalid(e.0))?;
-    let client = if global {
-        send::http_client()
-    } else {
-        send::refuse_private_address_in(url).map_err(|e| ApiError::Invalid(e.message))?;
-        send::public_http_client()
-    };
+/// The bytes `client` gets at `url`, at most [`MAX_KEY_BYTES`].
+async fn download(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, ApiError> {
     let host = reqwest::Url::parse(url)
         .ok()
         .and_then(|u| u.host_str().map(str::to_owned))

@@ -201,7 +201,7 @@ export function ServerRegistryTab({ server }: { server: ServerDetail }) {
           columns={keyColumns}
           rows={subkeys}
           rowKey={(k) => k.path}
-          summary={(shown, total) => t("registry.keys.summary", { shown: formatNumber(shown), total: formatNumber(total) })}
+          summary={(shown, total) => t("registry.keys.summary", { count: shown, total })}
           rowActions={(k) =>
             changes &&
             !k.protected && (
@@ -235,7 +235,7 @@ export function ServerRegistryTab({ server }: { server: ServerDetail }) {
           columns={valueColumns}
           rows={values}
           rowKey={(v) => `value:${v.name}`}
-          summary={(shown, total) => t("registry.values.summary", { shown: formatNumber(shown), total: formatNumber(total) })}
+          summary={(shown, total) => t("registry.values.summary", { count: shown, total })}
           rowActions={(v) =>
             changes && (
               <RowMenu

@@ -92,6 +92,7 @@ mod tests {
             id: Some(Uuid::new_v4()),
             child,
             parent,
+            link: None,
         }
     }
 

@@ -29,7 +29,17 @@
 
 .buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+/* "Delete <name>" takes a second line rather than push the page wider. */
+.buttons > button {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--control-h);
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .error {

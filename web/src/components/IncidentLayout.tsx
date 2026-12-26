@@ -24,7 +24,7 @@ import { modifiesSite, useMe, useMultiSite } from "@/lib/me";
 import { conversation } from "@/lib/remediation";
 import { incidentHref, incidentLogsHref, incidentPeerHref, incidentsHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
-import { formatSensorValue } from "@/lib/sensors";
+import { formatSensorValue, isState, stateWords } from "@/lib/sensors";
 import { describeRule, incidentValue, linesInMetricUnit } from "@/lib/rules";
 import { shapeOf } from "@/lib/alerts";
 import { SEVERITY_LABELS } from "@/lib/thresholds";
@@ -101,17 +101,23 @@ export function incidentMarks(
   const resolved = incident.resolved_at ? Date.parse(incident.resolved_at) / 1000 : null;
   return {
     thresholds: lines ? snapshotLines(rule) : [],
-    note: level && rule.hysteresis > 0 ? t(`incidents.chart.resolvesAt.${rule.comparison}`, { limit: format(level.limit) }) : undefined,
+    note: level && !isState(incident.metric) && rule.hysteresis > 0 ? t(`incidents.chart.resolvesAt.${rule.comparison}`, { limit: format(level.limit) }) : undefined,
     below: lines ? changedText(incident.threshold, rule, format) : null,
     markers: [
       { t: opened, label: t("incidents.chart.opened", { time: minutes(incident.opened_at) }), kind: "opened" },
       resolved !== null
         ? { t: resolved, label: t("incidents.chart.resolved", { time: minutes(incident.resolved_at!) }), kind: "resolved" }
-        : { t: end, label: t("incidents.chart.now"), kind: "now" },
+        : { t: end, label: nowLabel(incident, format), kind: "now" },
     ],
     band: { start: opened, end: resolved ?? undefined, severity: incident.severity },
   };
 }
+
+/** "Now · 82%": the last value, or "Now" when the rule judged another number than the chart's (ADR-0153). */
+const nowLabel = (incident: IncidentDetail, format: (value: number) => string) =>
+  (incident.kind ?? incident.threshold.kind ?? "value") === "value"
+    ? t("incidents.chart.now", { value: format(incident.last_value) })
+    : t("incidents.chart.nowOnly");
 
 /**
  * An incident as one page shows it, on its sensor's page or alone for an
@@ -423,7 +429,8 @@ function IncidentHeader({
 /**
  * On an open incident of a value threshold whose latest value still breaches
  * the level of its severity under the rule in force, one plain line: "Still at
- * Warning · 82.4% · above the 80% threshold · resolves at 78% or less".
+ * Warning · 82.4% · above the 80% threshold · resolves at 78% or less"; for a
+ * state, a sentence: "Still at Critical: the state is “closed”. …".
  */
 function StillPast({
   incident,
@@ -439,11 +446,17 @@ function StillPast({
 }) {
   const level = rule[incident.severity];
   if (level === null || !breaches(rule.comparison, level, incident.last_value)) return null;
+  const still = t(incident.severity === "critical" ? "incidents.still.critical" : "incidents.still.warning");
+  const words = stateWords(incident.metric);
+  if (words) {
+    const bad = incident.last_value === 1 ? 1 : 0;
+    return <p className={own.still}>{t("incidents.still.state", { still, now: words[bad], good: words[bad ? 0 : 1] })}</p>;
+  }
   const above = rule.comparison === ">" || rule.comparison === ">=";
   return (
     <p className={own.still}>
       {[
-        t(incident.severity === "critical" ? "incidents.still.critical" : "incidents.still.warning"),
+        still,
         format(incident.last_value),
         t(above ? "incidents.still.above" : "incidents.still.below", { level: format(level) }),
         t(`incidents.still.resolves.${rule.comparison}`, { limit: format(limit) }),

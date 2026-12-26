@@ -12,10 +12,12 @@ import { APPROVALS_PATH, SCRIPTS_PATH, scriptHref, serverHref } from "@/lib/rout
 import { runProgress, runStatus } from "@/lib/scripts";
 import { usePolling } from "@/lib/usePolling";
 import { UUID } from "@/lib/uuid";
+import { serverReason } from "@/lib/serverReasons";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { Button, ButtonLink, fieldClass } from "@/components/ui/Button";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { FactsBox } from "@/components/ui/FactsBox";
+import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Page } from "@/components/ui/Page";
 import { Banner, LoadingBlock, NotFound, PageHeader } from "@/components/ui/PageState";
 import { StatusLabel, type StatusValue } from "@/components/ui/StatusLabel";
@@ -86,7 +88,7 @@ export function ScriptRunPage({ id }: { id: string | null }) {
       mono: parameters.length > 0,
     },
     { label: t("scripts.runPage.risk"), value: <StatusLabel kind="risk" value={riskWord(run.tier)} /> },
-    { label: t("scripts.runPage.why"), value: run.reason },
+    { label: t("scripts.runPage.why"), value: serverReason(run.reason) },
     { label: t("scripts.runPage.scheduled"), value: formatDateTime(run.scheduled_at) },
     ...(run.decided_at
       ? [{ label: t("scripts.runPage.decided"), value: t("scripts.runPage.decidedBy", { name: run.decided_by_name ?? t("scripts.runs.deletedUser"), at: formatDateTime(run.decided_at) }) }]
@@ -141,7 +143,7 @@ export function ScriptRunPage({ id }: { id: string | null }) {
 function ServerOutput({ server }: { server: ScriptRunServer }) {
   if (server.status === "waiting" || server.status === "queued" || server.status === "sent") return null;
   const parts = [
-    { label: t("scripts.runPage.error"), text: server.error },
+    { label: t("scripts.runPage.error"), text: server.error && serverReason(server.error) },
     { label: t("scripts.runPage.stdout"), text: server.stdout },
     { label: t("scripts.runPage.stderr"), text: server.stderr },
   ].filter((p) => p.text);
@@ -208,11 +210,22 @@ export function Decision({ run, onDone, compact }: { run: ScriptRun; onDone: (de
               {t("scripts.runPage.rejectOpen")}
             </Button>
           )}
-          {run.can_cancel && !compact && (
-            <Button disabled={busy} onClick={() => act(() => api.cancelScriptRun(run.id))}>
-              {t("scripts.runPage.cancelRun")}
-            </Button>
-          )}
+          {run.can_cancel &&
+            !compact &&
+            (run.state === "dispatched" ? (
+              <InlineConfirm
+                trigger={t("scripts.runPage.cancelRun")}
+                title={t("scripts.runPage.cancelTitle")}
+                consequence={t("scripts.runPage.cancelConsequence")}
+                confirmLabel={t("scripts.runPage.cancelRun")}
+                describeError={describeError}
+                onConfirm={async () => onDone(await api.cancelScriptRun(run.id))}
+              />
+            ) : (
+              <Button disabled={busy} onClick={() => act(() => api.cancelScriptRun(run.id))}>
+                {t("scripts.runPage.cancelRun")}
+              </Button>
+            ))}
         </>
       )}
       {error && (

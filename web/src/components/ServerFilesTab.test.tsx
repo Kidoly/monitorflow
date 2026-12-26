@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,6 +6,7 @@ import { setActiveLocale } from "@/i18n/locale";
 import type { FileListing, FilesRoots, ServerDetail } from "@/lib/api";
 import { server } from "@/test/campaigns";
 import { stubFetch } from "@/test/fetch";
+import { setUrl } from "@/test/navigation";
 
 import { ServerFilesTab } from "./ServerFilesTab";
 
@@ -62,6 +63,7 @@ const files = (id: string, path: string) => `/api/servers/${id}/files?path=${enc
 
 beforeEach(() => {
   setActiveLocale("en");
+  setUrl("/servers/view/?id=1&tab=files");
   vi.unstubAllGlobals();
 });
 
@@ -155,5 +157,75 @@ describe("ServerFilesTab", () => {
     });
     render(<ServerFilesTab server={s} />);
     expect(await screen.findByText(/may be running another command/)).toBeInTheDocument();
+  });
+
+  it("shows every entry once a folder of one has a new one", async () => {
+    const s = detail();
+    stubFetch({
+      [`GET /api/servers/${s.id}/files/roots`]: { status: 200, body: roots },
+      [`GET ${files(s.id, "/")}`]: [
+        { status: 200, body: listing("/", [["old", "folder"]]) },
+        { status: 200, body: listing("/", [["new", "folder"], ["old", "folder"]]) },
+      ],
+    });
+    render(<ServerFilesTab server={s} />);
+    await screen.findByRole("button", { name: "old/" });
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByRole("button", { name: "new/" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "old/" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+  });
+
+  it("names the account a folder is closed to, and does not promise another try", async () => {
+    const s = detail();
+    setUrl("/servers/view/?id=1&tab=files&path=%2Froot");
+    stubFetch({
+      [`GET /api/servers/${s.id}/files/roots`]: { status: 200, body: roots },
+      [`GET ${files(s.id, "/root")}`]: {
+        status: 403,
+        body: { error: "/root: Permission denied (os error 13)", code: "permission_denied" },
+      },
+    });
+    render(<ServerFilesTab server={s} />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The account monitorflow does not have the right");
+    expect(alert).not.toHaveTextContent(/role|Retrying automatically|os error/);
+  });
+
+  it("says in French that a path does not exist", async () => {
+    setActiveLocale("fr");
+    const s = detail();
+    setUrl("/servers/view/?id=1&tab=files&path=%2Fnope");
+    stubFetch({
+      [`GET /api/servers/${s.id}/files/roots`]: { status: 200, body: roots },
+      [`GET ${files(s.id, "/nope")}`]: {
+        status: 404,
+        body: { error: "/nope: No such file or directory (os error 2)", code: "not_found" },
+      },
+    });
+    render(<ServerFilesTab server={s} />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Ce chemin n’existe pas sur le serveur.");
+    expect(alert).not.toHaveTextContent(/No such file/);
+  });
+
+  it("keeps the folder in the address, and goes back to the last one with Back", async () => {
+    const s = detail();
+    setUrl("/servers/view/?id=1&tab=files&path=%2Fetc");
+    stubFetch({
+      [`GET /api/servers/${s.id}/files/roots`]: { status: 200, body: roots },
+      [`GET ${files(s.id, "/etc")}`]: { status: 200, body: listing("/etc", [["nginx", "folder"]]) },
+      [`GET ${files(s.id, "/etc/nginx")}`]: { status: 200, body: listing("/etc/nginx", [["nginx.conf", "file"]]) },
+    });
+    render(<ServerFilesTab server={s} />);
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select nginx" }));
+    await userEvent.click(screen.getByRole("button", { name: "nginx/" }));
+    expect(await screen.findByRole("button", { name: "nginx.conf" })).toBeInTheDocument();
+    expect(new URLSearchParams(window.location.search).get("path")).toBe("/etc/nginx");
+    expect(new URLSearchParams(window.location.search).get("tab")).toBe("files");
+    window.history.back();
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("path")).toBe("/etc"));
+    // Nothing stays chosen from before.
+    expect(await screen.findByRole("checkbox", { name: "Select nginx" })).not.toBeChecked();
   });
 });

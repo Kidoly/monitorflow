@@ -128,6 +128,20 @@ describe("sensorRows", () => {
     expect(row).toMatchObject({ title: "Disk used", status: "unknown", waiting: true, reason: "No data yet", error: null });
   });
 
+  it("says a check does not work, and why, rather than waiting for ever", () => {
+    const why = "systemctl show failed";
+    const [row] = sensorRows([nginx], new Map([[nginx, { series: [], reason: why, failing: true }]]), []);
+    expect(row).toMatchObject({ title: "nginx.service", status: "unknown", failing: true, waiting: false, reason: why });
+    // Its last value is still there, but no longer says it is fine.
+    const last = { instance: "nginx.service", points: [], last_value: 1, last_at: null, reason: null };
+    const [old] = sensorRows([nginx], new Map([[nginx, { series: [last], reason: why, failing: true }]]), []);
+    expect(old).toMatchObject({ status: "unknown", failing: true, reason: why, value: 1 });
+    // An open incident says more.
+    const open = incident({ metric: "monitorflow_systemd_active", instance: "nginx.service", severity: "critical" });
+    const [hurt] = sensorRows([nginx], new Map([[nginx, { series: [last], reason: why, failing: true }]]), [open]);
+    expect(hurt).toMatchObject({ status: "critical", failing: false });
+  });
+
   it("marks a late series unknown with the server's reason", () => {
     const [row] = sensorRows([disk], values([[disk, { "/": null }]]), []);
     expect(row).toMatchObject({ title: "Disk used /", status: "unknown", reason: "No data for 15 minutes", waiting: false });

@@ -151,6 +151,7 @@ Most of these are pages under **Settings**, at the bottom of the sidebar:
 
 - **Notifications**: get an email, a webhook call, or a Slack, Teams or Discord message when an alert opens, a command waits for approval, or an update or a backup fails.
 - **Alerts**: open a server and use its **Sensors** tab to change limits or add checks.
+- **Package repositories**, under Updates in the sidebar: add Docker, GitLab and other vendors' repositories in a few clicks, or your own. See [Adding a package repository](docs/guides/add-a-package-repository.md).
 - **Linux mirrors** and **Campaigns**, under Updates in the sidebar: copy the Debian, Ubuntu, Rocky Linux and AlmaLinux repositories to the central server, and update servers batch by batch. See [Installing the agent](docs/deploy-agent.md#pointing-a-server-at-the-mirrors).
 - **AI**: choose a provider (Anthropic, OpenAI or a compatible API, your Claude subscription, or a local model) so the AI can diagnose alerts and propose fixes you approve. See [Use your Claude subscription](docs/guides/use-your-claude-subscription.md).
 - **Backups**: one backup a day, the last 7 kept, and **Back up now**. See [Data and backups](docs/deploy-server.md#data-and-backups).
