@@ -4,11 +4,12 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { LoadState } from "@/components/LoadState";
+import { ButtonLink } from "@/components/ui/Button";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { FilterBar, NoMatches } from "@/components/ui/FilterBar";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Page } from "@/components/ui/Page";
-import { EmptyState, NoPermission, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
+import { Banner, EmptyState, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
 import { RowMenu, type RowMenuItem } from "@/components/ui/RowMenu";
 import { Label } from "@/components/ui/StatusLabel";
 import type { Tone } from "@/components/ui/tone";
@@ -16,9 +17,10 @@ import { t } from "@/i18n";
 import { type Me, type Mirror, type Repository, api, describeError } from "@/lib/api";
 import { administersCustomer, administersEverything, multiCustomer, useMe } from "@/lib/me";
 import { changesRepository, fingerprintText, sourceText } from "@/lib/repositories";
-import { mirrorHref } from "@/lib/routes";
+import { NEW_REPOSITORY_PATH, mirrorHref } from "@/lib/routes";
 import { usePolledData } from "@/lib/usePolledData";
 
+import { NoRepositories } from "./fields";
 import styles from "./Repositories.module.css";
 
 const RUN_TONES = { succeeded: "ok", running: "info", failed: "bad", never: "neutral" } satisfies Record<string, Tone>;
@@ -34,13 +36,7 @@ function MirrorState({ mirror }: { mirror: Mirror | undefined }) {
 /** `/repositories/`: whoever administers a customer; only global administrators change those of a mirror (ADR-0238). */
 export function RepositoryListPage() {
   const me = useMe();
-  if (!me || !administersCustomer(me)) {
-    return (
-      <NoPermission title={t("repositories.role.title")}>
-        {t(multiCustomer(me) ? "repositories.role.text" : "repositories.role.allSites")}
-      </NoPermission>
-    );
-  }
+  if (!me || !administersCustomer(me)) return <NoRepositories />;
   return <RepositoryList me={me} />;
 }
 
@@ -51,12 +47,20 @@ function RepositoryList({ me }: { me: Me }) {
   const showCustomers = multiCustomer(me);
   const customers = usePolledData(api.customers, { enabled: showCustomers }).data?.customers;
   const [removing, setRemoving] = useState<string | null>(null);
-  const search = (useSearchParams().get("q") ?? "").trim().toLowerCase();
+  const params = useSearchParams();
+  const search = (params.get("q") ?? "").trim().toLowerCase();
+  const added = data?.repositories.find((r) => r.id === params.get("added"));
+  const addButton = (
+    <ButtonLink variant="k" href={NEW_REPOSITORY_PATH}>
+      <span aria-hidden="true">+</span> {t("repositories.add")}
+    </ButtonLink>
+  );
 
   const header = (
     <PageHeader
       title={t("repositories.title")}
       meta={(updatedAt !== null || error !== null) && <RefreshLine updatedAt={updatedAt} stale={stale} />}
+      actions={data && data.repositories.length > 0 && addButton}
       sub={<p className={styles.sub}>{t("repositories.intro")}</p>}
     />
   );
@@ -123,8 +127,13 @@ function RepositoryList({ me }: { me: Me }) {
     <Page>
       {header}
       {stale && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
+      {added && (
+        <Banner tone="ok" role="status">
+          {t("repositories.added", { name: added.name })} {t("repositories.added.notYet")}
+        </Banner>
+      )}
       {data.repositories.length === 0 ? (
-        <EmptyState title={t("repositories.empty.title")}>{t("repositories.empty.text")}</EmptyState>
+        <EmptyState title={t("repositories.empty.title")} actions={addButton}>{t("repositories.empty.text")}</EmptyState>
       ) : (
         <>
           <FilterBar
