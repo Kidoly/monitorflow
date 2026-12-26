@@ -39,6 +39,12 @@ Templates fill the form for common vendors: Proxmox VE (without subscription and
 
 A repository is assigned to a site or a server, from the section "Additional repositories" of its Updates tab. A server gets the repositories of its site and its own. Its sources are then its distribution's mirrors when it uses them (`replace`, ADR-0074) plus its repositories, or its repositories alone next to its own sources (`add`). Each change sends every server concerned a `configure_sources`, or a `revert_sources` when nothing is left, through the backup and rollback of ADR-0032: a repository the post-check cannot reach puts the server back as it was. A server whose sources a campaign holds is skipped and told; its repositories are applied after the campaign. Campaigns pin mirrors only, a mirrored repository included; a direct repository has no snapshot to pin and is left out of a campaign's spec, so packages from it wait for the campaign's end.
 
+The central server compares what each server should have with what the last command that succeeded gave it, a digest of its repositories kept in the command (field 10 below). A loop on the leader (ADR-0089) looks every minute and queues what is missing, so every cause is covered in one place: an assignment, a changed repository, a renewed login, an agent updated to a version that takes direct repositories, a server moved to another site or customer, a campaign that ended. The API runs the same step at once for the servers a request concerns. A change that failed on the server is told with the server's own words and not sent again until something changes or a person asks; one that expired because the server was offline is sent again when it is back.
+
+Changes from other places keep the repositories: "use the mirrors", going back to its own sources, and the mirrors of the new release after a major upgrade. A major upgrade switches third-party repositories off, so those still assigned are sent again after it: assign the ones of the new release and remove the old ones.
+
+A server that cannot take a repository says why and gets the others: another package family, Windows, no package manager, an agent too old. Assigning such a repository to the server itself is refused with the reason; to its site, the other servers get it. A site and a server each have at most 16.
+
 ### Protocol
 
 Mirrored repositories need nothing new: they are mirrors, in `apt` and `dnf` of `ConfigureSources`. Direct ones are `ConfigureSources.direct` (field 8): URL, suite, components, architectures, their own key and optional credentials. Each direct repository trusts its own key only (`Signed-By` of its stanza, `gpgkey` of its file). Credentials go to files of mode 0600 owned by root: `/etc/apt/auth.conf.d/monitorflow-<slug>.conf` (`machine`, `login`, `password`), or two dnf variables in `/etc/dnf/vars` that the repository file names (`username=$monitorflow_…`). The dnf repository file itself stays readable: the agent is not root, and dnf leaves out a repository whose file it cannot read, so its updates would never be reported.
@@ -55,7 +61,7 @@ An agent that does not know field 8 would skip it and report success. The agent 
 
 ### Rights and audit
 
-Every creation, change, removal, assignment and unassignment is audited (`repository.create`, `repository.update`, `repository.delete`, `repository.assign`, `repository.unassign`), with the key's fingerprint and never the credentials. A repository is removed only when nothing is assigned to it. Every route is in `/api/v1`, in the "updates" area of API keys, and in the OpenAPI document.
+Every creation, change, removal, assignment and unassignment is audited (`repository.create`, `repository.update`, `repository.delete`, `repository.assign`, `repository.unassign`), with the key's fingerprint and never the credentials. A repository is removed only once it is assigned to no site and no server. Whoever reads a site reads its repositories; the customer's administrators change them. Every route is in `/api/v1`, in the "updates" area of API keys, and in the OpenAPI document.
 
 ### Discovery
 

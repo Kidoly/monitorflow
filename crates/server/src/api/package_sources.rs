@@ -13,9 +13,9 @@ use std::time::Duration;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use monitorflow_common::command::{self, CONFIGURE_SOURCES, REVERT_SOURCES};
+use monitorflow_common::command::{CONFIGURE_SOURCES, REVERT_SOURCES};
 use monitorflow_common::proto::v1::configure_sources::Mode;
-use monitorflow_common::proto::v1::{ConfigureSources, RevertSources};
+use monitorflow_common::proto::v1::ConfigureSources;
 use monitorflow_common::time::Timestamp;
 use prost::Message;
 use serde::Serialize;
@@ -32,14 +32,14 @@ use crate::commands::sources::{self, ArchiveKey, Selected, CURRENT};
 use crate::commands::update_source::UpdateSource;
 use crate::commands::State as CommandState;
 use crate::mirror::catalog::{self, Distribution};
-use crate::mirror::relays;
+use crate::repositories::apply::{self, Base, Change};
+use crate::repositories::assign;
 
 /// Time to live of these commands: a server offline for a night still
 /// takes them.
 const TTL: Duration = Duration::from_secs(24 * 3600);
 
 const NOT_ENABLED: &str = "Mirrors are not enabled on this server.";
-const NO_ADDRESS: &str = "The address of the mirrors isn't set. Set it on the Settings page.";
 
 /// Where a server's packages come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -69,6 +69,10 @@ pub struct SourcesStatus {
     pub mirrors: Vec<UsedMirror>,
     /// A change on its way to the server; `null` when none.
     pub changing_to: Option<Using>,
+    /// A change on its way that only adds or removes additional
+    /// repositories (ADR-0238): `using` stays, and nothing else can change
+    /// until it ends.
+    pub repositories_changing: bool,
     /// Why the last change failed, when none succeeded or started since.
     pub failed: Option<String>,
     /// A campaign has the sources for now.
@@ -105,7 +109,7 @@ impl SourcesStatus {
 
     /// Why the server's sources cannot change now.
     fn busy(&self) -> Option<String> {
-        if self.changing_to.is_some() {
+        if self.changing_to.is_some() || self.repositories_changing {
             Some("A change of package sources is on its way to this server.".into())
         } else if self.campaign {
             Some("An update campaign has this server's package sources for now.".into())
@@ -187,24 +191,47 @@ const HOST_COLUMNS: &str =
 
 /// The last source commands of a server, one for each outcome.
 #[derive(Debug, Default)]
-struct History {
-    open: Option<Row>,
-    done: Option<Row>,
-    failed: Option<Row>,
+pub(crate) struct History {
+    pub open: Option<Row>,
+    pub done: Option<Row>,
+    pub failed: Option<Row>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
-struct Row {
+pub(crate) struct Row {
     server_id: Uuid,
     outcome: String,
-    kind: String,
+    pub kind: String,
     payload: Vec<u8>,
-    state: CommandState,
-    error: Option<String>,
-    at: Timestamp,
+    pub state: CommandState,
+    pub error: Option<String>,
+    pub at: Timestamp,
 }
 
-async fn histories(
+impl Row {
+    #[cfg(test)]
+    pub fn of(kind: &str, payload: Vec<u8>, state: CommandState, at: Timestamp) -> Self {
+        Self {
+            server_id: Uuid::nil(),
+            outcome: String::new(),
+            kind: kind.into(),
+            payload,
+            state,
+            error: None,
+            at,
+        }
+    }
+
+    /// What it sends; nothing for a revert.
+    pub fn spec(&self) -> ConfigureSources {
+        match self.kind.as_str() {
+            CONFIGURE_SOURCES => ConfigureSources::decode(&*self.payload).unwrap_or_default(),
+            _ => ConfigureSources::default(),
+        }
+    }
+}
+
+pub(crate) async fn histories(
     pool: impl sqlx::PgExecutor<'_>,
     servers: &[Uuid],
 ) -> Result<HashMap<Uuid, History>, sqlx::Error> {
@@ -236,14 +263,19 @@ async fn histories(
 }
 
 /// Servers whose sources an unfinished campaign has changed and not yet
-/// restored.
-async fn in_campaigns(pool: &PgPool, servers: &[Uuid]) -> Result<HashSet<Uuid>, sqlx::Error> {
+/// restored, or that it is taking to a new release.
+pub(crate) async fn in_campaigns(
+    pool: &PgPool,
+    servers: &[Uuid],
+) -> Result<HashSet<Uuid>, sqlx::Error> {
     let rows: Vec<Uuid> = sqlx::query_scalar(
         "SELECT t.server_id FROM campaign_targets t
          JOIN campaigns c ON c.id = t.campaign_id
-         WHERE t.server_id = ANY($1) AND t.sources_command_id IS NOT NULL
-           AND t.restore_command_id IS NULL
-           AND c.state NOT IN ('stopped', 'completed', 'failed')",
+         WHERE t.server_id = ANY($1)
+           AND c.state NOT IN ('stopped', 'completed', 'failed')
+           AND ((t.sources_command_id IS NOT NULL AND t.restore_command_id IS NULL)
+                OR (c.major_upgrade IS NOT NULL AND t.command_id IS NOT NULL
+                    AND t.upgraded_at IS NULL AND t.error IS NULL))",
     )
     .bind(servers)
     .fetch_all(pool)
@@ -251,50 +283,76 @@ async fn in_campaigns(pool: &PgPool, servers: &[Uuid]) -> Result<HashSet<Uuid>, 
     Ok(rows.into_iter().collect())
 }
 
+/// The mirrors `spec` points a server at for its distribution: the
+/// repositories assigned to it are not among them (ADR-0238).
 fn repositories(spec: &ConfigureSources) -> Vec<UsedMirror> {
-    let apt = spec.apt.iter().map(|r| (&r.mirror, &r.snapshot));
-    let dnf = spec.dnf.iter().map(|r| (&r.mirror, &r.snapshot));
-    apt.chain(dnf)
-        .map(|(name, snapshot)| UsedMirror {
-            name: name.clone(),
-            snapshot: snapshot.clone(),
-        })
+    apply::base_entries(spec)
+        .map(|(name, snapshot)| UsedMirror { name, snapshot })
         .collect()
 }
 
-/// `(using, mirrors, changing_to, failed)` from a server's commands.
-fn stand(history: &History) -> (Using, Vec<UsedMirror>, Option<Using>, Option<String>) {
-    let (using, mirrors) = match &history.done {
-        Some(row) if row.kind == command::CONFIGURE_SOURCES => (
-            Using::Mirror,
-            ConfigureSources::decode(&*row.payload)
-                .map(|spec| repositories(&spec))
-                .unwrap_or_default(),
-        ),
-        _ => (Using::Own, Vec::new()),
+/// What a server uses once `row` succeeded, and with which mirrors.
+fn left_by(row: &Row) -> (Using, Vec<UsedMirror>) {
+    let spec = row.spec();
+    let mirrors = repositories(&spec);
+    // A payload that does not read, or names nothing, still configured
+    // mirrors: only assigned repositories come alone.
+    let alone = !spec.repositories_revision.is_empty() && mirrors.is_empty();
+    if row.kind == CONFIGURE_SOURCES && !alone {
+        (Using::Mirror, mirrors)
+    } else {
+        (Using::Own, Vec::new())
+    }
+}
+
+/// Where a server's sources stand, from its commands.
+#[derive(Debug, PartialEq, Eq)]
+struct Stand {
+    using: Using,
+    mirrors: Vec<UsedMirror>,
+    changing_to: Option<Using>,
+    /// A change on its way that only touches its additional repositories.
+    repositories_changing: bool,
+    failed: Option<String>,
+}
+
+fn stand(history: &History) -> Stand {
+    let done = history.done.as_ref();
+    let (using, mirrors) = done.map_or((Using::Own, Vec::new()), left_by);
+    // The page of additional repositories tells about those (ADR-0238).
+    let repositories_only = |row: &Row| {
+        left_by(row) == (using, mirrors.clone())
+            && [Some(row), done]
+                .into_iter()
+                .flatten()
+                .any(|row| !row.spec().repositories_revision.is_empty())
     };
-    let changing_to = history.open.as_ref().map(|row| {
-        if row.kind == command::CONFIGURE_SOURCES {
-            Using::Mirror
-        } else {
-            Using::Own
-        }
-    });
+    let open = history.open.as_ref();
+    let changing_to = open
+        .filter(|row| !repositories_only(row))
+        .map(|row| left_by(row).0);
     let failed = history
         .failed
         .as_ref()
-        .filter(|_| changing_to.is_none())
-        .filter(|row| history.done.as_ref().is_none_or(|done| done.at < row.at))
+        .filter(|_| open.is_none())
+        .filter(|row| done.is_none_or(|done| done.at < row.at))
+        .filter(|row| !repositories_only(row))
         .map(|row| {
             row.error
                 .clone()
                 .unwrap_or_else(|| format!("The last change {}.", row.state.as_str()))
         });
-    (using, mirrors, changing_to, failed)
+    Stand {
+        using,
+        changing_to,
+        repositories_changing: open.is_some() && changing_to.is_none(),
+        failed,
+        mirrors,
+    }
 }
 
 /// What the mirrors of this install hold for one distribution.
-enum Ready {
+pub(crate) enum Ready {
     Yes(Vec<Selected>),
     No {
         code: &'static str,
@@ -306,7 +364,10 @@ enum Ready {
 /// Why a server cannot use a mirror: a code and its sentence.
 type Problem = (&'static str, String);
 
-async fn ready(pool: &PgPool, distribution: &Distribution) -> Result<Ready, sqlx::Error> {
+pub(crate) async fn ready(
+    pool: &PgPool,
+    distribution: &Distribution,
+) -> Result<Ready, sqlx::Error> {
     let mut selected = Vec::new();
     let mut waiting = false;
     for name in distribution.mirror_names() {
@@ -340,8 +401,8 @@ async fn ready(pool: &PgPool, distribution: &Distribution) -> Result<Ready, sqlx
     })
 }
 
-/// The servers among `servers` whose packages come from the mirrors now
-/// (ADR-0074), for the mirror check of a major upgrade (ADR-0182).
+/// The servers among `servers` whose distribution comes from the mirrors
+/// now (ADR-0074), for the mirror check of a major upgrade (ADR-0182).
 pub(crate) async fn using_mirror(
     pool: impl sqlx::PgExecutor<'_>,
     servers: &[Uuid],
@@ -349,7 +410,27 @@ pub(crate) async fn using_mirror(
     Ok(histories(pool, servers)
         .await?
         .into_iter()
-        .filter(|(_, history)| stand(history).0 == Using::Mirror)
+        .filter(|(_, history)| stand(history).using == Using::Mirror)
+        .map(|(id, _)| id)
+        .collect())
+}
+
+/// The servers among `servers` with an entry of any mirror now, an
+/// assigned repository's included: a major upgrade by the distribution's
+/// own tool puts their sources back first (ADR-0182).
+pub(crate) async fn on_any_mirror(
+    pool: impl sqlx::PgExecutor<'_>,
+    servers: &[Uuid],
+) -> Result<HashSet<Uuid>, sqlx::Error> {
+    Ok(histories(pool, servers)
+        .await?
+        .into_iter()
+        .filter(|(_, history)| {
+            history.done.as_ref().is_some_and(|row| {
+                let spec = row.spec();
+                left_by(row).0 == Using::Mirror || !(spec.apt.is_empty() && spec.dnf.is_empty())
+            })
+        })
         .map(|(id, _)| id)
         .collect())
 }
@@ -366,36 +447,40 @@ pub(crate) async fn mirror_problem(pool: &PgPool, id: &str) -> Result<Option<Str
     })
 }
 
-/// The `configure_sources` payload pointing a server of `os_family` on
-/// `os_version` at the mirrors of that release, as `use-mirror` builds
-/// it: after a major upgrade, the mirrors of the new release (ADR-0182).
-/// `Ok(Err(why))` when the mirrors do not carry it.
-pub(crate) async fn mirror_spec(
+/// The command giving `server`, now on `os_version`, the mirrors of that
+/// release and its repositories: after a major upgrade (ADR-0182). One
+/// whose distribution came from its own sources before keeps them.
+/// `Ok(Err(why))` when the mirrors do not carry the release.
+pub(crate) async fn after_upgrade(
     pool: &PgPool,
     public_url: Option<&str>,
     key: &ArchiveKey,
     server: Uuid,
-    os_family: &str,
     os_version: &str,
-) -> Result<Result<Vec<u8>, String>, sqlx::Error> {
-    let Some(distribution) = catalog::for_os_version(os_version) else {
-        return Ok(Err(format!("MonitorFlow has no mirror for {os_version}.")));
+) -> Result<Result<Change, String>, sqlx::Error> {
+    let Some(wanted) = assign::wanted(pool, &[server]).await?.pop() else {
+        return Ok(Err("the server is revoked".into()));
     };
-    let selected = match ready(pool, distribution).await? {
-        Ready::Yes(selected) => selected,
-        Ready::No { problem, .. } => return Ok(Err(problem)),
+    let base = if apply::permanent(pool, server).await?.is_none() {
+        None
+    } else {
+        let Some(distribution) = catalog::for_os_version(os_version) else {
+            return Ok(Err(format!("MonitorFlow has no mirror for {os_version}.")));
+        };
+        match ready(pool, distribution).await? {
+            Ready::Yes(selected) => Some(Base {
+                selected,
+                mode: Mode::Replace,
+            }),
+            Ready::No { problem, .. } => return Ok(Err(problem)),
+        }
     };
-    let relay = relays::for_server(&mut *pool.acquire().await?, server).await?;
-    let Some(base) = sources::base_url(public_url, relay.as_ref(), &selected) else {
-        return Ok(Err(NO_ADDRESS.into()));
-    };
-    Ok(sources::build(&base, Mode::Replace, os_family, &selected, key).map(|s| s.encode_to_vec()))
+    apply::compose(pool, public_url, Some(key), &wanted, base).await
 }
 
 /// Sorts out servers and caches what each distribution holds.
 struct Fit<'a> {
     state: &'a ApiState,
-    public_url: Option<String>,
     ready: HashMap<&'static str, Ready>,
 }
 
@@ -403,7 +488,6 @@ impl<'a> Fit<'a> {
     fn new(state: &'a ApiState) -> Self {
         Self {
             state,
-            public_url: state.settings.live.mirror_public_url(),
             ready: HashMap::new(),
         }
     }
@@ -468,15 +552,19 @@ impl<'a> Fit<'a> {
         let campaigns = in_campaigns(&self.state.pool, &ids).await?;
         let mut statuses = Vec::with_capacity(hosts.len());
         for host in hosts {
-            let (using, mirrors, changing_to, failed) = histories
-                .get(&host.id)
-                .map(stand)
-                .unwrap_or_else(|| (Using::Own, Vec::new(), None, None));
+            let Stand {
+                using,
+                mirrors,
+                changing_to,
+                repositories_changing,
+                failed,
+            } = stand(histories.get(&host.id).unwrap_or(&History::default()));
             let (distribution, problem, add_mirror) = self.of(host).await?;
             statuses.push(SourcesStatus {
                 using,
                 mirrors,
                 changing_to,
+                repositories_changing,
                 failed,
                 campaign: campaigns.contains(&host.id),
                 distribution,
@@ -493,20 +581,50 @@ impl<'a> Fit<'a> {
         Ok(statuses)
     }
 
-    /// The `configure_sources` payload for `host`, which [`Self::of`] found
-    /// ready. Replaces its sources: a mirror next to the Internet would not
-    /// be used, and only this works on a site without Internet.
-    async fn payload(&self, host: &Host, key: &ArchiveKey) -> Result<Vec<u8>, ApiError> {
+    /// The command pointing `host`, which [`Self::of`] found ready, at
+    /// the mirrors, its repositories with them. Replaces its sources: a
+    /// mirror next to the Internet would not be used, and only this works
+    /// on a site without Internet.
+    async fn change(&self, host: &Host, key: &ArchiveKey) -> Result<Change, ApiError> {
         let selected = self
             .selected(host)
             .ok_or_else(|| ApiError::Conflict(NOT_ENABLED.into()))?;
-        let relay = relays::for_server(&mut *self.state.pool.acquire().await?, host.id).await?;
-        let base = sources::base_url(self.public_url.as_deref(), relay.as_ref(), selected)
-            .ok_or_else(|| ApiError::Conflict(NO_ADDRESS.into()))?;
-        let spec = sources::build(&base, Mode::Replace, &host.os_family, selected, key)
-            .map_err(ApiError::Invalid)?;
-        Ok(spec.encode_to_vec())
+        let base = Base {
+            selected: selected.to_vec(),
+            mode: Mode::Replace,
+        };
+        command_for(self.state, host.id, Some(base), Some(key)).await
     }
+}
+
+/// The command leaving `server` with `base` and the repositories assigned
+/// to it (ADR-0238). The mirrors' key is read when it needs one and `key`
+/// is not given.
+pub(super) async fn command_for(
+    state: &ApiState,
+    server: Uuid,
+    base: Option<Base>,
+    key: Option<&ArchiveKey>,
+) -> Result<Change, ApiError> {
+    let wanted = assign::wanted(&state.pool, &[server])
+        .await?
+        .pop()
+        .ok_or_else(|| ApiError::Conflict("the server is revoked".into()))?;
+    let read = match (&state.mirrors, key) {
+        (Some(mirrors), None) if apply::needs_key(&wanted, base.as_ref()) => {
+            Some(signing_key(mirrors).await?)
+        }
+        _ => None,
+    };
+    apply::compose(
+        &state.pool,
+        state.settings.live.mirror_public_url().as_deref(),
+        key.or(read.as_ref()),
+        &wanted,
+        base,
+    )
+    .await?
+    .map_err(ApiError::Conflict)
 }
 
 async fn find_host(state: &ApiState, id: Uuid) -> Result<Option<Host>, sqlx::Error> {
@@ -555,16 +673,8 @@ pub async fn use_mirror(
         .as_ref()
         .ok_or_else(|| ApiError::Conflict(NOT_ENABLED.into()))?;
     let key = signing_key(mirrors).await?;
-    let payload = fit.payload(&hosts[0], &key).await?;
-    queue(
-        &state,
-        &user,
-        &target,
-        command::CONFIGURE_SOURCES,
-        payload,
-        TTL,
-    )
-    .await
+    let (kind, payload) = fit.change(&hosts[0], &key).await?;
+    queue(&state, &user, &target, kind, payload, TTL).await
 }
 
 async fn site_hosts(state: &ApiState, site: Uuid) -> Result<Vec<Host>, sqlx::Error> {
@@ -661,17 +771,10 @@ pub async fn site_use_mirror(
                 key = Some(signing_key(mirrors).await?);
             }
             let key = key.as_ref().expect("set above");
-            let payload = fit.payload(host, key).await?;
-            queue(
-                &state,
-                &user,
-                &host.target(),
-                command::CONFIGURE_SOURCES,
-                payload,
-                TTL,
-            )
-            .await
-            .map(drop)
+            let (kind, payload) = fit.change(host, key).await?;
+            queue(&state, &user, &host.target(), kind, payload, TTL)
+                .await
+                .map(drop)
         }
         .await;
         sort_out(&mut change, host, result)?;
@@ -680,7 +783,8 @@ pub async fn site_use_mirror(
 }
 
 /// `DELETE /api/sites/{id}/sources`: puts back the own sources of every
-/// server of the site that uses a mirror.
+/// server of the site that uses a mirror, with the repositories assigned
+/// to it.
 pub async fn site_back(
     State(state): State<ApiState>,
     user: CurrentUser,
@@ -697,19 +801,16 @@ pub async fn site_back(
         if status.using != Using::Mirror {
             continue;
         }
-        let result = match status.busy() {
-            Some(busy) => Err(ApiError::Conflict(busy)),
-            None => queue(
-                &state,
-                &user,
-                &host.target(),
-                command::REVERT_SOURCES,
-                RevertSources {}.encode_to_vec(),
-                TTL,
-            )
-            .await
-            .map(drop),
-        };
+        let result = async {
+            if let Some(busy) = status.busy() {
+                return Err(ApiError::Conflict(busy));
+            }
+            let (kind, payload) = command_for(&state, host.id, None, None).await?;
+            queue(&state, &user, &host.target(), kind, payload, TTL)
+                .await
+                .map(drop)
+        }
+        .await;
         sort_out(&mut change, host, result)?;
     }
     Ok(Json(change))
@@ -730,22 +831,15 @@ mod tests {
             }],
             ..ConfigureSources::default()
         };
-        Row {
-            server_id: Uuid::nil(),
-            outcome: String::new(),
-            kind: kind.into(),
-            payload: spec.encode_to_vec(),
-            state,
-            error: None,
-            at: Timestamp::from_second(at).unwrap(),
-        }
+        let at = Timestamp::from_second(at).unwrap();
+        Row::of(kind, spec.encode_to_vec(), state, at)
     }
 
     #[test]
     fn a_server_never_changed_uses_its_own_sources() {
-        let (using, mirrors, changing, failed) = stand(&History::default());
-        assert_eq!(using, Using::Own);
-        assert!(mirrors.is_empty() && changing.is_none() && failed.is_none());
+        let own = stand(&History::default());
+        assert_eq!(own.using, Using::Own);
+        assert!(own.mirrors.is_empty() && own.changing_to.is_none() && own.failed.is_none());
     }
 
     #[test]
@@ -754,16 +848,16 @@ mod tests {
             done: Some(row(CONFIGURE_SOURCES, CommandState::Succeeded, 10)),
             ..History::default()
         };
-        let (using, mirrors, _, _) = stand(&history);
-        assert_eq!(using, Using::Mirror);
-        assert_eq!(mirrors[0].name, "debian-12");
+        let now = stand(&history);
+        assert_eq!(now.using, Using::Mirror);
+        assert_eq!(now.mirrors[0].name, "debian-12");
 
         history.open = Some(row(REVERT_SOURCES, CommandState::Queued, 20));
-        assert_eq!(stand(&history).2, Some(Using::Own));
+        assert_eq!(stand(&history).changing_to, Some(Using::Own));
 
         history.done = Some(row(REVERT_SOURCES, CommandState::Succeeded, 30));
         history.open = None;
-        assert_eq!(stand(&history).0, Using::Own);
+        assert_eq!(stand(&history).using, Using::Own);
     }
 
     #[test]
@@ -775,19 +869,63 @@ mod tests {
             done: None,
             open: None,
         };
-        assert_eq!(stand(&history).3.as_deref(), Some("apt-get update failed"));
+        assert_eq!(
+            stand(&history).failed.as_deref(),
+            Some("apt-get update failed")
+        );
         history.done = Some(row(REVERT_SOURCES, CommandState::Succeeded, 20));
-        assert_eq!(stand(&history).3, None);
+        assert_eq!(stand(&history).failed, None);
         history.done = Some(row(REVERT_SOURCES, CommandState::Succeeded, 5));
         history.open = Some(row(CONFIGURE_SOURCES, CommandState::Sent, 30));
-        assert_eq!(stand(&history).3, None);
+        assert_eq!(stand(&history).failed, None);
 
         history.open = None;
         history.failed = Some(row(CONFIGURE_SOURCES, CommandState::Expired, 10));
         assert_eq!(
-            stand(&history).3.as_deref(),
+            stand(&history).failed.as_deref(),
             Some("The last change expired.")
         );
+    }
+
+    /// A `configure_sources` with an assigned repository, next to the
+    /// mirrors with `mirrors`.
+    fn with_repository(mirrors: bool, state: CommandState, at: i64) -> Row {
+        let mut row = row(CONFIGURE_SOURCES, state, at);
+        let mut spec = row.spec();
+        if !mirrors {
+            spec.apt.clear();
+        }
+        spec.repositories_revision = "r1".into();
+        row.payload = spec.encode_to_vec();
+        row
+    }
+
+    #[test]
+    fn additional_repositories_do_not_change_what_a_server_uses() {
+        let mut history = History {
+            open: Some(with_repository(false, CommandState::Sent, 10)),
+            ..History::default()
+        };
+        let now = stand(&history);
+        assert_eq!((now.using, now.changing_to), (Using::Own, None));
+        assert!(now.repositories_changing);
+
+        // Added next to the server's own sources, then failing to go.
+        history.done = history.open.take();
+        history.failed = Some(row(REVERT_SOURCES, CommandState::Failed, 20));
+        let now = stand(&history);
+        assert_eq!((now.using, now.failed), (Using::Own, None));
+
+        // The mirrors with a repository: a change of mirrors is one still.
+        history.open = Some(with_repository(true, CommandState::Queued, 30));
+        assert_eq!(stand(&history).changing_to, Some(Using::Mirror));
+        history.done = history.open.take();
+        let now = stand(&history);
+        assert_eq!((now.using, now.mirrors.len()), (Using::Mirror, 1));
+        history.failed = Some(row(CONFIGURE_SOURCES, CommandState::Failed, 40));
+        assert_eq!(stand(&history).failed, None, "removing the repository");
+        history.failed = Some(row(REVERT_SOURCES, CommandState::Failed, 40));
+        assert!(stand(&history).failed.is_some(), "leaving the mirrors");
     }
 
     #[test]
@@ -796,6 +934,7 @@ mod tests {
             using: Using::Own,
             mirrors: Vec::new(),
             changing_to: None,
+            repositories_changing: false,
             failed: None,
             campaign: false,
             distribution: Some("Debian 12 (bookworm)"),

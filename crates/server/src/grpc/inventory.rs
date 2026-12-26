@@ -130,6 +130,8 @@ impl Inventory for DbInventory {
                     hello.hello.applies_exclusions,
                 );
                 crate::exclusions::store_hello(&mut *tx, id, applies).await?;
+                let direct = hello.hello.direct_repositories;
+                crate::repositories::assign::store_hello(&mut *tx, id, direct).await?;
                 site
             }
         };

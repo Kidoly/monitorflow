@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::{CommandRow, Outcome, State};
 use crate::api::audit::{self, Event};
+use crate::repositories::apply;
 
 const COLUMNS: &str = "c.id, c.server_id, c.kind, c.payload, c.state, c.issued_at, c.expires_at,
      c.sent_at, c.started_at, c.finished_at, c.exit_code, c.stdout, c.stderr, c.error,
@@ -59,8 +60,9 @@ impl CommandStore {
     ) -> Result<CommandRow, sqlx::Error> {
         // SQL-safe: interpolates only the constant COLUMNS.
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO commands AS c (server_id, kind, payload, expires_at, requested_by, campaign_id)
-             VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5, $6)
+            "INSERT INTO commands AS c (server_id, kind, payload, expires_at, requested_by, campaign_id,
+                 repositories_revision)
+             VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5, $6, $7)
              RETURNING {COLUMNS}"
         )))
         .bind(new.server_id)
@@ -69,6 +71,7 @@ impl CommandStore {
         .bind(new.ttl.as_secs_f64())
         .bind(new.requested_by)
         .bind(new.campaign_id)
+        .bind(apply::revision_of(&new.kind, &new.payload))
         .fetch_one(db)
         .await
     }

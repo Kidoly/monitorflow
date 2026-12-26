@@ -38,6 +38,7 @@ use crate::commands::{CommandStore, NewCommand, State};
 use crate::live_settings::Live;
 use crate::mirror::{relays, store, Family, Layout, Mirrors};
 use crate::remediation::snapshot::local;
+use crate::repositories::apply;
 
 /// Time to live of a restore: the longest a command may have, as putting
 /// a server back is never wrong, even late.
@@ -352,7 +353,8 @@ pub(super) async fn restore(
 /// The command putting `server`'s sources back as they were before any
 /// campaign: its last source command that succeeded outside campaigns,
 /// or a revert when that was a revert or there was none. A payload made
-/// before ADR-0228 gets the addresses its mirrors stand in for.
+/// before ADR-0228 gets the addresses its mirrors stand in for, and one
+/// with a repository no longer assigned loses it (ADR-0238).
 pub(super) async fn previous(
     conn: &mut PgConnection,
     server: Uuid,
@@ -371,7 +373,9 @@ pub(super) async fn previous(
     .await?;
     Ok(match last {
         Some((kind, payload)) if kind == CONFIGURE_SOURCES => {
-            (kind, sources::with_replaces(conn, payload).await?)
+            let payload = sources::with_replaces(&mut *conn, payload).await?;
+            let (kind, payload) = apply::still_assigned(conn, server, payload).await?;
+            (kind.into(), payload)
         }
         _ => (REVERT_SOURCES.into(), RevertSources {}.encode_to_vec()),
     })

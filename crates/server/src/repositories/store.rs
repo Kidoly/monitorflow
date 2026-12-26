@@ -335,6 +335,18 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Repository>
     .await
 }
 
+/// The repositories `ids`, by name.
+pub async fn by_ids(db: impl PgExecutor<'_>, ids: &[Uuid]) -> Result<Vec<Repository>, sqlx::Error> {
+    // SQL-safe: interpolates only the constant COLUMNS.
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM package_repositories WHERE id = ANY($1)
+         ORDER BY lower(name), slug, id"
+    )))
+    .bind(ids)
+    .fetch_all(db)
+    .await
+}
+
 /// The shared repositories and those of the customers in `customers`
 /// (all of them with `all`), narrowed to the shared ones and those of
 /// `customer` when set; by name.

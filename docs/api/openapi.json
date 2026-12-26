@@ -73475,7 +73475,7 @@
             "description": "`apply_updates`, `self_update`, `configure_sources`,\n`revert_sources`, `shell` (AI remediation), `ai_commands`, or\n`take_snapshot` and `delete_snapshot` (local snapshots before AI\nchanges), or `major_upgrade` (from a major upgrade campaign)."
           },
           "parameters": {
-            "description": "What it asks, as JSON, by kind: `{\"packages\", \"security_only\",\n\"allow_reboot\", \"include_os\", \"third_party\", \"classifications\",\n\"hold\", \"exclude\": [{\"manager\", \"pattern\"}]}` for `apply_updates`\n(`exclude` is what the agent leaves alone: `apt`, `dnf`, `flatpak`\nor `snap`, ADR-0237), `{\"action\", \"manager\", \"packages\":\n[{\"id\", \"source\"}], \"allow_reboot\"}` for `software`, `{\"version\", \"base_urls\",\n\"allow_downgrade\", \"health_timeout_seconds\"}` for `self_update`,\n`{\"mirror_base_url\", \"family\", \"mode\", \"repositories\",\n\"key_fingerprints\", \"replaces\"}` for `configure_sources` (`replaces`:\nin `replace` mode, the addresses whose entries the server switches\noff, ADR-0228), `{}` for\n`revert_sources`, `{\"command\", \"timeout_seconds\"}` for `shell`,\n`{\"on\"}` for `ai_commands`, `{\"action\", \"command\"}` for\n`root_action` (ADR-0181), `{\"from\", \"to\", \"impact\"}` for\n`major_upgrade` (ADR-0182); `null` for a kind this version does not\nknow."
+            "description": "What it asks, as JSON, by kind: `{\"packages\", \"security_only\",\n\"allow_reboot\", \"include_os\", \"third_party\", \"classifications\",\n\"hold\", \"exclude\": [{\"manager\", \"pattern\"}]}` for `apply_updates`\n(`exclude` is what the agent leaves alone: `apt`, `dnf`, `flatpak`\nor `snap`, ADR-0237), `{\"action\", \"manager\", \"packages\":\n[{\"id\", \"source\"}], \"allow_reboot\"}` for `software`, `{\"version\", \"base_urls\",\n\"allow_downgrade\", \"health_timeout_seconds\"}` for `self_update`,\n`{\"mirror_base_url\", \"family\", \"mode\", \"repositories\",\n\"key_fingerprints\", \"replaces\", \"direct\"}` for `configure_sources`\n(`replaces`: in `replace` mode, the addresses whose entries the\nserver switches off, ADR-0228; `direct`: repositories the server\ndownloads from itself, each `{\"repository_id\", \"name\", \"url\",\n\"suite\", \"components\", \"key_fingerprint\", \"credentials\"}`, the last\nsaying only whether it has a login, ADR-0238), `{}` for\n`revert_sources`, `{\"command\", \"timeout_seconds\"}` for `shell`,\n`{\"on\"}` for `ai_commands`, `{\"action\", \"command\"}` for\n`root_action` (ADR-0181), `{\"from\", \"to\", \"impact\"}` for\n`major_upgrade` (ADR-0182); `null` for a kind this version does not\nknow."
           },
           "requested_by": {
             "type": [
@@ -93545,6 +93545,7 @@
         "required": [
           "using",
           "mirrors",
+          "repositories_changing",
           "campaign",
           "add_mirror"
         ],
@@ -93602,6 +93603,10 @@
               "null"
             ],
             "description": "[`Self::problem`] as a code, for a client to word in its own\nlanguage: `no_package_updates`, `windows`, `no_distribution`,\n`no_catalog`, `not_enabled`, `no_mirror` or `copying`. Its values\nare [`Self::distribution`] and the server's OS version."
+          },
+          "repositories_changing": {
+            "type": "boolean",
+            "description": "A change on its way that only adds or removes additional\nrepositories (ADR-0238): `using` stays, and nothing else can change\nuntil it ends."
           },
           "using": {
             "$ref": "#/components/schemas/SourcesUsing",
