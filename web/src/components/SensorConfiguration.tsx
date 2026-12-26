@@ -16,16 +16,19 @@ import {
   type FormErrors,
   type Shape,
   type ThresholdForm,
+  describeThreshold,
   formOf,
   shapeFor,
   shapeOf,
   thresholdRequest,
+  watchedTarget,
 } from "@/lib/alerts";
 import { formatSeconds } from "@/lib/format";
 import { type RuleErrors, type RuleForm, describeRule, formOfRule, kindOf, requestOf, ruleRequest } from "@/lib/rules";
 import type { RuleKind } from "@/lib/api";
 import { defaultTimeoutMs, every } from "@/lib/intervals";
 import { METRIC_PREFIX } from "@/lib/metrics";
+import { primaryMetric } from "@/lib/sensors";
 import { WAZUH_READ_MS } from "@/lib/wazuh";
 import {
   type ApplyTo,
@@ -41,6 +44,7 @@ import {
   ruleLabel,
   ruleLevel,
   ruleOf,
+  rowRule,
   saveRule,
   thresholdLevel,
   timingLevel,
@@ -108,6 +112,8 @@ export function SensorConfiguration({
   }, [startEditing]);
   const { server, config, thresholds } = data;
   const rule = thresholds ? ruleOf(thresholds, metric, instance) : undefined;
+  // A disk is shown by how busy it is and alerts on its wait: say so, not that it never alerts.
+  const other = !rule && sensor && thresholds && metric === primaryMetric(sensor).metric ? rowRule(config?.sensors ?? [], thresholds, sensor, metric, instance) : undefined;
   const richer = thresholds ? richerOf(thresholds, metric, instance) : [];
   const sensors = config?.sensors ?? [];
   const shape = rule ? shapeFor(sensors, rule) : shapeOf(sensors, metric, instance || null);
@@ -132,7 +138,7 @@ export function SensorConfiguration({
         facts={[
           ...(!sensor && metric.startsWith(`${METRIC_PREFIX}wazuh_`)
             ? wazuhFacts(rule, shape, format, data.thresholds === null)
-            : facts(data, sensor, instance, rule, shape, format)),
+            : facts(data, sensor, instance, rule, shape, format, other && describeThreshold(shapeFor(sensors, other), other))),
           ...richer
             .filter((r) => r.enabled)
             .map((r) => ({ label: t("rules.sensor.also"), value: describeRule(shapeOf(sensors, metric, r.instance), r) })),
@@ -172,8 +178,12 @@ function facts(
   rule: EffectiveThreshold | undefined,
   shape: Shape,
   format: (v: number) => string,
+  /** The sensor's alert on another of its metrics, in a sentence. */
+  other?: string,
 ): Fact[] {
-  const watches = instance || sensor?.instance;
+  const target = sensor ? watchedTarget(sensor) : "";
+  // A probe's instance is where it runs from (ADR-0148), a port's own says no more than its parameters.
+  const watches = (sensor?.probe || sensor?.kind === "port") && target ? target : instance || sensor?.instance || target;
   return [
     { label: t("sensors.config.kind"), value: sensor?.kind ?? t("sensors.config.unknown") },
     { label: t("sensors.config.watches"), value: watches || missingText(sensor ? "none" : "unknown"), mono: Boolean(watches) },
@@ -186,7 +196,7 @@ function facts(
           : formatSeconds(sensor.timeout_ms / 1000)
         : missingText("unknown"),
     },
-    ...alertFacts(rule, shape, format, data.thresholds === null, sensor?.interval_ms),
+    ...(other ? [{ label: t("sensors.config.alert"), value: other }] : alertFacts(rule, shape, format, data.thresholds === null, sensor?.interval_ms)),
     ...(sensor && Object.keys(sensor.params).length > 0
       ? [{ label: t("sensors.config.parameters"), value: Object.entries(sensor.params).map(([k, v]) => `${k}=${v}`).join(" "), mono: true }]
       : []),

@@ -117,19 +117,6 @@
   font-size: 13px;
 }
 
-.serverList {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-}
-
-.serverList label {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  font-weight: 400;
-}
-
 /* The grey sentence under a page's title. */
 .intro {
   margin: -6px 0 0;

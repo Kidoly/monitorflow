@@ -435,6 +435,33 @@ db_tests! {
         assert_eq!(releases, json!({"versions": ["0.3.0"], "latest": "0.3.0"}));
     }
 
+    #[sqlx::test]
+    async fn devices_take_no_command(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let admin = h.login("admin", Role::Administrator, GrantScope::Customer(h.customer)).await;
+        let device: Uuid = sqlx::query_scalar(
+            "INSERT INTO servers (peer_id, site_id, hostname, os_family, kind, address, package_updates)
+             VALUES ('sw-01', $1, 'sw-01', 'device', 'device', '192.0.2.10', false) RETURNING id")
+            .bind(h.site).fetch_one(&pool).await.unwrap();
+        for command in [
+            json!({"kind": "self_update", "version": "0.3.0"}),
+            json!({"kind": "apply_updates"}),
+        ] {
+            let (status, body) = h.send("POST", &format!("/api/servers/{device}/commands"), &admin, Some(command)).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{body}");
+            assert!(body["error"].as_str().unwrap().contains("no MonitorFlow agent"), "{body}");
+        }
+        let (status, body) = h.send("POST", &format!("/api/servers/{device}/ai-commands"), &admin, Some(json!({"on": true}))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("no MonitorFlow agent"), "{body}");
+        // A whole site: devices are not even listed as skipped.
+        let (status, body) = h.send("POST", &format!("/api/sites/{}/ai-commands", h.site), &admin, Some(json!({"on": true}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["skipped"].as_array().unwrap().len(), 1, "only web-1: {body}");
+        let queued: i64 = sqlx::query_scalar("SELECT count(*) FROM commands").fetch_one(&pool).await.unwrap();
+        assert_eq!(queued, 0);
+    }
+
     /// ADR-0076: `null` until the agent reports, then its words, for those
     /// who may read the server and nobody else.
     #[sqlx::test]

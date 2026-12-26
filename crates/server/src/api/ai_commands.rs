@@ -30,6 +30,7 @@ use super::commands::{parameters, CommandDetail};
 use super::package_sources::{SiteChange, Skipped};
 use super::sensors::{body, parse_id};
 use super::{ApiError, ApiState, Role};
+use crate::commands::acceptance::NO_AGENT;
 use crate::commands::{CommandRow, CommandStore, NewCommand, State as CommandState};
 
 /// How long an "on" may still start: a server back days later must not
@@ -74,6 +75,7 @@ struct Host {
     hostname: String,
     os_family: String,
     revoked: bool,
+    device: bool,
     /// `command_kinds.ai_commands`: `accepted` where the host allowed
     /// "on", `off` where only "off" works, `NULL` for an older agent.
     switch: Option<String>,
@@ -83,6 +85,7 @@ struct Host {
 
 const HOST_COLUMNS: &str =
     "id, site_id, peer_id, hostname, os_family, revoked_at IS NOT NULL AS revoked,
+     kind = 'device' AS device,
      command_kinds->>'ai_commands' AS switch, command_kinds->>'shell' AS shell";
 
 impl Host {
@@ -90,6 +93,9 @@ impl Host {
     fn refusal(&self, on: bool) -> Option<String> {
         if self.revoked {
             return Some("the server is removed".into());
+        }
+        if self.device {
+            return Some(NO_AGENT.into());
         }
         match self.switch.as_deref() {
             None => Some(
@@ -219,7 +225,8 @@ async fn switch_sites(
     // SQL-safe: interpolates only the constant HOST_COLUMNS.
     let hosts: Vec<Host> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {HOST_COLUMNS} FROM servers
-         WHERE ($1 OR site_id = ANY($2)) AND revoked_at IS NULL ORDER BY hostname, peer_id"
+         WHERE ($1 OR site_id = ANY($2)) AND revoked_at IS NULL AND kind = 'agent'
+         ORDER BY hostname, peer_id"
     )))
     .bind(all)
     .bind(&sites)
@@ -403,6 +410,7 @@ mod tests {
             hostname: "web-1".into(),
             os_family: "debian".into(),
             revoked: false,
+            device: false,
             switch: switch.map(Into::into),
             shell: shell.map(Into::into),
         }

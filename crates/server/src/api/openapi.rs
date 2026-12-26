@@ -386,7 +386,7 @@ has no pages. Counts leave out removed servers and relays.\n\n\
     responses(
         (status = 200, description = "The sites", body = sites::SiteList,
             example = json!({"sites": [ex::site(), ex::merge(ex::site(), json!({
-                "id": ex::SITE_2, "name": "lyon", "server_count": 4, "relay_count": 0,
+                "id": ex::SITE_2, "name": "lyon", "server_count": 4, "online_count": 4, "relay_count": 0,
                 "agent_auto_update": false, "agent_auto_update_effective": false
             }))]})),
     ))]
@@ -436,7 +436,7 @@ twice is refused with 409.",
     request_body(content = customers::NameRequest, example = json!({"name": "paris"})),
     responses(
         (status = 201, description = "The new site", body = sites::SiteView,
-            example = json!(ex::merge(ex::site(), json!({"server_count": 0, "relay_count": 0})))),
+            example = json!(ex::merge(ex::site(), json!({"server_count": 0, "online_count": 0, "relay_count": 0})))),
         (status = 400, description = "The name is empty, too long, or has control characters or \
 spaces at either end: `invalid`", body = ErrorBody),
         (status = 403, description = "The key sees the customer but may not administer it: \
@@ -570,7 +570,7 @@ resolved first.",
                      "details": {"reason": "manual", "by": "alice"}}
                 ],
                 "notification_groups": [], "acknowledged_via": null, "follow_up": null,
-                "hides": [], "hidden": []
+                "hides": [], "also_failing": [], "hidden": []
             })))),
         (status = 400, description = "A body other than `{}`: `invalid`", body = ErrorBody),
         (status = 403, description = "The key may only read the incident's site: `forbidden`; or \
@@ -736,7 +736,8 @@ exclusions of the update, or every package named excluded: `invalid`", body = Er
 outside the key's areas: `api_key_scope`", body = ErrorBody),
         (status = 404, description = "No such server, or outside the key's reach: `not_found`",
             body = ErrorBody),
-        (status = 409, description = "The server is removed, has no package manager MonitorFlow \
+        (status = 409, description = "The server is removed, is a network device \
+without an agent, has no package manager MonitorFlow \
 can drive (`apply_updates`), or does not take software from the catalogue (`software`: its \
 administrator did not allow it, or its agent is too old): `conflict`", body = ErrorBody),
     ))]

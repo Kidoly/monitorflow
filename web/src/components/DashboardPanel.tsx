@@ -23,7 +23,7 @@ import {
 } from "@/lib/dashboards";
 import { formatValue } from "@/lib/format";
 import { metricTitle } from "@/lib/metrics";
-import { formatSensorValue } from "@/lib/sensors";
+import { formatSensorValue, isState } from "@/lib/sensors";
 import { incidentTitle } from "@/lib/incidents";
 import { incidentPageHref, incidentsHref, sensorHref, serverHref } from "@/lib/routes";
 import { type Scope, scopedHref } from "@/lib/scope";
@@ -427,6 +427,7 @@ export function DashboardPanel({
             step={window.step}
             format={format}
             {...chartBounds(panel, data.series.length)}
+            states={panel.combine === "each" && isState(panel.metric ?? "")}
             thresholds={chartThresholds(panel)}
             variant={variantOf(panel)}
             additive={panelAdditive(panel)}
@@ -670,7 +671,7 @@ export function DashboardPanel({
                       </td>
                       <td>
                         <Link href={href} className={styles.alertTitle}>
-                          {incidentTitle({ metric: alert.metric, instance: alert.instance })}
+                          {incidentTitle(alert)}
                         </Link>
                         <div className={`${styles.sub} ${styles.narrow}`}>{t("display.panel.on", { hostname: alert.hostname })}</div>
                         {alert.silenced_until && <div className={styles.sub}>{quiet(alert, now)}</div>}

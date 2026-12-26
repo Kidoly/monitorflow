@@ -49,14 +49,14 @@ describe("AiCheckSuggestions", () => {
     expect(sentBodies(fetchMock, "POST /api/servers/srv-1/ai-suggestions")).toEqual([]);
     await user.click(within(box).getByRole("button", { name: "Ask the AI" }));
 
-    expect(await within(box).findByText("Service nginx.service")).toBeInTheDocument();
+    expect(await within(box).findByText("Service nginx")).toBeInTheDocument();
     expect(box).toHaveTextContent("Runs every 1 min.");
     // The AI's words stay text: no markup comes through.
     expect(within(box).getByText("The AI says: nginx serves the web site and <b>nothing</b> checks it.")).toBeInTheDocument();
     expect(box.querySelector("b")).toBeNull();
     expect(box).toHaveTextContent("From anthropic/claude-opus-5-5");
 
-    await user.click(within(box).getByRole("button", { name: "Add Service nginx.service" }));
+    await user.click(within(box).getByRole("button", { name: "Add Service nginx" }));
     await vi.waitFor(() => expect(onAdded).toHaveBeenCalled());
     expect(sentBodies(fetchMock, "POST /api/servers/srv-1/ai-suggestions/sug-1/accept")).toEqual([{}]);
   });
@@ -71,8 +71,8 @@ describe("AiCheckSuggestions", () => {
     });
     render(<AiCheckSuggestions serverId="srv-1" canEdit onAdded={vi.fn()} />);
 
-    await user.click(await screen.findByRole("button", { name: "Change Service nginx.service" }));
-    const form = screen.getByRole("form", { name: "Change Service nginx.service before adding it" });
+    await user.click(await screen.findByRole("button", { name: "Change Service nginx" }));
+    const form = screen.getByRole("form", { name: "Change Service nginx before adding it" });
     const units = within(form).getByRole("textbox", { name: "Service" });
     await user.clear(units);
     await user.type(units, "apache2.service");
@@ -87,7 +87,7 @@ describe("AiCheckSuggestions", () => {
       ]),
     );
 
-    await user.click(screen.getByRole("button", { name: "Refuse Service cron.service" }));
+    await user.click(screen.getByRole("button", { name: "Refuse Service cron" }));
     await vi.waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => i?.method === "POST" && String(u).endsWith("/sug-2/refuse"))).toBe(true));
   });
 
@@ -100,7 +100,7 @@ describe("AiCheckSuggestions", () => {
 
     stubFetch({ [ROUTE]: list([nginx]) });
     render(<AiCheckSuggestions serverId="srv-1" canEdit={false} onAdded={vi.fn()} />);
-    expect(await screen.findByText("Service nginx.service")).toBeInTheDocument();
+    expect(await screen.findByText("Service nginx")).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
@@ -110,6 +110,6 @@ describe("AiCheckSuggestions", () => {
     render(<AiCheckSuggestions serverId="srv-1" canEdit onAdded={vi.fn()} />);
     expect(await screen.findByRole("heading", { name: "Contrôles suggérés par l’IA" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Demander à l’IA" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Refuser Service nginx.service" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refuser Service nginx" })).toBeInTheDocument();
   });
 });

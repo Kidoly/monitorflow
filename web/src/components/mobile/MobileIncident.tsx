@@ -15,7 +15,7 @@ import { MOBILE_PATH, SILENCE_MINUTES, silenceFor } from "@/lib/mobile";
 import { incidentHref } from "@/lib/routes";
 import { sensorOf } from "@/lib/sensors";
 import { usePolledData } from "@/lib/usePolledData";
-import { wazuhReason } from "@/lib/wazuh";
+import { reasonText } from "@/lib/serverWords";
 import { UUID } from "@/lib/uuid";
 
 import styles from "./Mobile.module.css";
@@ -107,7 +107,7 @@ export function MobileIncident() {
           </Label>
         </span>
         <h1 className={styles.title}>{incidentTitle(data)}</h1>
-        {data.reason && <p className={styles.muted}>{wazuhReason(data.reason)}</p>}
+        {data.reason && <p className={styles.muted}>{reasonText(data.reason)}</p>}
       </div>
       <dl className={styles.facts}>
         <dt>{t("mobile.where")}</dt>

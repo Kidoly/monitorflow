@@ -19,6 +19,7 @@ import type {
   MirrorDetail,
   NotificationChannel,
   OnCallSchedule,
+  ReportSchedule,
   OnCallTurn,
   Package,
   PendingApproval,
@@ -32,6 +33,8 @@ import type {
   ThresholdSnapshot,
 } from "../api";
 import type { InventoryItem, ServerInventory } from "../inventory";
+
+import { activeLocale } from "@/i18n/locale";
 
 import { AGENT_VERSION, BRANCH, CUSTOMER, DATACENTER, type DemoServer, SERVERS, USERS, demoId, isWindows, serverByName } from "./fleet";
 import { DAY, HOUR, START, ago, later } from "./time";
@@ -66,6 +69,8 @@ interface IncidentSpec {
   instance: string;
   severity: "warning" | "critical";
   openedMinutes: number;
+  /** The checks of the host that fail for the same cause. */
+  alsoFailing?: string[];
   resolvedMinutes?: number;
   last: number;
   peak: number;
@@ -91,6 +96,8 @@ const INCIDENT_SPECS: IncidentSpec[] = [
   { host: "app-02", threshold: MEMORY, instance: "", severity: "warning", openedMinutes: 8 * DAY, resolvedMinutes: 8 * DAY - 35, last: 0.3, peak: 0.08, reason: "Peak: 8% available" },
   { host: "backup-01", threshold: DISK, instance: "/srv/backup", severity: "warning", openedMinutes: 11 * DAY, resolvedMinutes: 10 * DAY, last: 0.8, peak: 0.87, reason: "Peak: 87% used" },
   { host: "proxy-01", threshold: SERVICE, instance: "haproxy.service", severity: "critical", openedMinutes: 15 * DAY, resolvedMinutes: 15 * DAY - 2, last: 1, peak: 0, reason: "Peak: the haproxy.service service was stopped" },
+  // Its port 443 fails with it (ADR-0249).
+  { host: "web-04", threshold: SERVICE, instance: "nginx.service", severity: "critical", openedMinutes: 7, last: 0, peak: 0, reason: "The nginx.service service is stopped", alsoFailing: ["port"] },
 ];
 
 export const INCIDENTS: IncidentDetail[] = INCIDENT_SPECS.map((spec, i) => {
@@ -142,6 +149,10 @@ export const INCIDENTS: IncidentDetail[] = INCIDENT_SPECS.map((spec, i) => {
         ? { id: demoId(11, 100), incidents: 2, created_at: ago(INCIDENT_SPECS[1]!.openedMinutes - 1) }
         : { id: demoId(11, i + 1), incidents: 1, created_at: ago(spec.openedMinutes - 1) },
     ],
+    also_failing: (spec.alsoFailing ?? []).map((name) => ({
+      kind: "server" as const, server_id: server.id, relay_id: null, name: server.hostname, site_id: server.site_id,
+      check: { name, instance: "" },
+    })),
     acknowledged_via: spec.ack ? "page" : null,
     follow_up:
       open && spec.severity === "critical"
@@ -153,7 +164,7 @@ export const INCIDENTS: IncidentDetail[] = INCIDENT_SPECS.map((spec, i) => {
 /** The row of `GET /api/incidents`: without the detail's fields. */
 export function incidentRow(incident: IncidentDetail): Incident {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { events, notification_groups, acknowledged_via, follow_up, ...row } = incident;
+  const { events, notification_groups, also_failing, acknowledged_via, follow_up, ...row } = incident;
   return row;
 }
 
@@ -725,6 +736,8 @@ export const MIRRORS: Mirror[] = [
   mirror(6, "ubuntu-24.04-security", "apt", "https://ubuntu.example.com/ubuntu", "noble-security", UBUNTU),
   mirror(7, "rocky-9-baseos", "dnf", "https://rocky.example.com/9/BaseOS/x86_64/os", "", []),
   mirror(8, "rocky-9-appstream", "dnf", "https://rocky.example.com/9/AppStream/x86_64/os", "", []),
+  // The mirror of a package repository (ADR-0238).
+  mirror(9, "docker-ce-debian-12", "apt", "https://download.docker.com/linux/debian", "bookworm", ["stable"]),
 ];
 
 /** The catalog's distributions, those above added. */
@@ -776,6 +789,21 @@ export const CHANNELS: NotificationChannel[] = [
     created_at: ago(90 * DAY), last_sent_at: ago(6 * DAY),
   },
 ];
+
+/** Last month's report, sent on the first of each month at 06:00. */
+export function reportSchedule(): ReportSchedule {
+  const month = (offset: number, hour = 0) => {
+    const now = new Date(START);
+    return new Date(now.getFullYear(), now.getMonth() + offset, 1, hour).toISOString();
+  };
+  return {
+    id: demoId(30, 1), customer_id: null, customer_name: null, frequency: "monthly",
+    time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", language: activeLocale(), pdf: true, csv: true,
+    channel_id: CHANNELS[0]!.id, channel_host: "smtp.example.com", recipients: [], channel_recipients: ["ops@example.com"], enabled: true,
+    last_period_end: month(0), last_sent_at: month(0, 6), last_error: null, last_error_at: null,
+    next_from: month(0), next_to: month(1), next_send_at: month(1, 6), created_at: ago(200 * DAY),
+  };
+}
 
 const ROTATION = ["alex", "sam", "robin"];
 

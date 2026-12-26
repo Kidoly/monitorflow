@@ -1,6 +1,6 @@
 # Zabbix 7.0 LTS. The URLs are those of the zabbix-release packages of
-# https://repo.zabbix.com/zabbix/7.0/ for Debian 12 and 13, Ubuntu 24.04 and
-# RHEL 9 and 10.
+# https://repo.zabbix.com/zabbix/7.0/ for Debian 12 and 13, Ubuntu 22.04,
+# 24.04 and 26.04, and RHEL 9 and 10.
 #
 # Key: https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-B5333005, "Zabbix LLC (Apr
 # 2024)", 4C3D6F2CC75F5146754FC374D913219AB5333005. Zabbix publishes no
@@ -10,13 +10,18 @@
 # packages; arm64 has its own trees, added with the free form.
 vendor = "Zabbix"
 docs = "https://www.zabbix.com/download"
+product = "Zabbix"
+about = { en = "Zabbix server, proxy and agent", fr = "Serveur, proxy et agent Zabbix" }
+# Zabbix gives no fingerprint: see above.
+fingerprint_published = false
 
 [[template]]
 key = "zabbix-7.0-debian"
 name = { en = "Zabbix 7.0 for Debian, amd64", fr = "Zabbix 7.0 pour Debian, amd64" }
 family = "apt"
 url = "https://repo.zabbix.com/zabbix/7.0/debian"
-suites = ["trixie", "bookworm"]
+on = ["debian-13", "debian-12"]
+suite = "{codename}"
 components = ["main"]
 architectures = ["amd64"]
 key_url = "https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-B5333005"
@@ -27,7 +32,8 @@ key = "zabbix-7.0-ubuntu"
 name = { en = "Zabbix 7.0 for Ubuntu, amd64", fr = "Zabbix 7.0 pour Ubuntu, amd64" }
 family = "apt"
 url = "https://repo.zabbix.com/zabbix/7.0/ubuntu"
-suites = ["noble", "jammy"]
+on = ["ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+suite = "{codename}"
 components = ["main"]
 architectures = ["amd64"]
 key_url = "https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-B5333005"
@@ -37,6 +43,7 @@ fingerprint = "4C3D6F2CC75F5146754FC374D913219AB5333005"
 key = "zabbix-7.0-el9"
 name = { en = "Zabbix 7.0 for RHEL 9 and derivatives", fr = "Zabbix 7.0 pour RHEL 9 et dérivées" }
 family = "dnf"
+on = ["el-9", "centos-9"]
 url = "https://repo.zabbix.com/zabbix/7.0/rhel/9/$basearch/"
 key_url = "https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-B5333005"
 fingerprint = "4C3D6F2CC75F5146754FC374D913219AB5333005"
@@ -45,6 +52,7 @@ fingerprint = "4C3D6F2CC75F5146754FC374D913219AB5333005"
 key = "zabbix-7.0-el10"
 name = { en = "Zabbix 7.0 for RHEL 10 and derivatives", fr = "Zabbix 7.0 pour RHEL 10 et dérivées" }
 family = "dnf"
+on = ["el-10", "centos-10"]
 url = "https://repo.zabbix.com/zabbix/7.0/rhel/10/$basearch/"
 key_url = "https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-B5333005"
 fingerprint = "4C3D6F2CC75F5146754FC374D913219AB5333005"

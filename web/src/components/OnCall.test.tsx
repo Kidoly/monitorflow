@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -13,7 +13,9 @@ import { OnCallPage } from "./OnCall";
 vi.mock("next/navigation", () => import("@/test/navigation"));
 
 const HOUR = 3_600_000;
-const at = (hours: number) => new Date(Date.now() + hours * HOUR).toISOString();
+/** Read once: turns that start together must have the very same start. */
+const NOW = Date.now();
+const at = (hours: number) => new Date(NOW + hours * HOUR).toISOString();
 
 function turn(username: string | null, from: number, to: number, overrides: Partial<OnCallTurn> = {}): OnCallTurn {
   return { seat: 0, starts_at: at(from), ends_at: at(to), user_id: username && `id-${username}`, username, override_id: null, problem: null, ...overrides };
@@ -408,5 +410,57 @@ describe("OnCallPage", () => {
       secret: "https://hooks.slack.com/services/T/B/X",
     });
     expect(await screen.findByText("Saved.")).toBeInTheDocument();
+  });
+
+  it("no longer says someone cannot be told once they saved their email", async () => {
+    const untold = turn("alice", -24, 144, { problem: "no_contact" });
+    stubFetch({
+      "GET /api/on-call/schedules": [
+        { status: 200, body: { schedules: [schedule({ now: untold, now_all: [untold], turns: [untold, NEXT_TURN] })] } },
+        { status: 200, body: { schedules: [schedule()] } },
+      ],
+      "GET /api/on-call/contact": [
+        { status: 200, body: noContact },
+        { status: 200, body: contact },
+      ],
+      "PUT /api/on-call/contact": { status: 200, body: contact },
+    });
+    render(
+      <As user={me({ role: "operator", customer_id: "c1", site_id: null })}>
+        <OnCallPage />
+      </As>,
+    );
+    expect((await screen.findAllByText(/has not added an email address or a chat/)).length).toBeGreaterThan(0);
+    await userEvent.type(screen.getByLabelText("Email"), "alice@example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/has not added an email address or a chat/)).not.toBeInTheDocument());
+  });
+
+  it("says in French why a test alert did not leave", async () => {
+    setActiveLocale("fr");
+    stubFetch({
+      "GET /api/on-call/schedules": { status: 200, body: { schedules: [schedule()] } },
+      "GET /api/on-call/contact": { status: 200, body: contact },
+      "POST /api/on-call/contact/test": {
+        status: 200,
+        body: {
+          results: [
+            {
+              kind: "email",
+              ok: false,
+              error: "No email channel can send it yet. An administrator adds one under Notifications; its mail server also writes to people on call.",
+            },
+          ],
+        },
+      },
+    });
+    render(
+      <As user={me({ role: "operator", customer_id: "c1", site_id: null })}>
+        <OnCallPage />
+      </As>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Envoyer une alerte de test" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Aucun canal e-mail ne peut encore l’envoyer.");
   });
 });

@@ -221,6 +221,11 @@ pub struct AlertRow {
     pub hostname: String,
     pub metric: String,
     pub instance: String,
+    /// The check that writes the metric, to name it as people do: "Port
+    /// 80", not `port_80_up`. `null` for a built-in metric or a
+    /// check removed since.
+    #[sqlx(skip)]
+    pub check: Option<crate::check_names::CheckRef>,
     /// `warning` or `critical`.
     pub severity: String,
     pub opened_at: Timestamp,
@@ -1021,7 +1026,7 @@ pub(super) async fn compute(
         .filter(|(p, _)| p.kind == PanelKind::Alerts)
         .flat_map(|(_, (servers, _))| servers.iter().map(|s| s.id))
         .collect();
-    let alerts: Vec<AlertRow> = if alert_servers.is_empty() {
+    let mut alerts: Vec<AlertRow> = if alert_servers.is_empty() {
         Vec::new()
     } else {
         sqlx::query_as(
@@ -1041,6 +1046,14 @@ pub(super) async fn compute(
         .fetch_all(&state.pool)
         .await?
     };
+
+    crate::check_names::attach(
+        &state.pool,
+        &mut alerts,
+        |a| Some((a.server_id, a.metric.as_str(), a.instance.as_str())),
+        |a, check| a.check = Some(check),
+    )
+    .await?;
 
     let unreachable = super::dependencies::unreachable_notes(
         state,
@@ -1075,6 +1088,15 @@ pub(super) async fn compute(
         &of_kind(&|p| matches!(p.kind, PanelKind::States | PanelKind::Pie) && p.metric.is_none()),
     )
     .await?;
+    let online: BTreeSet<Uuid> = super::servers::online(
+        state,
+        &[],
+        &of_kind(&|p| p.kind == PanelKind::Figure && p.metric.is_none()),
+    )
+    .await?
+    .into_iter()
+    .filter_map(|(id, _, online)| online.then_some(id))
+    .collect();
     let timeline_servers = of_kind(&|p| p.kind == PanelKind::Timeline);
     let incidents: Vec<IncidentRow> = if timeline_servers.is_empty() {
         Vec::new()
@@ -1129,6 +1151,8 @@ pub(super) async fn compute(
                     .chain([Call::Instant(format!("sum({selector})"))])
                     .collect()
             }
+            // Read from the database.
+            _ if panel.kind == PanelKind::Figure && panel.metric.is_none() => Vec::new(),
             _ => {
                 let selector = selection.selector(
                     panel.metric.as_deref().unwrap_or_default(),
@@ -1164,6 +1188,9 @@ pub(super) async fn compute(
             // From the database: states, or a timeline of incidents.
             results.push(Some(match panel.kind {
                 PanelKind::States | PanelKind::Pie => by_state(panel.kind, servers, &states),
+                PanelKind::Figure => PanelResult::Figure {
+                    value: Some(servers.iter().filter(|s| online.contains(&s.id)).count() as f64),
+                },
                 PanelKind::Timeline => timeline(
                     servers,
                     &incidents,
@@ -1289,6 +1316,7 @@ pub(super) async fn compute(
                                 hostname: a.hostname.clone(),
                                 metric: a.metric.clone(),
                                 instance: a.instance.clone(),
+                                check: a.check.clone(),
                                 severity: a.severity.clone(),
                                 opened_at: a.opened_at,
                                 silenced_until: a.silenced_until,

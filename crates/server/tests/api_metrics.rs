@@ -583,6 +583,17 @@ db_tests! {
             series(disk, "/old", "value", json!([now, (now - 900).to_string()])),
         ]}));
 
+        // What the agent said does not work, and one it never gave a value for.
+        sqlx::query(
+            r#"UPDATE servers s SET sensor_problems = '[{"name": "diskio", "instance": "", "message": "odd output"}]',
+                 sensor_revision_applied = s.sensor_revision + (SELECT sensor_revision FROM sites WHERE id = s.site_id),
+                 sensor_applied_at = now() - interval '2 hours'
+               WHERE id = $1"#,
+        )
+        .bind(paris_server)
+        .execute(&pool)
+        .await
+        .unwrap();
         let (status, body) = get(&pool, &vm, &viewer, &format!("/api/servers/{paris_server}/sensor-values")).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["step"], 120);
@@ -601,9 +612,12 @@ db_tests! {
         assert_eq!(disks[1]["reason"], "No data for 15 minutes");
         assert_eq!(disks[1]["points"], json!([]));
         assert_eq!(disks[1]["last_value"], 0.1);
-        // A new server's sensor without any sample.
+        assert_eq!(of("disk")["failing"], false);
+        // The agent's own words, else that nothing came in two hours.
+        assert_eq!((&of("diskio")["failing"], &of("diskio")["reason"]), (&json!(true), &json!("odd output")));
         assert_eq!(of("memory")["series"], json!([]));
-        assert_eq!(of("memory")["reason"], "No data yet");
+        assert_eq!(of("memory")["failing"], true);
+        assert!(of("memory")["reason"].as_str().unwrap().starts_with("No value in the 2 hours since"), "{body}");
 
         let seen = vm.seen();
         assert_eq!(seen.iter().map(|s| s.path.as_str()).collect::<Vec<_>>(), ["/api/v1/query_range", "/api/v1/query", "/api/v1/query"]);
@@ -660,6 +674,9 @@ db_tests! {
         assert_eq!(docker["metric"], running);
         let instances: Vec<_> = docker["series"].as_array().unwrap().iter().map(|s| (s["instance"].clone(), s["last_value"].clone())).collect();
         assert_eq!(instances, [(json!("api"), json!(1.0)), (json!("worker"), json!(0.0))]);
+        // Its agent has not applied this configuration yet: only awaited.
+        let memory = body["sensors"].as_array().unwrap().iter().find(|s| s["name"] == "memory").unwrap();
+        assert_eq!((&memory["reason"], &memory["failing"]), (&json!("No data yet"), &json!(false)));
         // Every container, the worst of each step being a stopped one.
         let range = vm.seen()[0].param("query")[0].to_owned();
         assert!(range.contains(r#"min_over_time({__name__=~"monitorflow_docker_container_running|monitorflow_memory_available_ratio",peer="agent-paris",site="paris"}[120s])"#), "{range}");

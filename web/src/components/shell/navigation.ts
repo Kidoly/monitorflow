@@ -1,6 +1,6 @@
 import type { PlainKey } from "@/i18n";
 import type { Me, SidebarPreferences } from "@/lib/api";
-import { administersEverything, readsCustomers } from "@/lib/me";
+import { administersCustomer, administersEverything, readsCustomers } from "@/lib/me";
 import {
   APPROVALS_PATH,
   AUDIT_PATH,
@@ -11,6 +11,7 @@ import {
   MAPS_PATH,
   MIRRORS_PATH,
   ON_CALL_PATH,
+  REPOSITORIES_PATH,
   SCRIPTS_PATH,
   SETTINGS_PATH,
   WAZUH_PATH,
@@ -65,6 +66,7 @@ export const NAVIGATION: NavSection[] = [
     heading: "shell.nav.updates",
     items: [
       { id: "mirrors", label: "shell.nav.mirrors", href: MIRRORS_PATH, icon: "mirrors", visible: administersEverything },
+      { id: "repositories", label: "shell.nav.repositories", href: REPOSITORIES_PATH, icon: "repositories", visible: (me) => administersCustomer(me) },
       { id: "automaticUpdates", label: "shell.nav.automaticUpdates", href: AUTO_UPDATE_PATH, icon: "autoUpdate", visible: administersEverything },
       // The handoff moves it to /updates/campaigns/ with its redesign.
       { id: "campaigns", label: "shell.nav.campaigns", href: CAMPAIGNS_PATH, icon: "campaigns" },

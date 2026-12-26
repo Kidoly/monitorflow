@@ -1,3 +1,5 @@
+import { type PlainKey, t } from "@/i18n";
+
 import type { DesktopFrame, RemoteSession, ServerDetail } from "./api";
 import { acceptance, type Acceptance } from "./commandKinds";
 
@@ -88,6 +90,43 @@ export function parseEvent(text: string): SocketEvent | null {
 
 /** Whether the session is still open. */
 export const isOpen = (session: Pick<RemoteSession, "closed_at">) => session.closed_at === null;
+
+/** Why sessions end, as the central server and the agents write it, in English. */
+const ENDS = new Map<string, PlainKey>([
+  ["closed by the central server", "remote.end.server"],
+  ["the shell exited", "remote.end.shell"],
+  ["the remote desktop service closed the connection", "remote.end.desktopClosed"],
+  ["the agent closed the session", "remote.end.agentClosed"],
+  ["the agent did not answer; is it connected?", "remote.end.noAnswer"],
+  ["the agent did not answer in time", "remote.end.noAnswerInTime"],
+  ["the agent is not connected to the central server", "remote.end.notConnected"],
+  ["the agent disconnected from the central server", "remote.end.disconnected"],
+  ["the central server is stopping", "remote.end.serverStopping"],
+  ["the central server instance running it stopped", "remote.end.instanceStopped"],
+  ["the browser never connected", "remote.end.neverConnected"],
+  ["the agent is shutting down", "remote.end.agentStopping"],
+  ["the connection to the central server was lost", "remote.end.connectionLost"],
+  ["the agent could not open the session", "remote.end.couldNotOpen"],
+  ["the session stopped", "remote.end.stopped"],
+]);
+
+/**
+ * Why a session ended, in the reader's language: the API keeps it in English (ADR-0136). A sentence
+ * this version does not know, like an error of the agent, stays as it came.
+ */
+export function describeEnd(reason: string): string {
+  const known = ENDS.get(reason);
+  if (known) return t(known);
+  const before = /^closed by (.+) before it opened$/.exec(reason);
+  if (before) return t("remote.end.beforeOpen", { user: before[1]! });
+  const by = /^closed by (.+)$/.exec(reason);
+  if (by) return t("remote.end.by", { user: by[1]! });
+  const idle = /^closed after (\d+) minutes without input$/.exec(reason);
+  if (idle) return t("remote.end.idle", { count: Number(idle[1]) });
+  const longest = /^closed after (\d+) hours, the longest a session lasts$/.exec(reason);
+  if (longest) return t("remote.end.longest", { count: Number(longest[1]) });
+  return reason;
+}
 
 /** The bytes of a recording chunk's base64 `data`. */
 export function decodeChunk(data: string): Uint8Array {

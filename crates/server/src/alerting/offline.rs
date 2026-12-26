@@ -582,6 +582,7 @@ mod tests {
             id: Some(Uuid::from_u128(5)),
             child: Node::Server(Uuid::from_u128(2)),
             parent: Node::Server(host),
+            link: None,
         }];
         let none = online(&[]);
         // The host is down, or may be about to be: nothing opens.

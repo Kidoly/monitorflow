@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::data::{Data, Incident, Machine, Parent, Silence};
 use super::{combine, error_budget, measure, Measured, Outage, Source, Span, Spans, Timeline};
+use crate::dependencies::says_stopped;
 use crate::notify::silence::{check_covers, CheckRef};
 
 /// The prefix of every metric agents write.
@@ -322,7 +323,26 @@ impl<'a> Builder<'a> {
                 })
                 .union(&self.unreachable(machine, Some(check), depth + 1))
             }
+            Parent::Link(id, check, since) => {
+                let Some(machine) = self.any_machine(*id) else {
+                    return Spans::new();
+                };
+                self.link_down(machine, check, depth + 1)
+                    .clip((*since, Timestamp::MAX))
+            }
         }
+    }
+
+    /// When the parent `check` of a link of `machine` was down, by the rule
+    /// of ADR-0249, or behind what was down itself.
+    fn link_down(&self, machine: &Machine, check: &CheckRef, depth: usize) -> Spans {
+        let stopped = self.data.incidents.iter().filter(|i| {
+            !i.hidden
+                && i.server_id == Some(machine.id)
+                && says_stopped(check, &i.metric, &i.instance)
+        });
+        Spans::from_spans(stopped.flat_map(|i| i.critical.spans().iter().copied()))
+            .union(&self.unreachable(machine, Some(check), depth))
     }
 
     /// When `machine`, or its `check`, was behind a parent that was down.
@@ -341,7 +361,9 @@ impl<'a> Builder<'a> {
         match parent {
             Parent::Relay(relay) => self.data.relays.get(relay).cloned(),
             Parent::Server(id) => named(*id).map(|m| m.name.clone()),
-            Parent::Check(id, check) => named(*id).map(|m| format!("{} {}", m.name, check.name)),
+            Parent::Check(id, check) | Parent::Link(id, check, _) => {
+                named(*id).map(|m| format!("{} {}", m.name, check.name))
+            }
         }
     }
 
@@ -351,11 +373,13 @@ impl<'a> Builder<'a> {
         match parent {
             Parent::Relay(relay) => silence.relay_id == Some(*relay) && silence.checks.is_none(),
             Parent::Server(id) => self.any_machine(*id).is_some_and(|m| whole(silence, m)),
-            Parent::Check(id, check) => self.any_machine(*id).is_some_and(|m| {
-                whole(silence, m)
-                    || names_checks_of(silence, m)
-                        .is_some_and(|checks| checks.iter().any(|c| same_check(c, check)))
-            }),
+            Parent::Check(id, check) | Parent::Link(id, check, _) => {
+                self.any_machine(*id).is_some_and(|m| {
+                    whole(silence, m)
+                        || names_checks_of(silence, m)
+                            .is_some_and(|checks| checks.iter().any(|c| same_check(c, check)))
+                })
+            }
         }
     }
 

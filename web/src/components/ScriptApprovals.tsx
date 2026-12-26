@@ -8,6 +8,7 @@ import type { ScriptRun } from "@/lib/api";
 import { tierDot, tierName, tierTag } from "@/lib/remediation";
 import { scriptRunHref } from "@/lib/routes";
 import { runProgress } from "@/lib/scripts";
+import { serverReason } from "@/lib/serverReasons";
 import { ButtonLink } from "@/components/ui/Button";
 import { formatAgo, formatDay, formatExact } from "@/components/ui/time";
 
@@ -53,7 +54,7 @@ export function ScriptApprovals({ runs, now, onDone }: { runs: ScriptRun[]; now:
                   <span className={styles.spacer} />
                   <Tag tone={tierTag(r.tier)}>{tierName(r.tier)}</Tag>
                 </div>
-                {r.reason && <p className={styles.muted}>{r.reason}</p>}
+                {r.reason && <p className={styles.muted}>{serverReason(r.reason)}</p>}
                 <div className={styles.actions}>
                   <Decision run={r} onDone={onDone} compact />
                   <span className={styles.spacer} />

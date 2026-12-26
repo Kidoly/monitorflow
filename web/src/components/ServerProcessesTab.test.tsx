@@ -155,4 +155,20 @@ describe("ServerProcessesTab", () => {
     render(<ServerProcessesTab server={s} />);
     expect(await screen.findByText(/The agent did not answer yet/)).toBeInTheDocument();
   });
+
+  it("writes process IDs without separators, and one process in the singular", async () => {
+    setActiveLocale("fr");
+    const s = detail();
+    stubFetch({
+      [`GET /api/servers/${s.id}/processes`]: { status: 200, body: list([proc(1879, "nginx", 2.5)]) },
+      [`POST /api/servers/${s.id}/processes/end`]: { status: 200, body: { message: "Ended nginx (1879)", count: 1 } },
+    });
+    render(<ServerProcessesTab server={s} />);
+    expect(await screen.findByText("1 processus affiché sur 1")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Actions pour nginx (1879)" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Terminer le processus…" }));
+    expect(screen.getByText(/^Terminer nginx \(1879\)/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Terminer nginx et ce qu’il a lancé" }));
+    expect(await screen.findByText("nginx (1879) terminé.")).toBeInTheDocument();
+  });
 });

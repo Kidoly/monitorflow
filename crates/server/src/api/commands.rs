@@ -34,6 +34,7 @@ use super::servers::{decode_cursor, encode_cursor, page_limit};
 use super::software::{resolve, SoftwareRequest};
 use super::{ApiError, ApiState};
 use crate::campaign::{software_refusal, MsiSources, ThirdPartySpec, UpdateSpec, MSI_TOO_OLD};
+use crate::commands::acceptance::NO_AGENT;
 use crate::commands::{CommandRow, CommandStore, NewCommand, State as CommandState};
 use crate::exclusions;
 
@@ -376,6 +377,7 @@ pub async fn create(
     request: Result<Json<CreateRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<CommandDetail>), ApiError> {
     let target = Target::find(&state, &user, &id).await?;
+    target.check_agent()?;
     let request = body(request)?;
     match request.kind.as_str() {
         command::APPLY_UPDATES => {}
@@ -581,6 +583,8 @@ pub(super) struct Target {
     pub os_family: String,
     pub package_updates: bool,
     pub revoked: bool,
+    /// A network device: no agent runs there.
+    pub device: bool,
 }
 
 impl Target {
@@ -591,22 +595,33 @@ impl Target {
         id: &str,
     ) -> Result<Self, ApiError> {
         let id = parse_id(id)?;
-        let row: Option<(Uuid, String, String, bool, bool)> = sqlx::query_as(
-            "SELECT site_id, peer_id, os_family, package_updates, revoked_at IS NOT NULL
+        let row: Option<(Uuid, String, String, bool, bool, bool)> = sqlx::query_as(
+            "SELECT site_id, peer_id, os_family, package_updates, revoked_at IS NOT NULL,
+                    kind = 'device'
              FROM servers WHERE id = $1",
         )
         .bind(id)
         .fetch_optional(&state.pool)
         .await?;
         authorize_admin(user, row.as_ref().map(|r| r.0))?;
-        let (_, peer_id, os_family, package_updates, revoked) = row.ok_or(ApiError::NotFound)?;
+        let (_, peer_id, os_family, package_updates, revoked, device) =
+            row.ok_or(ApiError::NotFound)?;
         Ok(Self {
             id,
             peer_id,
             os_family,
             package_updates,
             revoked,
+            device,
         })
+    }
+
+    /// Nothing receives a command where no agent runs.
+    fn check_agent(&self) -> Result<(), ApiError> {
+        if self.device {
+            return Err(ApiError::Conflict(NO_AGENT.into()));
+        }
+        Ok(())
     }
 
     /// Update commands need a package manager on the host (ADR-0063).
@@ -643,6 +658,7 @@ pub(super) async fn queue(
     if target.revoked {
         return Err(ApiError::Conflict("the server is revoked".into()));
     }
+    target.check_agent()?;
     let (id, peer_id) = (target.id, &target.peer_id);
     let new = NewCommand {
         server_id: id,

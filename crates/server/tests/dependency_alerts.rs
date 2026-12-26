@@ -156,7 +156,270 @@ async fn open_offline(pool: &PgPool) -> Vec<Uuid> {
     .unwrap()
 }
 
+/// `check` of `server` behind its check `parent`, as MonitorFlow links them.
+async fn link(pool: &PgPool, server: Uuid, check: &str, parent: &str) {
+    sqlx::query(
+        "INSERT INTO dependencies (server_id, check_name, parent_server_id, parent_check_name,
+                                   reason, created_at)
+         VALUES ($1, $2, $1, $3, 'same_service', now() - interval '1 day')",
+    )
+    .bind(server)
+    .bind(check)
+    .bind(parent)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// A critical incident of `metric` opened `seconds` ago, with its event.
+async fn failing(pool: &PgPool, server: Uuid, metric: &str, seconds: f64) -> Uuid {
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO incidents (server_id, metric, instance, severity, opened_at, last_value,
+                                last_value_at, peak_value, threshold)
+         VALUES ($1, $2, '', 'critical', now() - make_interval(secs => $3), 0, now(), 0, '{}')
+         RETURNING id",
+    )
+    .bind(server)
+    .bind(metric)
+    .bind(seconds)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    state(pool, server, metric, seconds, Some("critical")).await;
+    event(pool, id, "opened", Some("critical")).await;
+    id
+}
+
+/// What the engine keeps of a series that has been critical for `seconds`.
+async fn state(pool: &PgPool, server: Uuid, metric: &str, seconds: f64, severity: Option<&str>) {
+    sqlx::query(
+        "INSERT INTO alert_states (server_id, metric, instance, severity, critical_since,
+                                   last_sample_at)
+         VALUES ($1, $2, '', $4, now() - make_interval(secs => $3),
+                 now() - make_interval(secs => $3))",
+    )
+    .bind(server)
+    .bind(metric)
+    .bind(seconds)
+    .bind(severity)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn hidden_by(pool: &PgPool, incident: Uuid) -> Option<Uuid> {
+    sqlx::query_scalar("SELECT hidden_by FROM incidents WHERE id = $1")
+        .bind(incident)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn resolve(pool: &PgPool, incident: Uuid, ago: &str) {
+    sqlx::query(
+        "UPDATE incidents SET state = 'resolved', resolved_at = now() - $2::text::interval,
+                              opened_at = opened_at - $2::text::interval
+         WHERE id = $1",
+    )
+    .bind(incident)
+    .bind(ago)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "DELETE FROM alert_states a USING incidents i
+         WHERE i.id = $1 AND a.server_id = i.server_id AND a.metric = i.metric",
+    )
+    .bind(incident)
+    .execute(pool)
+    .await
+    .unwrap();
+    event(pool, incident, "resolved", None).await;
+}
+
+/// web-1 with nginx, its port and its site, linked.
+async fn linked_web(pool: &PgPool) -> (Uuid, Arc<Mutex<Vec<Value>>>) {
+    monitorflow_server::secrets::install_for_tests();
+    let paris = site(pool).await;
+    let chat = slack(pool).await;
+    let web = agent(pool, paris, "web-1").await;
+    link(pool, web, "port_80", "service_nginx").await;
+    link(pool, web, "web_80", "port_80").await;
+    (web, chat)
+}
+
+const ACTIVE: &str = "monitorflow_service_nginx_active";
+const PORT: &str = "monitorflow_port_80_up";
+const WEB: &str = "monitorflow_web_80_up";
+
 db_tests! {
+    #[sqlx::test]
+    async fn a_stopped_service_is_one_message_whatever_fails_first(pool: PgPool) {
+        let (web, chat) = linked_web(&pool).await;
+        // The port opens first, while the service is seen stopped but has
+        // not been for its minute: the port waits.
+        state(&pool, web, ACTIVE, 40.0, None).await;
+        let port = failing(&pool, web, PORT, 5.0).await;
+        dispatcher(&pool).pass().await.unwrap();
+        assert!(titles(&chat).is_empty());
+        // The service opens, then the site.
+        sqlx::query("DELETE FROM alert_states WHERE metric = $1").bind(ACTIVE).execute(&pool).await.unwrap();
+        let service = failing(&pool, web, ACTIVE, 0.0).await;
+        let site = failing(&pool, web, WEB, 0.0).await;
+        dispatcher(&pool).pass().await.unwrap();
+        assert_eq!(
+            titles(&chat),
+            ["Critical: Service nginx on web-1 (acme / paris); Port 80 and web_80 fail with it"]
+        );
+        assert_eq!(hidden_by(&pool, port).await, Some(service));
+        assert_eq!(hidden_by(&pool, site).await, Some(service));
+        // The port is back before the service: nothing to say of it.
+        resolve(&pool, port, "0 seconds").await;
+        dispatcher(&pool).pass().await.unwrap();
+        assert!(titles(&chat).is_empty());
+        // The service is back and the site still fails: a failure of its own.
+        resolve(&pool, service, "3 minutes").await;
+        dispatcher(&pool).pass().await.unwrap();
+        dispatcher(&pool).pass().await.unwrap();
+        let mut told = titles(&chat);
+        told.sort();
+        assert_eq!(told, [
+            "Critical: web_80_up does not answer on web-1 (acme / paris)",
+            "Resolved: Service nginx on web-1 (acme / paris)",
+        ]);
+        assert_eq!(hidden_by(&pool, site).await, None);
+    }
+
+    #[sqlx::test]
+    async fn a_link_never_hides_a_failure_its_parent_does_not_explain(pool: PgPool) {
+        let (web, chat) = linked_web(&pool).await;
+        // Too many restarts: nginx runs, so the closed port is news.
+        failing(&pool, web, "monitorflow_service_nginx_restarts_per_hour", 60.0).await;
+        dispatcher(&pool).pass().await.unwrap();
+        titles(&chat);
+        let port = failing(&pool, web, PORT, 0.0).await;
+        dispatcher(&pool).pass().await.unwrap();
+        assert_eq!(titles(&chat), ["Critical: Port 80 on web-1 (acme / paris)"]);
+        assert_eq!(hidden_by(&pool, port).await, None);
+        resolve(&pool, port, "20 minutes").await;
+        dispatcher(&pool).pass().await.unwrap();
+        titles(&chat);
+        // A service that stays about to be stopped does not hold for ever.
+        state(&pool, web, ACTIVE, 420.0, None).await;
+        failing(&pool, web, PORT, 0.0).await;
+        dispatcher(&pool).pass().await.unwrap();
+        assert_eq!(titles(&chat), ["Critical: Port 80 on web-1 (acme / paris)"]);
+    }
+
+    #[sqlx::test]
+    async fn a_port_that_outlived_its_service_is_told(pool: PgPool) {
+        let (web, chat) = linked_web(&pool).await;
+        failing(&pool, web, ACTIVE, 600.0).await;
+        dispatcher(&pool).pass().await.unwrap();
+        assert_eq!(titles(&chat), ["Critical: Service nginx on web-1 (acme / paris)"]);
+        // The engine opened it ten minutes later: something else kept it.
+        let port = failing(&pool, web, PORT, 0.0).await;
+        dispatcher(&pool).pass().await.unwrap();
+        assert_eq!(titles(&chat), ["Critical: Port 80 on web-1 (acme / paris)"]);
+        assert_eq!(hidden_by(&pool, port).await, None);
+    }
+
+    #[sqlx::test]
+    async fn a_service_silenced_before_it_stopped_hides_nothing(pool: PgPool) {
+        let (web, chat) = linked_web(&pool).await;
+        let mute = |from: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query(
+                    "INSERT INTO silences (server_id, checks, reason, starts_at, ends_at)
+                     VALUES ($1, '[{\"name\": \"service_nginx\", \"instance\": \"\"}]', 'noisy',
+                             now() + $2::text::interval, now() + interval '1 hour')",
+                )
+                .bind(web)
+                .bind(from)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+        };
+        mute("-1 hour").await;
+        failing(&pool, web, ACTIVE, 5.0).await;
+        let port = failing(&pool, web, PORT, 0.0).await;
+        dispatcher(&pool).pass().await.unwrap();
+        assert_eq!(titles(&chat), ["Critical: Port 80 on web-1 (acme / paris)"]);
+        assert_eq!(hidden_by(&pool, port).await, None);
+        // Silenced once it was told, it still speaks for the port.
+        sqlx::query("DELETE FROM silences").execute(&pool).await.unwrap();
+        resolve(&pool, port, "0 seconds").await;
+        dispatcher(&pool).pass().await.unwrap();
+        titles(&chat);
+        mute("-1 second").await;
+        let port = failing(&pool, web, PORT, 0.0).await;
+        dispatcher(&pool).pass().await.unwrap();
+        assert!(titles(&chat).is_empty());
+        assert!(hidden_by(&pool, port).await.is_some());
+    }
+
+    #[sqlx::test]
+    async fn the_engine_tells_a_linked_check_that_worked_without_its_parent(pool: PgPool) {
+        let (web, _chat) = linked_web(&pool).await;
+        sqlx::query(
+            "INSERT INTO thresholds (server_id, metric, comparison, critical, duration_s)
+             VALUES ($1, $2, '<', 1, 0), ($1, $3, '<', 1, 0), ($1, $4, '<', 1, 0)",
+        )
+        .bind(web)
+        .bind(ACTIVE)
+        .bind(PORT)
+        .bind(WEB)
+        .execute(&pool)
+        .await
+        .unwrap();
+        failing(&pool, web, ACTIVE, 300.0).await;
+        let settings = EngineSettings {
+            poll_interval: Duration::from_millis(50),
+            holds_interval: Duration::from_millis(50),
+            ..EngineSettings::default()
+        };
+        let alerts = Alerts::start(AlertStore::new(pool.clone()), settings, Arc::new(LogNotifier))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let now = Timestamp::now().as_millisecond();
+        let feed = |sensor: &str, ago: i64, value: f64| {
+            let identity = Identity { peer: "web-1".into(), site: "paris".into() };
+            let batch = SampleBatch {
+                samples: vec![Sample {
+                    sensor: sensor.into(),
+                    instance: String::new(),
+                    timestamp_unix_ms: now - ago * 1000,
+                    value,
+                    labels: Default::default(),
+                }],
+            };
+            check_batch(&identity, batch, now).series
+        };
+        // The port worked before the service stopped only, the site after.
+        for (sensor, ago, value) in [
+            ("port_80_up", 330, 1.0),
+            ("web_80_up", 330, 1.0),
+            ("web_80_up", 200, 1.0),
+            ("port_80_up", 100, 0.0),
+            ("web_80_up", 100, 0.0),
+        ] {
+            assert!(alerts.submit(&feed(sensor, ago, value)));
+            alerts.flush().await;
+        }
+        let open: Vec<String> = sqlx::query_scalar(
+            "SELECT metric FROM incidents WHERE server_id = $1 AND metric <> $2",
+        )
+        .bind(web)
+        .bind(ACTIVE)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(open, [WEB]);
+    }
+
     #[sqlx::test]
     async fn a_host_going_down_is_one_incident_and_one_message(pool: PgPool) {
         monitorflow_server::secrets::install_for_tests();
@@ -218,7 +481,7 @@ db_tests! {
         dispatcher(&pool).pass().await.unwrap();
         assert_eq!(
             titles(&chat),
-            ["Critical: ping_up on sw-core (acme / paris); 1 behind it is unreachable"]
+            ["Critical: Ping from the central server on sw-core (acme / paris); 1 behind it is unreachable"]
         );
         let hidden: Option<Uuid> = sqlx::query_scalar("SELECT hidden_by FROM incidents WHERE id = $1")
             .bind(child)
@@ -244,7 +507,7 @@ db_tests! {
             .unwrap();
         dispatcher(&pool).pass().await.unwrap();
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: ping_up is 0 on printer (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Ping from the central server does not answer on printer (acme / paris)"]);
         let hidden: Option<Uuid> = sqlx::query_scalar("SELECT hidden_by FROM incidents WHERE id = $1")
             .bind(child)
             .fetch_one(&pool)
@@ -258,7 +521,7 @@ db_tests! {
             .unwrap();
         event(&pool, child, "resolved", None).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Resolved: ping_up on printer (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Resolved: Ping from the central server on printer (acme / paris)"]);
         // A child hidden that recovers before is never told at all.
         let again = ping_down(&pool, switch).await;
         let child = ping_down(&pool, printer).await;
@@ -291,7 +554,7 @@ db_tests! {
             .unwrap();
         event(&pool, told, "resolved", None).await;
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Resolved: ping_up on printer (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Resolved: Ping from the central server on printer (acme / paris)"]);
     }
 
     #[sqlx::test]
@@ -313,7 +576,7 @@ db_tests! {
             .await
             .unwrap();
         dispatcher(&pool).pass().await.unwrap();
-        assert_eq!(titles(&chat), ["Critical: ping_up on printer (acme / paris)"]);
+        assert_eq!(titles(&chat), ["Critical: Ping from the central server on printer (acme / paris)"]);
         let hidden: Option<Uuid> = sqlx::query_scalar("SELECT hidden_by FROM incidents WHERE id = $1")
             .bind(child)
             .fetch_one(&pool)

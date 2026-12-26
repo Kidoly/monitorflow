@@ -9,6 +9,7 @@ import { administersCustomer, administersEverything, isAdministrator, useMe, use
 import { browserTimeZone, timeZones } from "@/lib/onCall";
 import { usePolledData } from "@/lib/usePolledData";
 import { tagsFor } from "@/lib/useTags";
+import { sendErrorText } from "@/lib/sendError";
 import { Button, fieldClass } from "@/components/ui/Button";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
@@ -268,7 +269,7 @@ export function ReportSchedulesSection() {
       setSent({
         id: schedule.id,
         ok: answer.ok,
-        text: answer.ok ? t("reports.schedule.sent", { to: answer.recipients.join(", ") }) : t("reports.schedule.failed", { error: answer.error ?? "" }),
+        text: answer.ok ? t("reports.schedule.sent", { to: answer.recipients.join(", ") }) : t("reports.schedule.failed", { error: sendErrorText(answer.error ?? "") }),
       });
     } catch (e) {
       setSent({ id: schedule.id, ok: false, text: describeError(e) });
@@ -308,7 +309,7 @@ export function ReportSchedulesSection() {
     {
       key: "last",
       header: t("reports.schedule.last"),
-      cell: (s) => (s.last_error ? <Label tone="bad">{t("reports.schedule.failed", { error: s.last_error })}</Label> : when(s.last_sent_at)),
+      cell: (s) => (s.last_error ? <Label tone="bad">{t("reports.schedule.failed", { error: sendErrorText(s.last_error) })}</Label> : when(s.last_sent_at)),
     },
   ];
   return (

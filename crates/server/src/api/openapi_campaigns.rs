@@ -260,7 +260,8 @@ fn list_campaigns() {}
 ///
 /// Makes a `draft` campaign: nothing is sent to any server until it is
 /// started. Its servers are frozen now: those of `server_ids`, the
-/// unrevoked servers of `site_id` and those with the tag `tag_id` (a
+/// unrevoked servers of `site_id` (network devices have no agent and are
+/// left out) and those with the tag `tag_id` (a
 /// global tag or the customer's, ADR-0240), all of the customer, sorted by
 /// host name. A server added to the site or given the tag later is not
 /// added to this run; editing the campaign or running it again plans its
@@ -323,7 +324,8 @@ fn list_campaigns() {}
             body = campaigns::CampaignDetail, example = draft),
         (status = 400, body = ErrorBody, description = "`invalid`, with `error` saying why: not the \
 expected JSON, no `site_id`, `tag_id` nor `server_ids`, `unknown site <id>`, `unknown tag <id>` or \
-`unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` \
+`unknown server <id>` (not of the customer), `server <id> is revoked`, a network device \
+in `server_ids`, a bad name, `command_ttl_s` \
 outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned \
 snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an \
 unknown classification, a bad held update, a bad exclusion or one that matches a package the \

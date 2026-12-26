@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { setActiveLocale } from "@/i18n/locale";
 import type { ScriptRunDetail } from "@/lib/api";
 import { As, me } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
@@ -56,6 +57,37 @@ describe("script run page", () => {
     await userEvent.click(screen.getByRole("button", { name: "Approve" }));
     expect(await screen.findByText("all good")).toBeInTheDocument();
     expect(fetchMock.mock.calls.some((c) => c[1]?.method === "POST")).toBe(true);
+  });
+
+  it("cancels a sent run that a server has not started, after saying what it does", async () => {
+    const queued = detail({ state: "dispatched", can_approve: false, can_reject: false, dispatched_at: "2026-12-04T22:00:01Z" });
+    queued.servers[0] = { ...queued.servers[0]!, status: "queued" };
+    const cancelled = detail({ state: "cancelled", can_approve: false, can_reject: false, can_cancel: false });
+    const fetchMock = stubFetch({
+      [`GET /api/remediation/script-runs/${ID}`]: { status: 200, body: queued },
+      [`POST /api/remediation/script-runs/${ID}/cancel`]: { status: 200, body: cancelled },
+    });
+    render(
+      <As user={me({ role: "administrator", customer_id: null, site_id: null })}>
+        <ScriptRunPage id={ID} />
+      </As>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel the run" }));
+    expect(screen.getByText(/A server already running it finishes/)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some((c) => c[1]?.method === "POST")).toBe(false);
+    await userEvent.click(screen.getAllByRole("button", { name: "Cancel the run" }).at(-1)!);
+    expect(await screen.findByText("Cancelled")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel the run" })).not.toBeInTheDocument();
+  });
+
+  it("says in French why it is risky and why a server was skipped", async () => {
+    setActiveLocale("fr");
+    const skipped = detail({ state: "dispatched", can_approve: false, can_reject: false, can_cancel: false, reason: "line 1: `make` is not a known command; unknown commands are high impact" });
+    skipped.servers[0] = { ...skipped.servers[0]!, status: "skipped", error: "library scripts are off on this server; run the installer there with MF_ALLOW_SCRIPTS=1" };
+    stubFetch({ [`GET /api/remediation/script-runs/${ID}`]: { status: 200, body: skipped } });
+    render(<ScriptRunPage id={ID} />);
+    expect(await screen.findByText(/^les scripts de la bibliothèque sont désactivés sur ce serveur/)).toBeInTheDocument();
+    expect(screen.getByText(/^ligne 1/)).toHaveTextContent("n’est pas une commande connue");
   });
 
   it("says when the run does not exist", async () => {

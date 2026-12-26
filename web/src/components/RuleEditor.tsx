@@ -20,6 +20,7 @@ import {
 import type { Shape } from "@/lib/alerts";
 import { formatHourMinute, formatWhen } from "@/lib/clock";
 import { metricTitle } from "@/lib/metrics";
+import { isState } from "@/lib/sensors";
 import {
   COMPARE_FUNCTIONS,
   type ConditionForm,
@@ -383,6 +384,7 @@ function ServerResult({
         end={preview.to / 1000}
         format={format}
         thresholds={lines}
+        states={(request.kind ?? "value") === "value" && isState(request.metric)}
         emptyText={t("rules.preview.noSeries")}
       />
       {preview.series

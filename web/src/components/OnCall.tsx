@@ -41,6 +41,7 @@ import {
 import { MOBILE_PHONE_PATH } from "@/lib/mobile";
 import { useScope } from "@/lib/scope";
 import { fromLocalInput } from "@/lib/silences";
+import { sendErrorText } from "@/lib/sendError";
 import { usePolledData } from "@/lib/usePolledData";
 import { minutesText, stepRequest } from "@/lib/followUp";
 import { Button, buttonClass, fieldClass } from "@/components/ui/Button";
@@ -138,7 +139,7 @@ function ContactForm({ contact, onSaved }: { contact: Contact; onSaved: () => vo
       setMessage(
         failed.length === 0
           ? { tone: "ok", text: t("onCall.contact.testSent") }
-          : { tone: "bad", text: failed.map((r) => r.error).join(" ") },
+          : { tone: "bad", text: failed.map((r) => sendErrorText(r.error ?? "")).join(" ") },
       );
       onSaved();
     } catch (e) {
@@ -214,7 +215,7 @@ function ContactForm({ contact, onSaved }: { contact: Contact; onSaved: () => vo
         <Button disabled={busy || !reached} onClick={() => void test()}>
           {t("onCall.contact.sendTest")}
         </Button>
-        {contact.last_error && <Label tone="bad">{contact.last_error}</Label>}
+        {contact.last_error && <Label tone="bad">{sendErrorText(contact.last_error)}</Label>}
       </div>
       {message && (
         <p role={message.tone === "bad" ? "alert" : "status"} className={message.tone === "bad" ? styles.bad : styles.ok}>
@@ -1105,6 +1106,11 @@ export function OnCallPage() {
     followUps.refresh();
     setFollowUpVersion((v) => v + 1);
   };
+  // The schedules say who cannot be told, so they follow a contact saved here.
+  const contactSaved = () => {
+    contact.refresh();
+    refresh();
+  };
   const wait = followUps.data ? administratorsWait(followUps.data.default_steps) : null;
   const reached = contact.data ? Boolean(contact.data.email || contact.data.kind) : true;
   const steps: SetupStep[] = contact.data
@@ -1161,7 +1167,7 @@ export function OnCallPage() {
           <SetupSteps label={t("onCall.setup.label")} steps={steps} />
         </section>
       )}
-      <ContactSection contact={contact.data ?? null} error={contact.error} onSaved={contact.refresh} />
+      <ContactSection contact={contact.data ?? null} error={contact.error} onSaved={contactSaved} />
       {adding && (
         <section className={styles.card} aria-label={t("onCall.form.new")}>
           <ScheduleForm

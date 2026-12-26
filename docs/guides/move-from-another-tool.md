@@ -85,7 +85,7 @@ What maps how:
 
 ## Preview, confirm, undo
 
-1. Read the three lists. Untick anything you do not want: what depends on it (the checks of a server you unticked) is left out too.
+1. Read the three lists. Untick anything you do not want: what depends on it (the checks of a server you unticked) is left out too. Each group shows its first 50 lines: **Show 50 more** opens the next ones, the search finds a line by server, check or name in the source, and the box beside a group's title ticks or unticks all of it, or what the search found.
 2. Choose **Create** (the button says how many items). Everything is created in one step and written to the audit log.
 3. Importing the same configuration again creates nothing twice: lines MonitorFlow has already show **Already there**.
 4. Changed your mind? Open the import under **Earlier imports** and choose **Undo this import…**. It removes what the import created. Servers whose agent has already arrived stay, with their checks and tags, and so does a tag something uses by then, like a rule or another server.

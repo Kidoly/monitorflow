@@ -1,0 +1,63 @@
+.sub {
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.state {
+  display: block;
+  margin-top: 4px;
+}
+
+.keyOwner {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.fingerprint {
+  display: block;
+  max-width: 230px;
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: normal;
+}
+
+.source {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.keyBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-box);
+  background: var(--sunken);
+}
+
+.keyFingerprint {
+  font-family: var(--mono);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.keyLine {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+.retry {
+  margin-top: 10px;
+}
+
+.docs {
+  align-self: flex-start;
+}

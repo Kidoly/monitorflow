@@ -496,6 +496,30 @@ describe("NotificationsPage", () => {
     expect(await within(row).findByText("Test sent")).toBeInTheDocument();
   });
 
+  it("says in French why a test failed, with the technical cause", async () => {
+    stubFetch({
+      [`GET ${CHANNELS}`]: { status: 200, body: { channels: [hook()] } },
+      "GET /api/customers": customers,
+      "GET /api/sites": noSites,
+      [`POST ${CHANNELS}/n1/test`]: {
+        status: 200,
+        body: { ok: false, error: "Could not connect to hooks.example.com: tcp connect error: Connection refused (os error 111)" },
+      },
+    });
+    const user = userEvent.setup();
+    setActiveLocale("fr");
+    try {
+      page();
+      await user.click(await screen.findByRole("button", { name: "Envoyer un test" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Connexion à hooks.example.com impossible");
+      expect(alert).toHaveTextContent("tcp connect error: Connection refused (os error 111)");
+      expect(alert).not.toHaveTextContent("Could not connect");
+    } finally {
+      setActiveLocale("en");
+    }
+  });
+
   it("keeps a saved secret unless a new one is typed, and generates one", async () => {
     const fetchMock = stubFetch({
       [`GET ${CHANNELS}`]: { status: 200, body: { channels: [hook()] } },

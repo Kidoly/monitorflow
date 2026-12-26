@@ -15,12 +15,12 @@
   font-weight: 500;
 }
 
-/* The search at the right of the title, 280 px, the whole line on a phone. */
+/* The search at the right of the title, 300 px, the whole line on a phone. */
 .search {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 280px;
+  width: 300px;
   max-width: 100%;
   margin-left: auto;
   min-height: var(--control-h);

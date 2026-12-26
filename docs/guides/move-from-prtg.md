@@ -70,7 +70,7 @@ The token, passhash and proxy password are used for this one reading only: Monit
 
 MonitorFlow reads the probes, groups, devices and sensors, the limits of the channels it can move, dependencies, auto-discovery, the maintenance windows, schedules and pauses, and the notification templates. A large installation takes a minute: requests are sent a few at a time so PRTG is not slowed down.
 
-The preview lists everything in three parts: what maps exactly, what is approximated (with how it differs) and what cannot be moved (with why). Untick what you do not want: unticking a server unticks its checks, thresholds and silences. Importing again creates nothing twice: what MonitorFlow has already shows **Already there**.
+The preview lists everything in three parts: what maps exactly, what is approximated (with how it differs) and what cannot be moved (with why). Untick what you do not want: unticking a server unticks its checks, thresholds and silences. Each group shows its first 50 lines: **Show 50 more** opens the next ones, the search finds a line by server, check or name in the source, and the box beside a group's title ticks or unticks all of it, or what the search found. Importing again creates nothing twice: what MonitorFlow has already shows **Already there**.
 
 ## Confirm, then install the agents
 

@@ -166,7 +166,7 @@ db_tests! {
         assert_eq!(sent["site_id"], 100);
         assert_eq!(sent["tickettype_id"], 1);
         assert_eq!(sent["category_1"], "Hardware>Server");
-        assert_eq!(sent["summary"], "Critical: disk_used_percent (/var0) on paris-web");
+        assert_eq!(sent["summary"], "Critical: disk_used_percent /var0 on paris-web");
         let details = sent["details"].as_str().unwrap();
         assert!(details.contains(&format!("{WEB}/incidents/view/?id={incident}")), "{details}");
         assert_eq!(ticket(&pool, incident).await, Some(("open".into(), Some(5001), None)));

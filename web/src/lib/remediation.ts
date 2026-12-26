@@ -16,6 +16,7 @@ import { formatDay } from "@/components/ui/time";
 import { t } from "@/i18n";
 import { activeLocale } from "@/i18n/locale";
 import { formatBytes } from "@/lib/format";
+import { serverReason } from "./serverReasons";
 
 /** The `risk` status word of a tier (`StatusLabel kind="risk"`). */
 export function riskWord(tier: RiskTier): "read-only" | "low-impact" | "high-impact" | "forbidden" {
@@ -180,14 +181,12 @@ export function commandError(payload: Record<string, unknown>): string {
 }
 
 /**
- * Why the rules gave a tier, in the active language for the builtin rule
- * most commands meet ("`df` only reports system state"); other rules'
- * reasons are shown as the server wrote them.
+ * Why the rules gave a tier, in the active language for the builtin
+ * rules; an administrator's rule is shown as the server wrote it.
  */
 export function ruleReason(rule: unknown, reason: string): string {
   const builtin = rule && typeof rule === "object" && (rule as Record<string, unknown>).source === "builtin";
-  const reports = builtin ? /^`([^`]+)` only reports system state$/.exec(reason) : null;
-  return reports ? t("remediation.rule.reportsState", { program: reports[1]! }) : reason;
+  return builtin ? serverReason(reason) : reason;
 }
 
 /**

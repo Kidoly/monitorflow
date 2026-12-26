@@ -1,10 +1,9 @@
 import { t } from "@/i18n";
 
-import type { EffectiveSensor, Incident, SensorSeries, SensorValueList } from "./api";
+import type { CheckRef, EffectiveSensor, Incident, SensorSeries, SensorValueList } from "./api";
 import { checkTitle } from "./alerts";
 import { formatValue, unitOf } from "./format";
-import { METRIC_PREFIX, metricTitle, shortMetric } from "./metrics";
-import { websiteLabel } from "./website";
+import { METRIC_PREFIX, hasOwnTitle, measureTitle, metricTitle, metricTitleOn, serviceName, shortMetric } from "./metrics";
 
 /**
  * The metric that stands for a sensor in the server's sensor list, by
@@ -151,7 +150,12 @@ export function sensorOf(sensors: EffectiveSensor[], metric: string): EffectiveS
     .sort((a, b) => b.name.length - a.name.length)[0];
 }
 
-/** A row's title: "Disk used /var", "nginx.service", "Port 443". */
+/** The check an incident is about, as the sensor of its titles: `instance` is the incident's. */
+export function sensorOfCheck(check: CheckRef, instance: string): EffectiveSensor {
+  return { origin: "server", entry_id: null, interval_ms: 0, timeout_ms: null, instance: check.probe ? instance : "", ...check };
+}
+
+/** A row's title: "Disk used /var", "Service nginx", "Port 443". */
 export function seriesTitle(sensor: EffectiveSensor | undefined, metric: string, instance: string): string {
   const shown = instance === "total" ? "" : instance;
   const primary = sensor && primaryMetric(sensor).metric === metric;
@@ -179,39 +183,63 @@ export function seriesTitle(sensor: EffectiveSensor | undefined, metric: string,
         return shown ? t("sensors.title.diskioOn", { instance: shown }) : t("sensors.title.diskio");
       case "systemd":
       case "windows_service":
-        return shown || sensor.name;
+        return shown ? t("checks.title.service", { name: serviceName(shown) }) : checkTitle(sensor);
       case "port":
-        return t("sensors.title.port", { port: shown || sensor.name });
       case "http":
-        return t("sensors.title.website", { host: websiteLabel(sensor.params.url) || sensor.name });
       case "log":
       case "eventlog":
       case "script":
-        return sensor.name;
+        return checkTitle(sensor);
     }
   }
-  return `${metricTitle(metric)}${shown ? ` ${shown}` : ""}`;
+  // Another metric of a check: "Port 80 · connection time".
+  const short = shortMetric(metric);
+  if (sensor && !primary && !hasOwnTitle(metric) && short.startsWith(`${sensor.name}_`)) {
+    const service = shown && (sensor.kind === "systemd" || sensor.kind === "windows_service");
+    const title = measureTitle(
+      service ? t("checks.title.service", { name: serviceName(shown) }) : checkTitle(sensor),
+      short.slice(sensor.name.length + 1),
+    );
+    return service || !shown || shown === sensor.instance ? title : `${title} ${shown}`;
+  }
+  return metricTitleOn(metric, shown);
 }
+
+/** The words of a metric that is a state, for 0 and for 1: "closed" and "open"; null for a metric that is a quantity. */
+export function stateWords(metric: string): [zero: string, one: string] | null {
+  const short = shortMetric(metric);
+  if (short === "wazuh_agent_connected") return [t("sensors.value.disconnected"), t("sensors.value.connected")];
+  if (short.endsWith("_active")) return [t("sensors.value.inactive"), t("sensors.value.active")];
+  if (short.endsWith("oper_up") || short.endsWith("admin_up")) return [t("sensors.value.down"), t("sensors.value.up")];
+  if (short.endsWith("_on_battery") || short.endsWith("_battery_low")) return [t("sensors.value.no"), t("sensors.value.yes")];
+  if ((short.startsWith("ping") || short.startsWith("snmp")) && short.endsWith("_up")) return [t("sensors.value.noAnswer"), t("sensors.value.answers")];
+  // A website check: "http_shop_example_com_up" (ADR-0150).
+  if (short.startsWith("http_") && short.endsWith("_up")) return [t("sensors.value.fails"), t("sensors.value.answers")];
+  if (short.endsWith("_up")) return [t("sensors.value.closed"), t("sensors.value.open")];
+  if (short.endsWith("_loaded")) return [t("sensors.value.notLoaded"), t("sensors.value.loaded")];
+  if (short.endsWith("_installed")) return [t("sensors.value.notInstalled"), t("sensors.value.installed")];
+  // One container's or node's state (ADR-0235).
+  switch (stateOf(short)) {
+    case "running":
+      return [t("sensors.value.stopped"), t("sensors.value.running")];
+    case "ready":
+      return [t("sensors.value.notReady"), t("sensors.value.ready")];
+    case "online":
+      return [t("sensors.value.offline"), t("sensors.value.online")];
+    case null:
+      return null;
+  }
+}
+
+/** Whether `metric` is one of two states, 0 or 1, not a quantity. */
+export const isState = (metric: string): boolean => stateWords(metric) !== null;
 
 /** A value as a sensor list shows it: unit states in words, others in their unit. */
 export function formatSensorValue(metric: string, value: number | null | undefined): string {
   if (value === null || value === undefined) return "–";
-  const short = shortMetric(metric);
-  if (short === "wazuh_agent_connected") return value === 1 ? t("sensors.value.connected") : t("sensors.value.disconnected");
-  if (short.endsWith("_active")) return value === 1 ? t("sensors.value.active") : t("sensors.value.inactive");
-  if (short.endsWith("oper_up") || short.endsWith("admin_up")) return value === 1 ? t("sensors.value.up") : t("sensors.value.down");
-  if (short.endsWith("_on_battery") || short.endsWith("_battery_low")) return value === 1 ? t("sensors.value.yes") : t("sensors.value.no");
-  if ((short.startsWith("ping") || short.startsWith("snmp")) && short.endsWith("_up")) return value === 1 ? t("sensors.value.answers") : t("sensors.value.noAnswer");
-  // A website check: "http_shop_example_com_up" (ADR-0150).
-  if (short.startsWith("http_") && short.endsWith("_up")) return value === 1 ? t("sensors.value.answers") : t("sensors.value.fails");
-  if (short.endsWith("_up")) return value === 1 ? t("sensors.value.open") : t("sensors.value.closed");
-  if (short.endsWith("_loaded")) return value === 1 ? t("sensors.value.loaded") : t("sensors.value.notLoaded");
-  if (short.endsWith("_installed")) return value === 1 ? t("sensors.value.installed") : t("sensors.value.notInstalled");
-  // One container's or node's state (ADR-0235).
-  const state = value === 0 || value === 1 ? stateOf(short) : null;
-  if (state === "running") return value === 1 ? t("sensors.value.running") : t("sensors.value.stopped");
-  if (state === "ready") return value === 1 ? t("sensors.value.ready") : t("sensors.value.notReady");
-  if (state === "online") return value === 1 ? t("sensors.value.online") : t("sensors.value.offline");
+  const words = stateWords(metric);
+  // A container's or node's metric with another value is a number of its own (ADR-0235).
+  if (words && (value === 0 || value === 1 || stateOf(shortMetric(metric)) === null)) return words[value === 1 ? 1 : 0];
   return formatValue(value, unitOf(metric));
 }
 
@@ -234,6 +262,8 @@ export interface SensorRow {
   error: string | null;
   /** No sample yet, as for a check just added: not a failure. */
   waiting: boolean;
+  /** The check does not work, and `reason` says why: its agent cannot read it, or no value ever came. */
+  failing: boolean;
   /** The worst open incident on the sensor's metrics for this instance. */
   incident: Incident | undefined;
   status: SensorStatus;
@@ -244,14 +274,14 @@ export interface SensorRow {
 }
 
 /** The recent values of a sensor's primary metric, or why they could not be read. */
-export type SensorValues = { series: SensorSeries[]; reason: string | null } | { error: string };
+export type SensorValues = { series: SensorSeries[]; reason: string | null; failing?: boolean } | { error: string };
 
 /** Each sensor's entry of `list`, by name and configured instance. */
 export function valuesBySensor(sensors: EffectiveSensor[], list: SensorValueList): Map<EffectiveSensor, SensorValues> {
   return new Map(
     sensors.map((sensor) => {
       const found = list.sensors.find((v) => v.name === sensor.name && v.instance === sensor.instance);
-      return [sensor, found ? { series: found.series, reason: found.reason } : { series: [], reason: null }];
+      return [sensor, found ? { series: found.series, reason: found.reason, ...(found.failing && { failing: true }) } : { series: [], reason: null }];
     }),
   );
 }
@@ -291,6 +321,8 @@ export function sensorRows(
     const incidents = openIncidents.filter((i) => sensorOf(sensors, i.metric) === sensor);
     const per = sensor.primary?.per;
     const error = result && "error" in result ? result.error : null;
+    const failing = Boolean(result && "failing" in result && result.failing);
+    const reason = result && "reason" in result ? result.reason : null;
     const instances = series.length > 0 ? series.map((s) => s.instance) : per ? [] : [queried ?? ""];
     const rows: SensorRow[] = [];
     for (const instance of instances) {
@@ -299,7 +331,8 @@ export function sensorRows(
       // A sensor with one row owns all its incidents (load average under CPU usage).
       const own = instances.length === 1 && !per ? incidents : incidents.filter((i) => i.instance === instance);
       const incident = own.reduce<Incident | undefined>(worse, undefined);
-      const late = shown ? shown.reason : result && "reason" in result ? result.reason : null;
+      // A container's row keeps its own reason: its check's row says why the check fails.
+      const late = shown && (per || !failing) ? shown.reason : reason;
       rows.push({
         key: `${sensor.name}/${sensor.instance}/${instance}`,
         sensor,
@@ -311,7 +344,8 @@ export function sensorRows(
         reason: incident ? (incident.reason ?? null) : late,
         error: incident ? null : error,
         // Never reported: no series at all, as for a check just added.
-        waiting: !incident && !error && value === null && !shown,
+        waiting: !incident && !error && !failing && value === null && !shown,
+        failing: !incident && !error && !per && failing,
         incident,
         status: incident ? incident.severity : error || late || value === null ? "unknown" : "ok",
         ...(per && { nested: true }),
@@ -324,7 +358,6 @@ export function sensorRows(
     rows.sort(order);
     const own = incidents.filter((i) => !instances.includes(i.instance));
     const incident = own.reduce<Incident | undefined>(worse, undefined);
-    const reason = result && "reason" in result ? result.reason : null;
     const worst = rows[0]?.status;
     const head: SensorRow = {
       key: `${sensor.name}/${sensor.instance}`,
@@ -334,11 +367,12 @@ export function sensorRows(
       title: checkTitle(sensor),
       value: incident ? incident.last_value : null,
       points: [],
-      reason: incident ? (incident.reason ?? null) : rows.length === 0 ? reason : null,
+      reason: incident ? (incident.reason ?? null) : rows.length === 0 || failing ? reason : null,
       error: incident || rows.length > 0 ? null : error,
-      waiting: !incident && !error && rows.length === 0,
+      waiting: !incident && !error && !failing && rows.length === 0,
+      failing: !incident && !error && failing,
       incident,
-      status: [incident?.severity, worst, rows.length === 0 ? "unknown" : "ok"]
+      status: [incident?.severity, worst, rows.length === 0 || failing ? "unknown" : "ok"]
         .filter((s): s is SensorStatus => s !== undefined)
         .reduce((a, b) => (RANK[a] <= RANK[b] ? a : b)),
       group: { count: rows.length, label: perWords(per).count(rows.length) },

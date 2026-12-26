@@ -231,6 +231,15 @@ pub fn no_data(age_s: Option<i64>) -> String {
     }
 }
 
+/// The sentence for a check that never sent a value, `s` seconds after its
+/// agent took it.
+pub fn never_sent(s: i64) -> String {
+    format!(
+        "No value in the {} since the agent got this check. The agent's log says why",
+        span(s)
+    )
+}
+
 /// The sentence for a sensor that sent nothing in the last `window_s`
 /// seconds.
 pub fn no_data_within(window_s: i64) -> String {
@@ -271,13 +280,17 @@ fn state_words(short: &str, value: f64) -> Option<(&'static str, &'static str)> 
 }
 
 /// A script's Nagios status (0 OK, 1 warning, 2 critical, else unknown).
-fn script_status(value: f64, open: bool) -> String {
-    let word = match value as i64 {
+pub fn script_word(value: f64) -> &'static str {
+    match value as i64 {
         0 => "OK",
         1 => "warning",
         2 => "critical",
         _ => "unknown",
-    };
+    }
+}
+
+fn script_status(value: f64, open: bool) -> String {
+    let word = script_word(value);
     if open {
         format!("The script reports {word}")
     } else {

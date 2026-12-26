@@ -269,11 +269,12 @@ a site (`site`), of a business service (`business_service`) or of one customer w
 ADR-0240; `customer_id` is needed for a global tag), all of one customer, now or at `scheduled_at`. \
 The servers of a site, a service or a tag are those of the moment the run is made: the run keeps \
 them, approved or not, whatever the tag does later. A tag gives no right: only the servers the caller \
-reads are taken. The risk rules classify it for each server's site: forbidden is 400; otherwise it is \
+reads are taken. Network devices and servers without an agent run nothing: named, they are refused, \
+and they are left out of a site, a service or a tag. The risk rules classify it for each server's site: forbidden is 400; otherwise it is \
 `scheduled` when the caller may approve its tier on every site (approver for `read_only` and \
 `low_impact`, administrator for `high_impact`), else `awaiting_approval` until an approver decides, \
 for 24 hours at most. When its time comes, each server gets a signed `run_script` command; a server \
-that removed, runs another system, has scripts turned off, or that a rule now forbids is `skipped` \
+that was removed, runs another system, has scripts turned off, or that a rule now forbids is `skipped` \
 with the reason. A command waits an hour for an offline server.\n\n\
 **Who**: the script's `run_role` on every server's site. **Area**: `remediation`. Audited as \
 `script.run`.",
@@ -292,7 +293,7 @@ with the reason. A command waits an hour for an offline server.\n\n\
     responses(
         (status = 201, description = "Made", body = scripts::RunDetail,
             example = json!(run_detail("awaiting_approval"))),
-        (status = 400, description = "No server, servers of several customers, another customer's \
+        (status = 400, description = "No server, one without an agent, servers of several customers, another customer's \
 script, a global tag without `customer_id` or a customer's tag with another, a missing or bad \
 parameter, an unknown version, a time over a year ahead, or forbidden by the risk rules: `invalid`",
             body = ErrorBody),
@@ -371,8 +372,9 @@ fn reject_run() {}
 
 #[utoipa::path(post, path = "/api/v1/remediation/script-runs/{id}/cancel", tag = "scripts",
     summary = "Cancel a script run",
-    description = "Cancels a run that waits for approval or for its time. Commands already sent are \
-not recalled.\n\n\
+    description = "Cancels a run that waits for approval or for its time. Of a run already sent, \
+cancels the commands of the servers that have not started it, offline ones for example; the others \
+finish, and the run stays `dispatched`. When no server had started, it becomes `cancelled`.\n\n\
 **Who**: the person who asked for it, or an approver or above on every server's site. **Area**: \
 `remediation`. Audited as `script_run.cancel`.",
     params(("id" = uuid::Uuid, Path, description = "The run")),
@@ -382,7 +384,8 @@ not recalled.\n\n\
         (status = 403, description = "Neither its requester nor an approver: `forbidden`",
             body = ErrorBody),
         (status = 404, description = "No such run: `not_found`", body = ErrorBody),
-        (status = 409, description = "Sent, or ended already: `conflict`", body = ErrorBody),
+        (status = 409, description = "Started on every server, or ended already: `conflict`",
+            body = ErrorBody),
     ))]
 fn cancel_run() {}
 

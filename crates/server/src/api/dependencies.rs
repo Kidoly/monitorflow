@@ -26,7 +26,7 @@ use super::sensors::{body, parse_id};
 use super::servers::{ServerState, ServerView};
 use super::ApiState;
 use crate::dependencies::store::{self, Streams};
-use crate::dependencies::{graph, CheckRef, Edge, Hold, Holds, Node};
+use crate::dependencies::{graph, CheckRef, Edge, Hold, Holds, LinkReason, Node};
 use crate::sensor_config::builtin_defaults;
 
 /// Most children one request puts behind a parent.
@@ -115,9 +115,16 @@ pub struct DependencyView {
     pub parent: EndView,
     /// `null` for an automatic one.
     pub created_at: Option<Timestamp>,
-    /// Who added it; `null` for an automatic one, an import's without a
-    /// person, or once the account is removed.
+    /// Who added it; `null` for an automatic one, one MonitorFlow set
+    /// (`reason`), an import's without a person, or once the account is
+    /// removed.
     pub created_by: Option<String>,
+    /// Why MonitorFlow set it itself, between two checks of one server that
+    /// fail for the same cause (ADR-0249): `same_service`, the parent
+    /// watches the service that listens on the child's port;
+    /// `same_address`, both connect to the same port of the server. `null`
+    /// for any other. Once removed, it is not set again.
+    pub reason: Option<LinkReason>,
     /// Whether the caller may remove it.
     pub can_change: bool,
 }
@@ -341,6 +348,7 @@ async fn views(
                 parent,
                 created_at,
                 created_by,
+                reason: edge.link.map(|link| link.reason),
             })
         })
         .collect();
@@ -421,22 +429,28 @@ pub(super) async fn mark_unreachable(
 }
 
 /// What is behind the parent the open incident `incident` says is down,
-/// as far as the user may read.
+/// as far as the user may read, and the checks of its server that fail
+/// with it (ADR-0249).
 pub(super) async fn hides(
     state: &ApiState,
     user: &CurrentUser,
     incident: Uuid,
-) -> Result<Vec<EndView>, sqlx::Error> {
+) -> Result<(Vec<EndView>, Vec<EndView>), sqlx::Error> {
     let mut conn = state.pool.acquire().await?;
     let holds = holds(state, &mut conn).await?;
     let behind = holds.behind_incident(incident);
     let places = places(&mut conn, &behind).await?;
     let readable = user.readable_sites();
-    Ok(behind
-        .iter()
-        .filter_map(|n| end_view(n, &places))
-        .filter(|v| readable.contains(v.site_id))
-        .collect())
+    let (linked, behind): (Vec<&Node>, Vec<&Node>) =
+        behind.iter().partition(|node| holds.linked(node));
+    let views = |nodes: Vec<&Node>| {
+        nodes
+            .into_iter()
+            .filter_map(|n| end_view(n, &places))
+            .filter(|v| readable.contains(v.site_id))
+            .collect()
+    };
+    Ok((views(behind), views(linked)))
 }
 
 /// Why each of `servers` that is unreachable now is, for dashboards.
@@ -746,17 +760,85 @@ pub async fn create(
         .bind(user.id)
         .fetch_one(&mut *tx)
         .await?;
+        forget_refusal(&mut tx, child, &parent).await?;
         record(&mut tx, &user, "dependency.create", id, child, &parent).await?;
         created.push(Edge {
             id: Some(id),
             child: child.clone(),
             parent: parent.clone(),
+            link: None,
         });
     }
     let refs: Vec<&Edge> = created.iter().collect();
     let dependencies = views(&mut tx, &user, &refs).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(DependencyList { dependencies })))
+}
+
+/// The names and instances of two checks of one server, between which
+/// MonitorFlow may set a link.
+fn same_server<'a>(child: &'a Node, parent: &'a Node) -> Option<(Uuid, [&'a str; 4])> {
+    match (child, parent) {
+        (Node::Check(server, name, instance), Node::Check(other, parent, parent_instance))
+            if server == other =>
+        {
+            Some((*server, [name, instance, parent, parent_instance]))
+        }
+        _ => None,
+    }
+}
+
+/// Remembers that someone undid `child` behind `parent`, so MonitorFlow
+/// does not link them again (ADR-0249), whoever had set it.
+async fn refuse_link(
+    db: &mut PgConnection,
+    user: &CurrentUser,
+    child: &Node,
+    parent: &Node,
+) -> Result<(), sqlx::Error> {
+    let Some((server, [name, instance, parent, parent_instance])) = same_server(child, parent)
+    else {
+        return Ok(());
+    };
+    sqlx::query(
+        "INSERT INTO dependency_refusals (server_id, check_name, check_instance,
+                                          parent_check_name, parent_check_instance, refused_by)
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
+    )
+    .bind(server)
+    .bind(name)
+    .bind(instance)
+    .bind(parent)
+    .bind(parent_instance)
+    .bind(user.id)
+    .execute(&mut *db)
+    .await?;
+    Ok(())
+}
+
+/// Forgets it once someone sets that dependency.
+async fn forget_refusal(
+    db: &mut PgConnection,
+    child: &Node,
+    parent: &Node,
+) -> Result<(), sqlx::Error> {
+    let Some((server, [name, instance, parent, parent_instance])) = same_server(child, parent)
+    else {
+        return Ok(());
+    };
+    sqlx::query(
+        "DELETE FROM dependency_refusals
+         WHERE server_id = $1 AND check_name = $2 AND check_instance = $3
+           AND parent_check_name = $4 AND parent_check_instance = $5",
+    )
+    .bind(server)
+    .bind(name)
+    .bind(instance)
+    .bind(parent)
+    .bind(parent_instance)
+    .execute(&mut *db)
+    .await?;
+    Ok(())
 }
 
 /// `DELETE /api/dependencies/{id}`. Operators of both ends' sites.
@@ -781,6 +863,7 @@ pub async fn remove(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    refuse_link(&mut tx, &user, &edge.child, &edge.parent).await?;
     record(
         &mut tx,
         &user,

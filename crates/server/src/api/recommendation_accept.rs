@@ -485,6 +485,11 @@ pub async fn accept(
         }));
     }
     tx.commit().await?;
+    // The checks are added whatever happens to their links (ADR-0249); the
+    // agent's next report sets them otherwise.
+    if let Err(error) = crate::dependencies::links::refresh(&state.pool, server).await {
+        tracing::warn!(server = %server, %error, "could not link the new checks");
+    }
     tracing::info!(user = %user.id, server = %server, checks = added.len(), "check recommendations accepted");
     Ok((StatusCode::CREATED, Json(AcceptResult { added })))
 }
@@ -527,6 +532,7 @@ mod tests {
         Recommendation {
             key: "postgresql".into(),
             title: "PostgreSQL is running".into(),
+            name: None,
             evidence: Vec::new(),
             checks: vec![
                 proposed(
