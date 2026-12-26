@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { LoginForm } from "@/components/LoginForm";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Sign in · MonitorFlow" };
+export const metadata = pageMetadata("signIn");
 
 export default function LoginPage() {
   return <LoginForm />;

@@ -8,9 +8,14 @@ export function formatClock(date: Date): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-/** Local date and time, as in titles: "2026-10-22 14:31:53". */
+/** Local date and time to the second, as in titles and log lines: "22 Oct 2026 14:31:53", "22 oct. 2026 14:31:53". */
 export function formatExact(date: Date): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${formatClock(date)}`;
+  return `${formatDate(date)} ${formatClock(date)}`;
+}
+
+/** Local date and time to the minute: "22 Oct 2026 14:31". */
+export function formatMinute(date: Date): string {
+  return `${formatDate(date)} ${formatClock(date).slice(0, 5)}`;
 }
 
 const STEPS = [
@@ -66,16 +71,22 @@ export function formatDate(date: Date): string {
   return `${date.getDate()} ${date.toLocaleString(locale, { month: "short" })} ${date.getFullYear()}`;
 }
 
+/** A calendar day the API sends as "2026-11-04", in words: "4 Nov 2026". Anything else stays as it is. */
+export function formatCivilDate(day: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  return match ? formatDate(new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))) : day;
+}
+
 /**
  * A moment in a table relative to the day of `now`: "10:12 today",
- * "Yesterday 23:10", "20 Oct 08:00", or "2025-12-30 08:00" in another year.
+ * "Yesterday 23:10", "20 Oct 08:00", or "30 Dec 2025 08:00" in another year.
  */
 export function formatDay(date: Date, now: Date): string {
   const clock = formatClock(date).slice(0, 5);
   const days = daysBetween(date, now);
   if (days === 0) return t("format.today", { clock });
   if (days === 1) return t("format.yesterday", { clock });
-  if (date.getFullYear() !== now.getFullYear()) return formatExact(date).slice(0, 16);
+  if (date.getFullYear() !== now.getFullYear()) return formatMinute(date);
   return `${formatShortDate(date)} ${clock}`;
 }
 

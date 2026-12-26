@@ -90,7 +90,7 @@ function Logs({ server }: { server: ServerDetail }) {
     <div className={styles.tab}>
       <FilterBar
         label={t("server.logs.filters")}
-        search={{ name: "q", label: t("server.logs.search"), placeholder: t("server.logs.search"), width: 260 }}
+        search={{ name: "q", label: t("server.logs.search"), placeholder: t("server.logs.search") }}
         filters={[
           {
             name: "level",

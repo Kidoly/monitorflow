@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { IntegrationsPage } from "@/components/IntegrationsAdmin";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Custom webhooks · MonitorFlow" };
+export const metadata = pageMetadata("webhooks");
 
 export default function Webhooks() {
   return <IntegrationsPage />;

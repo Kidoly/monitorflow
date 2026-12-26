@@ -104,6 +104,7 @@ export function ServerProcessesTab({ server }: { server: ServerDetail }) {
       <SearchField
         label={t("processes.filter")}
         placeholder={t("processes.filter.placeholder")}
+        width={320}
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
       />

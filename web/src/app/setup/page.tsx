@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { SetupForm } from "@/components/SetupForm";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Set up · MonitorFlow" };
+export const metadata = pageMetadata("setup");
 
 export default function SetupPage() {
   return <SetupForm />;

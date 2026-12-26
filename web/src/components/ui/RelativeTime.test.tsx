@@ -25,9 +25,9 @@ describe("RelativeTime", () => {
     const time = screen.getByText("12 s ago", { exact: false });
     expect(time.tagName).toBe("TIME");
     expect(time).toHaveAttribute("datetime", value.toISOString());
-    expect(time).toHaveAttribute("title", "2026-10-22 14:31:53");
-    expect(time).toHaveTextContent("12 s ago, 2026-10-22 14:31:53");
-    expect(formatExact(value)).toBe("2026-10-22 14:31:53");
+    expect(time).toHaveAttribute("title", "22 Oct 2026 14:31:53");
+    expect(time).toHaveTextContent("12 s ago, 22 Oct 2026 14:31:53");
+    expect(formatExact(value)).toBe("22 Oct 2026 14:31:53");
   });
 
   it("says when it is frozen at the last successful refresh", () => {

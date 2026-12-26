@@ -5,12 +5,12 @@
 //! A spec that cannot run (unknown kind, invalid name or interval, bad
 //! parameters, duplicate, refused by this host) is reported in the
 //! acknowledgement; the others run. Sensors are wrapped so that a
-//! permanent error, which stops them (ADR-0012), is reported too. Nothing
-//! here can stop the agent.
+//! permanent error, which stops them (ADR-0012), and collections that keep
+//! failing are reported too. Nothing here can stop the agent.
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use monitorflow_common::config::{AgentSensorsConfig, ScriptArgs};
@@ -239,51 +239,167 @@ impl Down {
     }
 }
 
-/// A permanent error of a running sensor, after which the scheduler stops
-/// it: the spec's name and instance, and the error.
+/// What changed for a running sensor: the spec's name and instance, and
+/// how it does now.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Failure {
+pub struct Report {
     pub name: String,
     pub instance: String,
-    pub message: String,
+    pub health: Health,
 }
 
-/// Where [`watch`]ed sensors report their [`Failure`]. Unbounded, but each
-/// sensor reports at most once, since it stops right after.
-pub type Failures = mpsc::UnboundedSender<Failure>;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Health {
+    /// Stopped by a permanent error: the scheduler calls it no more.
+    Stopped(String),
+    /// Still running, but its collections keep failing, with this error.
+    Failing(String),
+    /// Its collections work again.
+    Working,
+}
 
-/// `sensor`, reporting its permanent errors to `failures`.
+/// Where [`watch`]ed sensors [`Report`]. Unbounded, but a sensor reports
+/// at most once per collection, and only a change.
+pub type Reports = mpsc::UnboundedSender<Report>;
+
+/// Collections in a row that must fail before a sensor that worked is
+/// reported: one busy file or slow answer is no news. One that never
+/// worked is reported at once, as nothing else says why it has no value.
+pub const FAILING_AFTER: u32 = 3;
+/// With this interval or a longer one, a single failure is reported:
+/// waiting for three would take a quarter of an hour, or days.
+const SLOW_INTERVAL: Duration = Duration::from_secs(5 * 60);
+
+/// `sensor`, reporting to `reports` when it stops working and when it
+/// works again.
 pub fn watch(
     sensor: Arc<dyn Sensor>,
     config: &sensors::SensorConfig,
-    failures: &Failures,
+    reports: &Reports,
 ) -> Arc<dyn Sensor> {
     Arc::new(Watched {
         sensor,
-        name: config.name.clone(),
-        instance: config.instance.clone(),
-        failures: failures.clone(),
+        history: Arc::new(History {
+            name: config.name.clone(),
+            instance: config.instance.clone(),
+            after: if config.interval >= SLOW_INTERVAL {
+                1
+            } else {
+                FAILING_AFTER
+            },
+            reports: reports.clone(),
+            state: Mutex::default(),
+        }),
     })
 }
 
 struct Watched {
     sensor: Arc<dyn Sensor>,
+    history: Arc<History>,
+}
+
+/// How the collections of one sensor went.
+struct History {
     name: String,
     instance: String,
-    failures: Failures,
+    after: u32,
+    reports: Reports,
+    state: Mutex<HistoryState>,
+}
+
+#[derive(Default)]
+struct HistoryState {
+    worked: bool,
+    /// Failures in a row.
+    failures: u32,
+    /// The error last reported, until the sensor works.
+    reported: Option<String>,
+}
+
+impl History {
+    fn send(&self, health: Health) {
+        // Closed only once the configuration was replaced.
+        let _ = self.reports.send(Report {
+            name: self.name.clone(),
+            instance: self.instance.clone(),
+            health,
+        });
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, HistoryState> {
+        // Plain assignments only: a panic leaves the state consistent.
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn worked(&self) {
+        let mut state = self.state();
+        state.worked = true;
+        state.failures = 0;
+        if state.reported.take().is_some() {
+            self.send(Health::Working);
+        }
+    }
+
+    /// A new error replaces the reported one only every `after` failures,
+    /// so a message that changes each time is not sent each time.
+    fn failed(&self, message: String) {
+        let mut state = self.state();
+        state.failures = state.failures.saturating_add(1);
+        let first = !state.worked && state.reported.is_none();
+        if (first || state.failures.is_multiple_of(self.after))
+            && state.reported.as_ref() != Some(&message)
+        {
+            state.reported = Some(message.clone());
+            self.send(Health::Failing(message));
+        }
+    }
+}
+
+/// Reports a collection dropped before it ended: past its deadline when
+/// the scheduler gave up on it, or by a panic. Dropped earlier, the
+/// sensors are only being stopped.
+struct Unfinished<'a> {
+    history: &'a History,
+    started: tokio::time::Instant,
+    deadline: tokio::time::Instant,
+    done: bool,
+}
+
+impl Drop for Unfinished<'_> {
+    fn drop(&mut self) {
+        if self.done {
+            return;
+        }
+        if std::thread::panicking() {
+            self.history
+                .failed("the check failed unexpectedly; the agent's log has more".into());
+        } else if tokio::time::Instant::now() >= self.deadline {
+            let allowed = self.deadline.duration_since(self.started);
+            self.history.failed(format!(
+                "no answer within {} s",
+                allowed.as_secs_f64().ceil()
+            ));
+        }
+    }
 }
 
 #[async_trait::async_trait]
 impl Sensor for Watched {
     async fn collect(&self, deadline: tokio::time::Instant) -> Result<Vec<Sample>, SensorError> {
+        let mut unfinished = Unfinished {
+            history: &self.history,
+            started: tokio::time::Instant::now(),
+            deadline,
+            done: false,
+        };
         let result = self.sensor.collect(deadline).await;
-        if let Err(error @ SensorError::Permanent(_)) = &result {
-            // Closed only once the configuration was replaced.
-            let _ = self.failures.send(Failure {
-                name: self.name.clone(),
-                instance: self.instance.clone(),
-                message: error.to_string(),
-            });
+        unfinished.done = true;
+        match &result {
+            Ok(_) => self.history.worked(),
+            Err(SensorError::Transient(message)) => self.history.failed(message.clone()),
+            Err(error @ SensorError::Permanent(_)) => {
+                self.history.send(Health::Stopped(error.to_string()));
+            }
         }
         result
     }
@@ -306,13 +422,13 @@ pub fn guarded_build(
         })
 }
 
-/// A scheduler for the specs that can run, reporting permanent errors to
-/// `failures`, and why the others cannot.
+/// A scheduler for the specs that can run, reporting to `reports` when one
+/// stops working, and why the others cannot.
 pub fn build(
     config: &SensorConfig,
     factory: &dyn SensorFactory,
     options: SchedulerOptions,
-    failures: &Failures,
+    reports: &Reports,
 ) -> (Scheduler, Vec<Down>) {
     let mut scheduler = Scheduler::new(options);
     let mut down = Vec::new();
@@ -328,7 +444,7 @@ pub fn build(
                     .map_err(|e| (e.down_kind(), e.to_string()))
             })
             .and_then(|sensor| {
-                let sensor = watch(sensor, &sensor_config, failures);
+                let sensor = watch(sensor, &sensor_config, reports);
                 scheduler
                     .add(sensor_config, sensor)
                     .map_err(|e| (DownKind::Invalid, e.to_string()))
@@ -693,29 +809,99 @@ mod tests {
         assert_eq!(failed.error().name, "backup");
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn watched_sensors_report_permanent_errors_only() {
-        use monitorflow_sensors::testing::Step;
-        let (failures, mut reported) = mpsc::unbounded_channel();
-        let mut config = sensors::SensorConfig::new("flaky", Duration::from_secs(10));
+    /// A watched `fake` sensor every `interval` seconds, and its reports.
+    fn watched(fake: FakeSensor, interval: u64) -> (Arc<dyn Sensor>, impl FnMut() -> Vec<Health>) {
+        let (reports, mut reported) = mpsc::unbounded_channel();
+        let mut config = sensors::SensorConfig::new("flaky", Duration::from_secs(interval));
         config.instance = "a".into();
-        let fake = FakeSensor::new()
-            .on_call(0, Step::Fail(SensorError::Transient("busy".into())))
-            .on_call(1, Step::Fail(SensorError::Permanent("gone".into())));
-        let sensor = watch(Arc::new(fake), &config, &failures);
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
-        assert!(sensor.collect(deadline).await.is_err());
-        assert!(reported.try_recv().is_err());
-        assert!(sensor.collect(deadline).await.is_err());
-        assert_eq!(
-            reported.try_recv().unwrap(),
-            Failure {
-                name: "flaky".into(),
-                instance: "a".into(),
-                message: "gone".into()
+        let sensor = watch(Arc::new(fake), &config, &reports);
+        let take = move || {
+            let mut all = Vec::new();
+            while let Ok(report) = reported.try_recv() {
+                assert_eq!((&*report.name, &*report.instance), ("flaky", "a"));
+                all.push(report.health);
             }
-        );
-        assert_eq!(sensor.collect(deadline).await.unwrap().len(), 1);
+            all
+        };
+        (sensor, take)
+    }
+
+    fn busy(why: &str) -> monitorflow_sensors::testing::Step {
+        monitorflow_sensors::testing::Step::Fail(SensorError::Transient(why.into()))
+    }
+
+    async fn collect(sensor: &Arc<dyn Sensor>) {
+        let _ = sensor
+            .collect(tokio::time::Instant::now() + Duration::from_secs(1))
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_sensor_that_worked_is_reported_after_failures_in_a_row() {
+        // Works, fails twice, works, fails four times, then works.
+        let mut fake = FakeSensor::new();
+        for call in [1, 2, 4, 5, 6, 7] {
+            fake = fake.on_call(call, busy(&format!("busy {call}")));
+        }
+        let (sensor, mut reported) = watched(fake, 10);
+        for _ in 0..6 {
+            collect(&sensor).await;
+        }
+        assert!(reported().is_empty());
+        collect(&sensor).await;
+        assert_eq!(reported(), [Health::Failing("busy 6".into())]);
+        // Another message is not worth a report each time.
+        collect(&sensor).await;
+        assert!(reported().is_empty());
+        collect(&sensor).await;
+        assert_eq!(reported(), [Health::Working]);
+        collect(&sensor).await;
+        assert!(reported().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_sensor_that_never_worked_or_runs_rarely_is_reported_at_once() {
+        let (sensor, mut reported) = watched(FakeSensor::new().always(busy("odd output")), 10);
+        for _ in 0..4 {
+            collect(&sensor).await;
+        }
+        assert_eq!(reported(), [Health::Failing("odd output".into())]);
+
+        let (sensor, mut reported) = watched(FakeSensor::new().on_call(1, busy("slow")), 3_600);
+        collect(&sensor).await;
+        assert!(reported().is_empty());
+        collect(&sensor).await;
+        assert_eq!(reported(), [Health::Failing("slow".into())]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn permanent_errors_and_unfinished_collections_are_reported() {
+        use monitorflow_sensors::testing::Step;
+        let gone = Step::Fail(SensorError::Permanent("gone".into()));
+        let (sensor, mut reported) = watched(FakeSensor::new().always(gone), 10);
+        collect(&sensor).await;
+        assert_eq!(reported(), [Health::Stopped("gone".into())]);
+
+        let (sensor, mut reported) =
+            watched(FakeSensor::new().with_delay(Duration::from_secs(9)), 10);
+        // Stopped before its deadline, like on a new configuration.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let early = tokio::time::timeout(Duration::from_secs(1), sensor.collect(deadline));
+        assert!(early.await.is_err());
+        assert!(reported().is_empty());
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        assert!(tokio::time::timeout_at(deadline, sensor.collect(deadline))
+            .await
+            .is_err());
+        assert_eq!(reported(), [Health::Failing("no answer within 2 s".into())]);
+
+        let (sensor, mut reported) = watched(FakeSensor::new().always(Step::Panic), 10);
+        let run = sensor.clone();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        assert!(tokio::spawn(async move { run.collect(deadline).await })
+            .await
+            .is_err());
+        assert!(matches!(&reported()[..], [Health::Failing(why)] if why.contains("unexpectedly")));
     }
 
     #[tokio::test]

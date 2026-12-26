@@ -152,7 +152,7 @@ describe("RelayPage", () => {
     const [, web, db] = within(attached).getAllByRole("row");
     // The worst open incident of the server, with how many more are open.
     expect(web).toHaveTextContent(/web-1\s*Debian 12 · agent 0\.4\.2\s*Online\s*Critical\s+CPU usage\s*92%\s*· 1 more/);
-    expect(db).toHaveTextContent(/db-1\s*Debian 12 · agent 0\.4\.1\s*Offline\s*Last contact 2026-10-20 22:05/);
+    expect(db).toHaveTextContent(/db-1\s*Debian 12 · agent 0\.4\.1\s*Offline\s*Last contact 20 Oct 2026 22:05/);
     // A site administrator cannot remove.
     expect(screen.queryByRole("button", { name: /Remove/ })).not.toBeInTheDocument();
   });

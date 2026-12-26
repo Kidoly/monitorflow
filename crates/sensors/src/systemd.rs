@@ -44,7 +44,7 @@ const UNIT_TYPES: &[&str] = &[
     "slice",
     "scope",
 ];
-/// Asked in this order; `Id` starts each unit's block in the output.
+/// systemd answers in an order of its own, which changes with its version.
 const PROPERTIES: &str =
     "Id,LoadState,ActiveState,SubState,NRestarts,StateChangeTimestampMonotonic";
 /// Exists when the host was booted with systemd, see sd_booted(3).
@@ -92,24 +92,44 @@ pub struct UnitState {
     pub state_change_us: Option<u64>,
 }
 
-/// Parses `systemctl show --property=Id,...` for `count` units. Each unit
-/// is a block starting with `Id=`, in the order the units were asked; the
-/// `Id` itself may differ (an alias like `dbus.service` shows its target),
-/// so units are matched by position. Unknown lines are ignored.
+/// Parses `systemctl show --property=Id,...` for `count` units. Blank lines
+/// separate the units' blocks, in the order the units were asked. Inside a
+/// block the properties come in any order: systemd 257 puts `NRestarts`
+/// before `Id`, 262 after. The `Id` may differ from the name asked (an
+/// alias like `dbus.service` shows its target), so units are matched by
+/// position. Unknown lines are ignored.
 pub fn parse_show(text: &str, count: usize) -> Result<Vec<UnitState>, SensorError> {
-    let malformed = |what: &str| SensorError::Transient(format!("systemctl show: {what}"));
-    let mut units: Vec<UnitState> = Vec::with_capacity(count);
-    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let units = lines
+        .split(|line| line.is_empty())
+        .filter(|block| !block.is_empty())
+        .map(parse_block)
+        .collect::<Result<Vec<_>, _>>()?;
+    if units.len() != count {
+        return Err(malformed(&format!("{} units, {count} asked", units.len())));
+    }
+    Ok(units)
+}
+
+fn malformed(what: &str) -> SensorError {
+    SensorError::Transient(format!("systemctl show: {what}"))
+}
+
+/// One unit's block. A property given twice means two units ran together:
+/// an error, rather than one unit's values under the other's name.
+fn parse_block(lines: &[&str]) -> Result<UnitState, SensorError> {
+    let mut unit = UnitState::default();
+    let mut seen = BTreeSet::new();
+    for line in lines {
         let Some((key, value)) = line.split_once('=') else {
             return Err(malformed("line without `=`"));
         };
-        if key == "Id" {
-            units.push(UnitState::default());
-            continue;
+        if !seen.insert(key) {
+            return Err(malformed(&format!(
+                "`{}` twice for one unit",
+                key.escape_debug()
+            )));
         }
-        let Some(unit) = units.last_mut() else {
-            return Err(malformed("output does not start with `Id=`"));
-        };
         let number = || value.parse::<u64>().map_err(|_| malformed("odd number"));
         match key {
             "LoadState" => unit.load_state = value.to_owned(),
@@ -123,10 +143,10 @@ pub fn parse_show(text: &str, count: usize) -> Result<Vec<UnitState>, SensorErro
             _ => {}
         }
     }
-    if units.len() != count {
-        return Err(malformed(&format!("{} units, {count} asked", units.len())));
+    if !seen.contains("Id") {
+        return Err(malformed("a unit without `Id=`"));
     }
-    Ok(units)
+    Ok(unit)
 }
 
 impl UnitState {
