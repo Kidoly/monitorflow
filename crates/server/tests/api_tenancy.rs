@@ -2031,6 +2031,31 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             let body = method.eq("PATCH").then(|| json!({ "name": "Mine" }));
             assert_eq!(ctx.status(method, &uri, body).await, not_found);
         }
+        // B's repository on B's server or site: neither read, added, removed
+        // nor sent again, and nothing is assigned.
+        (_, p)
+            if p.starts_with("/api/servers/{id}/repositories")
+                || p.starts_with("/api/sites/{id}/repositories") =>
+        {
+            let theirs = ctx.repository(b.customer).await;
+            let id = if path.starts_with("/api/sites") {
+                b.site
+            } else {
+                b.server
+            };
+            let uri = path
+                .replace("{id}", &id.to_string())
+                .replace("{repository_id}", &theirs.to_string());
+            let adds = method == "POST" && !path.ends_with("/apply");
+            let body = adds.then(|| json!({ "repository_id": theirs }));
+            assert_eq!(ctx.status(method, &uri, body).await, not_found);
+            let assigned: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM package_repository_assignments")
+                    .fetch_one(&ctx.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(assigned, 0);
+        }
         // Mirrors are global: a customer administrator sees none of them.
         ("GET", "/api/mirrors")
         | ("POST", "/api/mirrors")

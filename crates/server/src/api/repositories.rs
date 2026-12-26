@@ -17,6 +17,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
 use super::auth::CurrentUser;
+use super::repository_assignments::context;
 use super::sensors::{body, parse_id};
 use super::server_update::require_global_admin;
 use super::{ApiError, ApiState};
@@ -30,6 +31,7 @@ use crate::repositories::model::{
 };
 use crate::repositories::store::{self, Changes, New, Repository, StoreError};
 use crate::repositories::templates::{self, Template};
+use crate::repositories::{apply, assign};
 
 /// A repository's signing key.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -505,10 +507,33 @@ pub async fn update(
     let mut tx = state.pool.begin().await?;
     let updated = store::update(&mut tx, &current, &changes, user.id).await?;
     tx.commit().await?;
+    // Servers that have it get the change.
+    let servers = assign::servers_of(&state.pool, updated.id).await?;
+    if !servers.is_empty() {
+        apply::apply(&context(&state), Some(&servers), Some(user.id), false).await?;
+    }
     Ok(Json(updated.into()))
 }
 
-/// `DELETE /api/repositories/{id}`: 204, audited as `repository.delete`.
+/// Why a repository in use stays (ADR-0238).
+fn assigned(sites: i64, servers: i64) -> ApiError {
+    let count = |n: i64, what: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {what}")),
+        n => Some(format!("{n} {what}s")),
+    };
+    let users: Vec<String> = [count(sites, "site"), count(servers, "server")]
+        .into_iter()
+        .flatten()
+        .collect();
+    ApiError::Conflict(format!(
+        "this repository is assigned to {}: remove it there first",
+        users.join(" and ")
+    ))
+}
+
+/// `DELETE /api/repositories/{id}`: 204, audited as `repository.delete`;
+/// 409 while it is assigned to a site or a server.
 pub async fn delete(
     State(state): State<ApiState>,
     user: CurrentUser,
@@ -516,6 +541,10 @@ pub async fn delete(
 ) -> Result<StatusCode, ApiError> {
     let current = visible(&state, &user, &id).await?;
     authorize_change(&user, current.customer_id)?;
+    let (sites, servers) = assign::count(&state.pool, current.id).await?;
+    if sites + servers > 0 {
+        return Err(assigned(sites, servers));
+    }
     if let Some(mirror) = current.mirror_id {
         // Its mirror goes too, in the background, unless something uses it.
         let actor = user.id.to_string();
@@ -533,7 +562,13 @@ pub async fn delete(
         }
     }
     let mut tx = state.pool.begin().await?;
-    store::delete(&mut tx, &current, user.id).await?;
+    store::delete(&mut tx, &current, user.id)
+        .await
+        .map_err(|e| match &e {
+            // Assigned in between.
+            sqlx::Error::Database(d) if d.is_foreign_key_violation() => assigned(1, 0),
+            _ => ApiError::Database(e),
+        })?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

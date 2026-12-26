@@ -245,7 +245,8 @@ fn update_repository() {}
 ///
 /// Audited as `repository.delete`. A mirror's repository takes its mirror
 /// with it, removed in the background (`mirror.delete`), unless a
-/// campaign or a relay still uses the mirror.
+/// campaign or a relay still uses the mirror. One assigned to a site or a
+/// server is removed there first.
 ///
 /// Administrators of its customer; global administrators for a shared
 /// one. Through an API key: access "Administer" and the "updates" area.
@@ -255,6 +256,7 @@ fn update_repository() {}
         (status = 204, description = "Removed"),
         (status = 403, body = ErrorBody, description = "Not allowed to remove it: `forbidden`"),
         (status = 404, body = ErrorBody, description = "No such repository, or not visible: `not_found`"),
-        (status = 409, body = ErrorBody, description = "Its mirror is still used, by what: `conflict`"),
+        (status = 409, body = ErrorBody, description = "Assigned to a site or a server, or its mirror \
+is still used, by what: `conflict`"),
     ))]
 fn delete_repository() {}

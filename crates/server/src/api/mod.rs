@@ -278,6 +278,14 @@
 //! | PUT | `/api/servers/{id}/update-exclusions` | administrator of the customer | body [`update_exclusions::Request`], the whole list; [`update_exclusions::ServerView`]; audited `server.update_exclusions` with what it added and removed |
 //! | GET | `/api/sites/{id}/update-exclusions` | read | [`update_exclusions::SiteView`]: the site's package exclusions (ADR-0237) |
 //! | PUT | `/api/sites/{id}/update-exclusions` | administrator of the customer | body [`update_exclusions::Request`], the whole list; [`update_exclusions::SiteView`]; audited `site.update_exclusions` with what it added and removed |
+//! | GET | `/api/servers/{id}/repositories` | read | [`repository_assignments::ServerView`]: the server's package repositories and where each stands (ADR-0238) |
+//! | POST | `/api/servers/{id}/repositories` | administrator of the customer | body [`repository_assignments::Request`]; 201 [`repository_assignments::ServerView`]; 409 saying why not; audited `repository.assign` |
+//! | DELETE | `/api/servers/{id}/repositories/{repository_id}` | administrator of the customer | 204; audited `repository.unassign` |
+//! | POST | `/api/servers/{id}/repositories/apply` | administrator of the customer | [`repository_assignments::ServerView`], what failed sent again |
+//! | GET | `/api/sites/{id}/repositories` | read | [`repository_assignments::SiteView`]: the site's package repositories and where each stands (ADR-0238) |
+//! | POST | `/api/sites/{id}/repositories` | administrator of the customer | body [`repository_assignments::Request`]; 201 [`repository_assignments::SiteView`]; 409 saying why not; audited `repository.assign` |
+//! | DELETE | `/api/sites/{id}/repositories/{repository_id}` | administrator of the customer | 204; audited `repository.unassign` |
+//! | POST | `/api/sites/{id}/repositories/apply` | administrator of the customer | [`repository_assignments::SiteView`], what failed sent again |
 //! | GET | `/api/servers/{id}/commands` | read | [`commands::CommandList`], newest first, paginated |
 //! | POST | `/api/servers/{id}/commands` | customer administrator | body [`commands::CreateRequest`]; 201 [`commands::CommandDetail`] |
 //! | POST | `/api/servers/{id}/ai-commands` | site administrator | body `{"on": bool}`; 201 [`commands::CommandDetail`] of the `ai_commands` command; 409 saying why the agent would refuse; audited and notified (ADR-0098) |
@@ -949,6 +957,7 @@ pub mod openapi_remediation;
 mod openapi_remote;
 mod openapi_reports;
 mod openapi_repositories;
+mod openapi_repository_assignments;
 mod openapi_scripts;
 mod openapi_services;
 mod openapi_settings;
@@ -988,6 +997,7 @@ mod remote_sessions;
 mod remote_tools;
 pub mod report_schedules;
 pub mod repositories;
+pub mod repository_assignments;
 pub mod revoke;
 pub mod roles;
 pub mod rollback;
@@ -1883,6 +1893,30 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/sites/{id}/update-exclusions",
             get(update_exclusions::site).put(update_exclusions::set_site),
+        )
+        .route(
+            "/api/servers/{id}/repositories",
+            get(repository_assignments::server).post(repository_assignments::add_server),
+        )
+        .route(
+            "/api/servers/{id}/repositories/{repository_id}",
+            delete(repository_assignments::remove_server),
+        )
+        .route(
+            "/api/servers/{id}/repositories/apply",
+            post(repository_assignments::apply_server),
+        )
+        .route(
+            "/api/sites/{id}/repositories",
+            get(repository_assignments::site).post(repository_assignments::add_site),
+        )
+        .route(
+            "/api/sites/{id}/repositories/{repository_id}",
+            delete(repository_assignments::remove_site),
+        )
+        .route(
+            "/api/sites/{id}/repositories/apply",
+            post(repository_assignments::apply_site),
         )
         .route("/api/servers/{id}/rollback", get(rollback::get))
         .route("/api/major-upgrades", get(major_upgrades::list))

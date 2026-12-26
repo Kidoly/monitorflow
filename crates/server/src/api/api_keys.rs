@@ -108,9 +108,8 @@ impl Area {
                 // Accepting adds checks and alerts (ADR-0230).
                 "recommendations" if segments.get(3) == Some(&"accept") => Self::Alerts,
                 "commands" | "packages" | "sources" | "rollback" | "update"
-                | "agent-auto-update" | "software" | "major-upgrade" | "update-exclusions" => {
-                    Self::Updates
-                }
+                | "agent-auto-update" | "software" | "major-upgrade" | "update-exclusions"
+                | "repositories" => Self::Updates,
                 "ai-commands" => Self::Remediation,
                 "probes" | "networks" | "discovery-interval" => Self::Servers,
                 _ if first == "sites" => Self::Administration,
@@ -898,8 +897,14 @@ mod tests {
             (&post, "/api/relays/{id}/update", Some(Area::Updates)),
             (&post, "/api/servers/{id}/commands", Some(Area::Updates)),
             (&post, "/api/servers/{id}/software", Some(Area::Updates)),
+            (&post, "/api/sites/{id}/repositories", Some(Area::Updates)),
             (
                 &post,
+                "/api/servers/{id}/repositories/apply",
+                Some(Area::Updates),
+            ),
+            (
+                &get,
                 "/api/sites/{id}/update-exclusions",
                 Some(Area::Updates),
             ),

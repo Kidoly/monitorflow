@@ -41096,7 +41096,7 @@
           "repositories"
         ],
         "summary": "Remove a repository",
-        "description": "Audited as `repository.delete`. A mirror's repository takes its mirror\nwith it, removed in the background (`mirror.delete`), unless a\ncampaign or a relay still uses the mirror.\n\nAdministrators of its customer; global administrators for a shared\none. Through an API key: access \"Administer\" and the \"updates\" area.",
+        "description": "Audited as `repository.delete`. A mirror's repository takes its mirror\nwith it, removed in the background (`mirror.delete`), unless a\ncampaign or a relay still uses the mirror. One assigned to a site or a\nserver is removed there first.\n\nAdministrators of its customer; global administrators for a shared\none. Through an API key: access \"Administer\" and the \"updates\" area.",
         "operationId": "delete_repository",
         "parameters": [
           {
@@ -41166,7 +41166,7 @@
             }
           },
           "409": {
-            "description": "Its mirror is still used, by what: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "description": "Assigned to a site or a server, or its mirror is still used, by what: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -49999,6 +49999,593 @@
           },
           "409": {
             "description": "The server is removed, its host did not allow this kind (the message gives the line that allows it), a desktop on a server that is not Windows, its agent is too old or not connected: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/repositories": {
+      "get": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "List a server's repositories",
+        "description": "The package repositories the server gets next to those of its distribution: its own and its site's, by name, each with where it stands. `applied`: on the server. `pending`: on its way, or waiting for what `code` says. `failed`: the server could not use it and was put back as it was; `message` is its answer. `impossible`: the server cannot take it, with why. `leaving` lists those removed that are not off the server yet.\n\n**Who**: any role on the server's site. **Area**: `updates`.",
+        "operationId": "server_repositories",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its repositories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerRepositories"
+                },
+                "example": {
+                  "leaving": [],
+                  "repositories": [
+                    {
+                      "assigned_to": "server",
+                      "code": null,
+                      "components": [
+                        "stable"
+                      ],
+                      "credentials": false,
+                      "delivery": "direct",
+                      "family": "apt",
+                      "key_fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                      "message": null,
+                      "name": "Docker CE",
+                      "repository_id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                      "state": "applied",
+                      "suite": "bookworm",
+                      "url": "https://download.docker.com/linux/debian"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Add a repository to a server",
+        "description": "Assigns a repository to the server and sends it: the agent writes the repository with its key and its login if it has one, checks that apt or dnf can use it, and puts the server's sources back as they were if not. `GET` then says where it stands. While an update campaign has the server's package sources, the repository waits for it to give them back; a repository downloaded directly is not used during a campaign pinned to snapshots. Audited as `repository.assign`.\n\n**Who**: an administrator of the server's customer. **Area**: `updates`.",
+        "operationId": "assign_server_repository",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignRepositoryRequest"
+              },
+              "example": {
+                "repository_id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The server's repositories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerRepositories"
+                },
+                "example": {
+                  "leaving": [],
+                  "repositories": [
+                    {
+                      "assigned_to": "server",
+                      "code": "sending",
+                      "components": [
+                        "stable"
+                      ],
+                      "credentials": false,
+                      "delivery": "direct",
+                      "family": "apt",
+                      "key_fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                      "message": "The change is on its way to the server.",
+                      "name": "Docker CE",
+                      "repository_id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                      "state": "pending",
+                      "suite": "bookworm",
+                      "url": "https://download.docker.com/linux/debian"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The repository belongs to another customer: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may not administer the server's customer: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server or repository, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It has it already or has 16, or cannot take it: another package family, an agent too old, Windows. The message says which: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "conflict",
+                    "message": "This is a dnf repository and this server doesn't use dnf."
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/repositories/apply": {
+      "post": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Try a server's repositories again",
+        "description": "A change that failed is not sent again until something changes: this sends it again, once the cause is fixed on the vendor's or the server's side. Nothing is sent when there is nothing to change.\n\n**Who**: an administrator of the server's customer. **Area**: `updates`.",
+        "operationId": "apply_server_repositories",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The server's repositories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerRepositories"
+                },
+                "example": {
+                  "leaving": [],
+                  "repositories": [
+                    {
+                      "assigned_to": "server",
+                      "code": "sending",
+                      "components": [
+                        "stable"
+                      ],
+                      "credentials": false,
+                      "delivery": "direct",
+                      "family": "apt",
+                      "key_fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                      "message": "The change is on its way to the server.",
+                      "name": "Docker CE",
+                      "repository_id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                      "state": "pending",
+                      "suite": "bookworm",
+                      "url": "https://download.docker.com/linux/debian"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may not administer the server's customer: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/repositories/{repository_id}": {
+      "delete": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Remove a repository from a server",
+        "description": "The agent removes the repository's files, key and login; the packages installed from it stay. When it was the last one and the server uses its own package sources, they are back exactly as they were. A repository of its site is removed on the site. Audited as `repository.unassign`.\n\n**Who**: an administrator of the server's customer. **Area**: `updates`.",
+        "operationId": "unassign_server_repository",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "repository_id",
+            "in": "path",
+            "description": "The repository",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No longer assigned; the server follows"
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may not administer the server's customer: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or the repository is not assigned to it: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
             "content": {
               "application/json": {
                 "schema": {
@@ -58974,6 +59561,620 @@
           },
           "404": {
             "description": "No such site, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}/repositories": {
+      "get": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "List a site's repositories",
+        "description": "The package repositories every server of the site gets, by name, with where each stands on each server: the states of `GET /servers/{id}/repositories`. A server that cannot take one, such as a dnf server for an apt repository, is `impossible` and the others get it.\n\n**Who**: any role on the site. **Area**: `updates`.",
+        "operationId": "site_repositories",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The site",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its repositories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteRepositories"
+                },
+                "example": {
+                  "repositories": [
+                    {
+                      "components": [
+                        "stable"
+                      ],
+                      "credentials": false,
+                      "delivery": "direct",
+                      "family": "apt",
+                      "key_fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                      "name": "Docker CE",
+                      "repository_id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                      "servers": [
+                        {
+                          "code": "agent_too_old",
+                          "hostname": "db-01",
+                          "id": "4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e",
+                          "message": "The agent, or the relay it connects through, is too old to add repositories. Update it.",
+                          "state": "impossible"
+                        },
+                        {
+                          "code": null,
+                          "hostname": "web-01",
+                          "id": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d",
+                          "message": null,
+                          "state": "applied"
+                        }
+                      ],
+                      "suite": "bookworm",
+                      "url": "https://download.docker.com/linux/debian"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such site, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Add a repository to a site",
+        "description": "Assigns a repository to every server of the site, present and future, and sends it to those that can take it, as `POST /servers/{id}/repositories` does. Audited as `repository.assign`.\n\n**Who**: an administrator of the site's customer. **Area**: `updates`.",
+        "operationId": "assign_site_repository",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The site",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignRepositoryRequest"
+              },
+              "example": {
+                "repository_id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The site's repositories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteRepositories"
+                },
+                "example": {
+                  "repositories": [
+                    {
+                      "components": [
+                        "stable"
+                      ],
+                      "credentials": false,
+                      "delivery": "direct",
+                      "family": "apt",
+                      "key_fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                      "name": "Docker CE",
+                      "repository_id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                      "servers": [
+                        {
+                          "code": "agent_too_old",
+                          "hostname": "db-01",
+                          "id": "4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e",
+                          "message": "The agent, or the relay it connects through, is too old to add repositories. Update it.",
+                          "state": "impossible"
+                        },
+                        {
+                          "code": null,
+                          "hostname": "web-01",
+                          "id": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d",
+                          "message": null,
+                          "state": "applied"
+                        }
+                      ],
+                      "suite": "bookworm",
+                      "url": "https://download.docker.com/linux/debian"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The repository belongs to another customer: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may not administer the site's customer: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such site or repository, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The site has it already or has 16: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}/repositories/apply": {
+      "post": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Try a site's repositories again",
+        "description": "Sends again what failed on servers of the site, as `POST /servers/{id}/repositories/apply` does for one.\n\n**Who**: an administrator of the site's customer. **Area**: `updates`.",
+        "operationId": "apply_site_repositories",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The site",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The site's repositories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteRepositories"
+                },
+                "example": {
+                  "repositories": [
+                    {
+                      "components": [
+                        "stable"
+                      ],
+                      "credentials": false,
+                      "delivery": "direct",
+                      "family": "apt",
+                      "key_fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                      "name": "Docker CE",
+                      "repository_id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                      "servers": [
+                        {
+                          "code": "agent_too_old",
+                          "hostname": "db-01",
+                          "id": "4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e",
+                          "message": "The agent, or the relay it connects through, is too old to add repositories. Update it.",
+                          "state": "impossible"
+                        },
+                        {
+                          "code": null,
+                          "hostname": "web-01",
+                          "id": "3a4b5c6d-7e8f-4a9b-8c0d-1e2f3a4b5c6d",
+                          "message": null,
+                          "state": "applied"
+                        }
+                      ],
+                      "suite": "bookworm",
+                      "url": "https://download.docker.com/linux/debian"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may not administer the site's customer: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such site, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}/repositories/{repository_id}": {
+      "delete": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Remove a repository from a site",
+        "description": "Every server of the site loses it, as with `DELETE /servers/{id}/repositories/{…}`, but for those it is also assigned to themselves. Audited as `repository.unassign`.\n\n**Who**: an administrator of the site's customer. **Area**: `updates`.",
+        "operationId": "unassign_site_repository",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The site",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "repository_id",
+            "in": "path",
+            "description": "The repository",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No longer assigned; the servers follow"
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may not administer the site's customer: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such site, or the repository is not assigned to it: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
             "content": {
               "application/json": {
                 "schema": {
@@ -68987,6 +70188,71 @@
           }
         }
       },
+      "AssignRepositoryRequest": {
+        "type": "object",
+        "description": "Body of a POST.",
+        "required": [
+          "repository_id"
+        ],
+        "properties": {
+          "repository_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A repository of the customer, or one shared by every customer."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AssignedRepositorySummary": {
+        "type": "object",
+        "description": "What a repository is, without its key.",
+        "required": [
+          "repository_id",
+          "name",
+          "delivery",
+          "family",
+          "url",
+          "suite",
+          "components",
+          "key_fingerprint",
+          "credentials"
+        ],
+        "properties": {
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "credentials": {
+            "type": "boolean",
+            "description": "Whether it has a login."
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/RepositoryDelivery"
+          },
+          "family": {
+            "$ref": "#/components/schemas/MirrorFamily"
+          },
+          "key_fingerprint": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "repository_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "suite": {
+            "type": "string",
+            "description": "apt suite, or a flat repository's path; empty for dnf."
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
       "AuditChain": {
         "type": "object",
         "description": "What a check of the audit log's hash chain found. Field names are part of\nthe API contract.",
@@ -78718,6 +79984,25 @@
           "server"
         ]
       },
+      "LeavingRepository": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RepositoryStatus"
+          },
+          {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "A repository no longer assigned that is not off the server yet."
+      },
       "LicenseRequest": {
         "type": "object",
         "description": "Body of `PUT /api/license`.",
@@ -88242,6 +89527,14 @@
           }
         }
       },
+      "RepositoryAssignedTo": {
+        "type": "string",
+        "description": "Where an assignment comes from.",
+        "enum": [
+          "server",
+          "site"
+        ]
+      },
       "RepositoryCredentials": {
         "type": "object",
         "description": "A login for a repository that needs one.",
@@ -88326,6 +89619,42 @@
             "items": {
               "$ref": "#/components/schemas/Repository"
             }
+          }
+        }
+      },
+      "RepositoryState": {
+        "type": "string",
+        "description": "Where a repository stands on a server.",
+        "enum": [
+          "applied",
+          "pending",
+          "failed",
+          "impossible"
+        ]
+      },
+      "RepositoryStatus": {
+        "type": "object",
+        "description": "Where a repository stands on one server.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "[`Self::message`] as a code, for a client to word in its own\nlanguage: `sending`, `campaign`, `offline`, `copying` or `blocked`\n(pending); `failed`; `agent_too_old`, `other_family`, `windows` or\n`no_package_updates` (impossible). `null` when applied."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it is not applied, in a sentence; with `failed`, what the\nserver answered. `null` when applied."
+          },
+          "state": {
+            "$ref": "#/components/schemas/RepositoryState"
           }
         }
       },
@@ -90240,6 +91569,52 @@
           }
         }
       },
+      "ServerRepositories": {
+        "type": "object",
+        "description": "A server's repositories.",
+        "required": [
+          "repositories",
+          "leaving"
+        ],
+        "properties": {
+          "leaving": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeavingRepository"
+            },
+            "description": "Those on their way out."
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerRepository"
+            },
+            "description": "Its own and its site's, by name."
+          }
+        }
+      },
+      "ServerRepository": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AssignedRepositorySummary"
+          },
+          {
+            "$ref": "#/components/schemas/RepositoryStatus"
+          },
+          {
+            "type": "object",
+            "required": [
+              "assigned_to"
+            ],
+            "properties": {
+              "assigned_to": {
+                "$ref": "#/components/schemas/RepositoryAssignedTo"
+              }
+            }
+          }
+        ],
+        "description": "A repository of a server."
+      },
       "ServerSettings": {
         "type": "object",
         "description": "Body of `GET` and `PUT /api/settings/server`.",
@@ -91553,6 +92928,70 @@
             "format": "uuid"
           }
         }
+      },
+      "SiteRepositories": {
+        "type": "object",
+        "description": "A site's repositories.",
+        "required": [
+          "repositories"
+        ],
+        "properties": {
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SiteRepository"
+            },
+            "description": "Those assigned to the site itself, by name."
+          }
+        }
+      },
+      "SiteRepository": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AssignedRepositorySummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "servers"
+            ],
+            "properties": {
+              "servers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SiteRepositoryServer"
+                },
+                "description": "Every enrolled server of the site, by host name."
+              }
+            }
+          }
+        ],
+        "description": "A repository of a site."
+      },
+      "SiteRepositoryServer": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RepositoryStatus"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "hostname"
+            ],
+            "properties": {
+              "hostname": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The server."
+              }
+            }
+          }
+        ],
+        "description": "A repository on one server of a site."
       },
       "SiteSensors": {
         "type": "object",
