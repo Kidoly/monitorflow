@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { incidentTitle } from "@/lib/incidents";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -28,6 +27,7 @@ import {
   eventSummary,
 } from "@/lib/remediation";
 import { t } from "@/i18n";
+import { incidentTitle } from "@/lib/incidents";
 import { auditHref, incidentsHref, serverHref } from "@/lib/routes";
 import { administersEverything, useMe, useMultiSite } from "@/lib/me";
 import { scopedHref, useScope } from "@/lib/scope";

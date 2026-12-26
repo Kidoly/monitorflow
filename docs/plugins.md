@@ -64,7 +64,7 @@ fn run(input: CheckInput) -> Result<Vec<Sample>, String> {
 check!(run);
 ```
 
-A channel uses `channel!` with a `fn(ChannelInput) -> Result<(), String>`. Its input has `settings`, `secrets` and `message`, with the notification's `event` (`incident.opened`, `incident.resolved`, `approval.waiting`, `test` and the others), `text` in one line, the `url` of its page, `lines` when it tells several things at once, and `payload`, the JSON body a webhook channel would get. All of it is plain text: escape it for whatever format your service reads.
+A channel uses `channel!` with a `fn(ChannelInput) -> Result<(), String>`. Its input has `settings`, `secrets` and `message`, with the notification's `event` (`incident.opened`, `incident.resolved`, `approval.waiting`, `test` and the others), `text` in one line, the `url` of its page, `lines` when it tells several things at once, and `payload`, the JSON body a webhook channel would get. For an incident, `payload.incident.metric` is the metric's technical name and `payload.incident.check` the check that writes it, with what it watches (`kind`, `name`, `params`); absent for a built-in metric. All of it is plain text: escape it for whatever format your service reads.
 
 Build:
 

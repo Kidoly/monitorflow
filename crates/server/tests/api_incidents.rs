@@ -227,6 +227,50 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn an_incident_says_which_check_it_is_about(pool: PgPool) {
+        let f = fleet(&pool).await;
+        // The server's own check wins over its site's of the same name, and
+        // a longer name over a shorter one.
+        for (site, server, name, params) in [
+            (Some(f.paris), None, "http", json!({ "url": "https://site.example.com" })),
+            (None, Some(f.paris_server), "http",
+             json!({ "url": "https://alice:pw@my-shop.example.com/health?key=x", "password": "pw" })),
+            (None, Some(f.paris_server), "http_api", json!({ "url": "https://api.example.com" })),
+            (None, Some(f.lyon_server), "http_api", json!({ "url": "https://lyon.example.com" })),
+        ] {
+            sqlx::query(
+                "INSERT INTO sensor_configs (site_id, server_id, kind, name, instance, interval_ms, params)
+                 VALUES ($1, $2, 'http', $3, '', 60000, $4)",
+            )
+            .bind(site).bind(server).bind(name).bind(params)
+            .execute(&pool).await.unwrap();
+        }
+        let mut opened = Vec::new();
+        for metric in ["monitorflow_http_up", "monitorflow_http_api_up", "monitorflow_port_80_up"] {
+            opened.push(sqlx::query_scalar::<_, Uuid>(
+                "INSERT INTO incidents (server_id, metric, instance, severity, opened_at, last_value,
+                                        last_value_at, peak_value, threshold)
+                 VALUES ($1, $2, '', 'critical', now(), 0, now(), 0, '{}') RETURNING id",
+            )
+            .bind(f.paris_server).bind(metric).fetch_one(&pool).await.unwrap());
+        }
+        let viewer = session(&pool, "viewer", Role::Viewer, Some(f.paris)).await;
+        let mut checks = Vec::new();
+        for id in opened {
+            let (status, body) = call(&pool, &viewer, "GET", &format!("/api/incidents/{id}"), None).await;
+            assert_eq!(status, StatusCode::OK);
+            checks.push(body["check"].clone());
+        }
+        // Without the credentials of the URL, nor any other setting.
+        assert_eq!(checks[0], json!({ "kind": "http", "name": "http", "probe": null,
+            "params": { "url": "https://my-shop.example.com/health" } }));
+        assert_eq!(checks[1]["params"]["url"], "https://api.example.com");
+        assert_eq!(checks[2], Value::Null);
+        let (_, body) = call(&pool, &viewer, "GET", "/api/incidents", None).await;
+        assert_eq!(body["incidents"].as_array().unwrap().iter().filter(|i| i["check"].is_object()).count(), 2);
+    }
+
+    #[sqlx::test]
     async fn filters_and_pages_put_open_incidents_first(pool: PgPool) {
         let f = fleet(&pool).await;
         let engine = Engine { store: AlertStore::new(pool.clone()) };

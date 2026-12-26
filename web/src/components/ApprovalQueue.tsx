@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { incidentTitle } from "@/lib/incidents";
 import { useCallback, useEffect, useId, useState } from "react";
 
 import {
@@ -15,6 +14,7 @@ import {
   isUnauthorized,
 } from "@/lib/api";
 import { t } from "@/i18n";
+import { incidentTitle } from "@/lib/incidents";
 import { acceptance, aiCommands } from "@/lib/commandKinds";
 import { rollbackText, ruleReason, tierDot, tierName, tierTag, timeLeft } from "@/lib/remediation";
 import { administersEverything, useMe, useMultiCustomer } from "@/lib/me";
