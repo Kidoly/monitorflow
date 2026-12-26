@@ -2230,7 +2230,10 @@ pub fn router(state: ApiState) -> Router {
                 .layer(DefaultBodyLimit::max(imports::MAX_BODY)),
         )
         .route("/api/imports/{id}", get(imports::detail))
-        .route("/api/imports/{id}/confirm", post(imports::confirm))
+        .route(
+            "/api/imports/{id}/confirm",
+            post(imports::confirm).layer(DefaultBodyLimit::max(imports::MAX_CONFIRM_BODY)),
+        )
         .route("/api/imports/{id}/undo", post(imports::undo))
         .route(
             "/api/plugins/publishers",

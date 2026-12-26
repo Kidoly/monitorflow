@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::plan::{bits, channel_key, Existing, ExistingServer, WEEKDAYS};
 use super::{ChannelSecret, CheckRef, Create, Item, PREVIEW_HOURS};
-use crate::dependencies::{self, Node};
+use crate::dependencies::{self, Edge, Node};
 use crate::enroll::identity::{self, Pending};
 use crate::enroll::install_key::peer_id_from_hostname;
 use crate::notify::maintenance::write;
@@ -77,7 +77,9 @@ pub struct Run {
     pub site_id: Uuid,
     pub input: String,
     pub state: String,
+    /// Empty from [`list`]: a large import has tens of thousands.
     pub items: sqlx::types::Json<Vec<Item>>,
+    pub counts: sqlx::types::Json<crate::api::imports::Counts>,
     pub secrets: Option<String>,
     pub result: Option<sqlx::types::Json<Outcome>>,
     pub created_at: Timestamp,
@@ -86,7 +88,8 @@ pub struct Run {
     pub undone_at: Option<Timestamp>,
 }
 
-const RUN_COLUMNS: &str = "id, source, site_id, input, state, items, secrets, result,
+/// The columns of a [`Run`] but its items.
+const RUN_COLUMNS: &str = "id, source, site_id, input, state, counts, secrets, result,
     created_at, created_by, confirmed_at, undone_at";
 
 /// What MonitorFlow has of what `inventory` describes. `may_change` says
@@ -272,18 +275,18 @@ pub async fn get(db: &mut PgConnection, id: Uuid, lock: bool) -> Result<Option<R
     let lock = if lock { " FOR UPDATE" } else { "" };
     // SQL-safe: interpolates only constants.
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {RUN_COLUMNS} FROM import_runs WHERE id = $1{lock}"
+        "SELECT {RUN_COLUMNS}, items FROM import_runs WHERE id = $1{lock}"
     )))
     .bind(id)
     .fetch_optional(db)
     .await?)
 }
 
-/// The latest runs of `sites` (every site with `all`).
+/// The latest runs of `sites` (every site with `all`), without their items.
 pub async fn list(pool: &PgPool, all: bool, sites: &[Uuid]) -> Result<Vec<Run>, StoreError> {
     // SQL-safe: interpolates only constants.
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {RUN_COLUMNS} FROM import_runs WHERE $1 OR site_id = ANY($2)
+        "SELECT {RUN_COLUMNS}, '[]'::jsonb AS items FROM import_runs WHERE $1 OR site_id = ANY($2)
          ORDER BY created_at DESC LIMIT 50"
     )))
     .bind(all)
@@ -315,6 +318,20 @@ pub fn chosen(items: &[Item], skip: &HashSet<String>) -> (Vec<Item>, u32, u32) {
         }
     }
     (out, skipped, present)
+}
+
+/// What a confirmation knows of what is there, itself included, read once:
+/// an import may have thousands of dependencies and windows, each compared
+/// with all the others.
+#[derive(Default)]
+struct Known {
+    /// Servers by lowercase ID.
+    servers: HashMap<String, Uuid>,
+    /// What is behind what, once a dependency asks.
+    edges: Option<Vec<Edge>>,
+    /// The [`window_key`](super::plan::window_key)s of the site, once a
+    /// window asks.
+    windows: Option<HashSet<String>>,
 }
 
 /// Creates what `run` planned but `skip`, in one transaction; records
@@ -364,7 +381,7 @@ pub async fn confirm(
         present,
         ..Outcome::default()
     };
-    let mut servers: HashMap<String, Uuid> = HashMap::new();
+    let mut known = Known::default();
     // A business service is its customer's, not the site's (the preview
     // may be a global administrator's, confirmed by a site administrator).
     let customer_changes = site_customer(&mut tx, run.site_id)
@@ -394,7 +411,16 @@ pub async fn confirm(
                 user,
                 make_tags,
             };
-            match tag(&mut savepoint, &tagged, name, peers, &servers, &may_change).await {
+            match tag(
+                &mut savepoint,
+                &tagged,
+                name,
+                peers,
+                &known.servers,
+                &may_change,
+            )
+            .await
+            {
                 Ok((made, placed)) => {
                     savepoint.commit().await?;
                     if made {
@@ -422,7 +448,7 @@ pub async fn confirm(
             run.site_id,
             create,
             channel_secrets.get(&item.id),
-            &mut servers,
+            &mut known,
             user,
             channel_public_only,
             &may_change,
@@ -588,7 +614,7 @@ async fn create_one(
     site_id: Uuid,
     create: &Create,
     secret: Option<&ChannelSecret>,
-    servers: &mut HashMap<String, Uuid>,
+    known: &mut Known,
     user: Uuid,
     public_only: bool,
     may_change: &(dyn Fn(Uuid) -> bool + Sync),
@@ -602,7 +628,7 @@ async fn create_one(
         } => {
             identity::lock(tx).await.map_err(db_error)?;
             if let Some(id) = server_id(tx, peer_id, may_change).await? {
-                servers.insert(peer_id.to_ascii_lowercase(), id);
+                known.servers.insert(peer_id.to_ascii_lowercase(), id);
                 return Ok(None);
             }
             let taken = identity::held_by_other_role(tx, PeerRole::Agent, peer_id, Pending::Counts)
@@ -632,7 +658,7 @@ async fn create_one(
             .fetch_one(&mut **tx)
             .await
             .map_err(db_error)?;
-            servers.insert(peer_id.to_ascii_lowercase(), id);
+            known.servers.insert(peer_id.to_ascii_lowercase(), id);
             Ok(Some(id))
         }
         Create::Device {
@@ -641,7 +667,7 @@ async fn create_one(
             address,
         } => {
             if let Some(id) = server_id(tx, peer_id, may_change).await? {
-                servers.insert(peer_id.to_ascii_lowercase(), id);
+                known.servers.insert(peer_id.to_ascii_lowercase(), id);
                 return Ok(None);
             }
             let address = crate::api::devices::check_address(address)
@@ -649,8 +675,8 @@ async fn create_one(
             let (id, made) = crate::api::devices::insert(tx, site_id, hostname, &address)
                 .await
                 .map_err(|e| e.to_string())?;
-            servers.insert(peer_id.to_ascii_lowercase(), id);
-            servers.insert(made.to_ascii_lowercase(), id);
+            known.servers.insert(peer_id.to_ascii_lowercase(), id);
+            known.servers.insert(made.to_ascii_lowercase(), id);
             Ok(Some(id))
         }
         Create::Check {
@@ -663,7 +689,7 @@ async fn create_one(
             probe,
             lookups,
         } => {
-            let id = server_of(tx, peer_id, servers, may_change).await?;
+            let id = server_of(tx, peer_id, &known.servers, may_change).await?;
             // Never a secret: an imported website check has no password
             // (the person sets it after the import).
             // A probe check runs from the site's default probe (ADR-0148).
@@ -729,18 +755,21 @@ async fn create_one(
             parent,
             parent_check,
         } => {
-            let child_id = server_of(tx, peer_id, servers, may_change).await?;
-            let parent_id = server_of(tx, parent, servers, may_change).await?;
+            let child_id = server_of(tx, peer_id, &known.servers, may_change).await?;
+            let parent_id = server_of(tx, parent, &known.servers, may_change).await?;
             let node = |id: Uuid, check: &Option<CheckRef>| match check {
                 Some(c) => Node::Check(id, c.name.clone(), c.instance.clone()),
                 None => Node::Server(id),
             };
             let (child, parent) = (node(child_id, check), node(parent_id, parent_check));
-            let edges = dependencies::store::edges(tx).await.map_err(db_error)?;
-            if dependencies::graph::cycle(&edges, &[(child.clone(), parent.clone())]).is_some() {
+            if known.edges.is_none() {
+                known.edges = Some(dependencies::store::edges(tx).await.map_err(db_error)?);
+            }
+            let edges = known.edges.get_or_insert_default();
+            if dependencies::graph::cycle(edges, &[(child.clone(), parent.clone())]).is_some() {
                 return Err("it would put something behind itself".into());
             }
-            sqlx::query_scalar(
+            let made: Option<Uuid> = sqlx::query_scalar(
                 "INSERT INTO dependencies (server_id, check_name, check_instance, parent_server_id,
                                            parent_check_name, parent_check_instance, created_by)
                  VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -755,7 +784,15 @@ async fn create_one(
             .bind(user)
             .fetch_optional(&mut **tx)
             .await
-            .map_err(db_error)
+            .map_err(db_error)?;
+            if made.is_some() {
+                edges.push(Edge {
+                    id: made,
+                    child,
+                    parent,
+                });
+            }
+            Ok(made)
         }
         Create::Threshold {
             server: peer_id,
@@ -768,7 +805,7 @@ async fn create_one(
             hysteresis,
             richer,
         } => {
-            let id = server_of(tx, peer_id, servers, may_change).await?;
+            let id = server_of(tx, peer_id, &known.servers, may_change).await?;
             let valid =
                 crate::api::thresholds::validate_entry(crate::api::thresholds::EntryRequest {
                     metric: metric.clone(),
@@ -813,7 +850,7 @@ async fn create_one(
             checks,
         } => {
             let server_id = match peer_id {
-                Some(p) => Some(server_of(tx, p, servers, may_change).await?),
+                Some(p) => Some(server_of(tx, p, &known.servers, may_change).await?),
                 None => None,
             };
             let site = server_id.is_none().then_some(site_id);
@@ -860,9 +897,9 @@ async fn create_one(
         Create::Window { servers: peers, .. } => {
             let mut ids = Vec::new();
             for peer in peers {
-                ids.push(server_of(tx, peer, servers, may_change).await?);
+                ids.push(server_of(tx, peer, &known.servers, may_change).await?);
             }
-            create_window(tx, site_id, create, &ids, user).await
+            create_window(tx, site_id, create, &ids, user, &mut known.windows).await
         }
         Create::NetworkScan { .. } => create_scan(tx, site_id, create, secret, user).await,
         Create::Service {
@@ -873,7 +910,7 @@ async fn create_one(
         } => {
             let mut ids = Vec::new();
             for member in members {
-                ids.push(server_of(tx, &member.server, servers, may_change).await?);
+                ids.push(server_of(tx, &member.server, &known.servers, may_change).await?);
             }
             create_service(tx, site_id, name, *at_least, *target, members, &ids, user).await
         }
@@ -1090,6 +1127,7 @@ async fn create_window(
     create: &Create,
     ids: &[Uuid],
     user: Uuid,
+    known: &mut Option<HashSet<String>>,
 ) -> Result<Option<Uuid>, String> {
     let Create::Window {
         checks,
@@ -1110,11 +1148,13 @@ async fn create_window(
     else {
         return Err("not a window".into());
     };
-    if let Some(key) = super::plan::window_key(create) {
-        let existing = existing_windows(tx, site_id).await.map_err(db_error)?;
-        if existing.contains(&key) {
-            return Ok(None);
-        }
+    let key = super::plan::window_key(create);
+    if known.is_none() {
+        *known = Some(existing_windows(tx, site_id).await.map_err(db_error)?);
+    }
+    let existing = known.get_or_insert_default();
+    if key.as_ref().is_some_and(|k| existing.contains(k)) {
+        return Ok(None);
     }
     let index = |names: &[&str], value: &str| names.iter().position(|n| *n == value);
     let weekdays: i16 = weekdays
@@ -1171,6 +1211,7 @@ async fn create_window(
     write::write(tx, &stored, Timestamp::now())
         .await
         .map_err(db_error)?;
+    existing.extend(key);
     Ok(Some(id))
 }
 
