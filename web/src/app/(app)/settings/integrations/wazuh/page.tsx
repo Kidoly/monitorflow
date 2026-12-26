@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { WazuhSettingsPage } from "@/components/WazuhSettings";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Wazuh · MonitorFlow" };
+export const metadata = pageMetadata("wazuh");
 
 export default function WazuhSettingsRoute() {
   return <WazuhSettingsPage />;

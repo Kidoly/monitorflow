@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { MirrorListPage } from "@/components/MirrorList";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Linux mirrors · MonitorFlow" };
+export const metadata = pageMetadata("mirrors");
 
 // Filters and sort are query parameters.
 export default function MirrorsPage() {
