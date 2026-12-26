@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from "react";
 
 import { rich, t } from "@/i18n";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
-import { formatExact } from "@/components/ui/time";
+import { formatMinute } from "@/components/ui/time";
 import { api, describeError } from "@/lib/api";
 import { uninstallCommand } from "@/lib/install";
 import { TOKENS_PATH } from "@/lib/routes";
@@ -93,7 +93,7 @@ export function RemovedPanel({
     <section className={styles.confirm} aria-label={t("server.remove.label")}>
       <p>
         <strong>{t("server.remove.removed", { name })}</strong>
-        {t("server.remove.removedAt", { at: formatExact(new Date(removedAt)).slice(0, 16) })}
+        {t("server.remove.removedAt", { at: formatMinute(new Date(removedAt)) })}
       </p>
       {canAdminister && (
         <>

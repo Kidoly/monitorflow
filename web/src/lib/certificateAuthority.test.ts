@@ -29,11 +29,11 @@ describe("authorityStatus", () => {
 
   it("warns about a near end and a restored retired authority", () => {
     expect(authorityStatus(authority({ expires_soon: true, expires_at: "2027-06-01T12:00:00Z" }))).toEqual([
-      "Expires on 2027-06-01",
+      "Expires on 1 Jun 2027",
       "warn",
     ]);
     expect(authorityStatus(authority({ restored_retired_at: "2026-10-20T12:00:00Z" }))[1]).toBe("bad");
-    expect(authorityStatus(authority())).toEqual(["Valid until 2036-09-29", "ok"]);
+    expect(authorityStatus(authority())).toEqual(["Valid until 29 Sep 2036", "ok"]);
   });
 });
 
@@ -45,8 +45,8 @@ describe("expiryWarning", () => {
       auto_change_at: "2026-12-03T12:00:00Z",
     });
     expect(expiryWarning(view, NOW)).toBe(
-      "The certificate authority expires on 2027-06-01. Change it now: one click, nothing to do on each server. " +
-        "If nobody does, the change starts by itself on 2026-12-03.",
+      "The certificate authority expires on 1 Jun 2027. Change it now: one click, nothing to do on each server. " +
+        "If nobody does, the change starts by itself on 3 Dec 2026.",
     );
     expect(expiryWarning({ ...view, auto_change_at: "2026-11-01T12:00:00Z" }, NOW)).toMatch(/within the next minutes/);
   });
@@ -116,7 +116,7 @@ describe("authorityNotice", () => {
       "1 server or relay needs a new install after a change of certificate authority.",
     );
     expect(authorityNotice(authority({ expires_soon: true, expires_at: "2027-06-01T12:00:00Z" }))).toBe(
-      "The certificate authority expires on 2027-06-01.",
+      "The certificate authority expires on 1 Jun 2027.",
     );
   });
 });
@@ -130,7 +130,7 @@ describe("in French", () => {
     expect(authorityNotice(authority({ cut_off: [peer({ cut_off: true })] }))).toBe(
       "1 serveur ou relais est à réinstaller après un changement d’autorité de certification.",
     );
-    expect(authorityStatus(authority())).toEqual(["Valide jusqu’au 2036-09-29", "ok"]);
+    expect(authorityStatus(authority())).toEqual(["Valide jusqu’au 29 sept. 2036", "ok"]);
     expect(nextStep(rotation()).label).toBe("Basculer maintenant…");
     expect(machineWord("relay")).toBe("Relais");
   });
