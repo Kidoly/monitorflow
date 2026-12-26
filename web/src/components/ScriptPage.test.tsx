@@ -107,6 +107,38 @@ describe("ScriptPage", () => {
     expect(screen.getByText("Network devices and servers without an agent are left out.")).toBeInTheDocument();
   });
 
+  it("finds a server by name and says which refuse scripts before the run", async () => {
+    const host = (id: string, hostname: string, run_script: string) => ({
+      id, hostname, site_id: "site-1", site_name: "paris", customer_id: "c1", customer_name: "acme", os_family: "debian",
+      revoked_at: null, command_kinds: { run_script },
+    });
+    stubFetch({
+      [`GET /api/remediation/scripts/${ID}`]: { status: 200, body: detail },
+      [`GET /api/remediation/script-runs?script_id=${ID}&limit=50`]: { status: 200, body: { runs: [] } },
+      "GET /api/servers": {
+        status: 200,
+        body: { servers: [host("a", "web-1", "accepted"), host("b", "db-1", "off"), host("c", "db-2", "unsupported")], next_cursor: null },
+      },
+      "GET /api/sites": { status: 200, body: { sites: [{ id: "site-1", name: "paris", customer_id: "c1", customer_name: "acme" }] } },
+      "GET /api/business-services": { status: 200, body: { services: [] } },
+      "GET /api/tags": { status: 200, body: { tags: [] } },
+    });
+    render(
+      <As user={me({ role: "operator", customer_id: "c1", site_id: null })}>
+        <ScriptPage id={ID} />
+      </As>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+    expect(await screen.findByRole("checkbox", { name: /^web-1/ })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: /^db-1.*refuses library scripts/ })).toBeDisabled();
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search servers" }), "web");
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    await userEvent.click(screen.getByRole("radio", { name: "A whole site" }));
+    expect(screen.queryByText(/will be skipped/)).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText(/^Site/), "site-1");
+    expect(screen.getByText("2 servers refuse library scripts and will be skipped: db-1 and db-2.")).toBeInTheDocument();
+  });
+
   it("does not offer Run to a viewer, or on another customer", async () => {
     page(viewer);
     expect(await screen.findByText("rm -rf /var/cache/app/*")).toBeInTheDocument();

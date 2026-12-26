@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 
-import { t } from "@/i18n";
+import { activeLocale, t } from "@/i18n";
 import {
   ApiError,
   type BusinessService,
@@ -20,8 +20,9 @@ import {
   describeError,
   isAbortError,
 } from "@/lib/api";
+import { acceptance } from "@/lib/commandKinds";
 import { formatDateTime } from "@/lib/format";
-import { useMe, useMultiCustomer } from "@/lib/me";
+import { multiSite, useMe, useMultiCustomer } from "@/lib/me";
 import { SCRIPTS_PATH, scriptRunHref } from "@/lib/routes";
 import { type TargetKind, envName, scheduledAt, targetOf, valuesOf } from "@/lib/scripts";
 import { runsAgent } from "@/lib/serverState";
@@ -39,6 +40,7 @@ import { Label } from "@/components/ui/StatusLabel";
 import { TableBox } from "@/components/ui/TableBox";
 
 import admin from "./AdminPages.module.css";
+import { CampaignServerPicker } from "./CampaignServerPicker";
 import { Card, PhoneRows } from "./RemediationUi";
 import { RunsTable, ScriptForm } from "./ScriptLibrary";
 import styles from "./Scripts.module.css";
@@ -266,6 +268,21 @@ interface Places {
   tags: Tag[];
 }
 
+/** Servers named in a warning; the rest are counted. */
+const NAMED = 5;
+
+/** The first names, then how many more. */
+function namesOf(servers: Server[]): string[] {
+  const names = servers.slice(0, NAMED).map((s) => s.hostname);
+  return servers.length > NAMED ? [...names, t("scripts.run.more", { count: servers.length - NAMED })] : names;
+}
+
+/** Whether its agent said it does not run library scripts: off there, or too old to know them. */
+function refusesScripts(server: Server): boolean {
+  const said = acceptance(server.command_kinds?.run_script);
+  return said === "off" || said === "unsupported";
+}
+
 /** Run now or at a time, on servers, a site, a business service or the servers with a tag. */
 function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStarted: (runId: string) => void; onCancel: () => void }) {
   const me = useMe();
@@ -306,6 +323,16 @@ function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStar
   const runCustomer = !global ? "" : (owner ?? (tagCustomers.length === 1 ? tagCustomers[0]![0] : tagCustomer));
   const selectedVersion = script.versions.find((v) => String(v.version) === version) ?? script.versions[0];
   const parameters = selectedVersion?.parameters ?? script.script.parameters;
+
+  // Known before the run: each would come back as skipped.
+  const members = new Set(places?.services.find((s) => s.id === service)?.members.map((m) => m.server_id));
+  const refusing = serverChoices.filter(
+    (s) =>
+      refusesScripts(s) &&
+      ((kind === "site" && s.site_id === site) ||
+        (kind === "business_service" && members.has(s.id)) ||
+        (kind === "tag" && (s.tags ?? []).some((g) => g.id === tag) && (!runCustomer || s.customer_id === runCustomer))),
+  );
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -355,18 +382,14 @@ function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStar
               {serverChoices.length === 0 ? (
                 <p className={admin.fieldNote}>{windows ? t("scripts.run.noWindows") : t("scripts.run.noLinux")}</p>
               ) : (
-                <div className={styles.serverList}>
-                  {serverChoices.map((s) => (
-                    <label key={s.id}>
-                      <input
-                        type="checkbox"
-                        checked={servers.includes(s.id)}
-                        onChange={(e) => setServers(e.target.checked ? [...servers, s.id] : servers.filter((x) => x !== s.id))}
-                      />
-                      {multiCustomer ? `${s.hostname} (${s.customer_name}, ${s.site_name})` : s.hostname}
-                    </label>
-                  ))}
-                </div>
+                <CampaignServerPicker
+                  servers={serverChoices}
+                  siteId=""
+                  selected={servers}
+                  onChange={setServers}
+                  unavailable={(s) => (refusesScripts(s) ? t("scripts.run.refuses") : null)}
+                  showSite={multiCustomer || multiSite(me)}
+                />
               )}
             </fieldset>
           )}
@@ -401,6 +424,14 @@ function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStar
               </select>
               <span className={admin.fieldNote}>{t("scripts.run.agentsOnly")}</span>
             </label>
+          )}
+          {refusing.length > 0 && (
+            <Banner tone="warn">
+              {t("scripts.run.refusing", {
+                count: refusing.length,
+                names: new Intl.ListFormat(activeLocale(), { type: "conjunction" }).format(namesOf(refusing)),
+              })}
+            </Banner>
           )}
           {kind === "tag" && (
             <>
