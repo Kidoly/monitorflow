@@ -671,7 +671,7 @@ export function DashboardPanel({
                       </td>
                       <td>
                         <Link href={href} className={styles.alertTitle}>
-                          {incidentTitle({ metric: alert.metric, instance: alert.instance })}
+                          {incidentTitle(alert)}
                         </Link>
                         <div className={`${styles.sub} ${styles.narrow}`}>{t("display.panel.on", { hostname: alert.hostname })}</div>
                         {alert.silenced_until && <div className={styles.sub}>{quiet(alert, now)}</div>}

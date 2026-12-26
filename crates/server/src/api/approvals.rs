@@ -65,6 +65,8 @@ struct Row {
     alert_incident_id: Option<Uuid>,
     metric: String,
     instance: String,
+    #[sqlx(skip)]
+    check: Option<crate::check_names::CheckRef>,
     command: String,
     diagnosis: String,
     reasoning: String,
@@ -106,6 +108,8 @@ pub struct PendingView {
     /// The alert's metric and instance (`""` for none).
     pub metric: String,
     pub instance: String,
+    /// The check that writes the metric, as in `GET /api/incidents`.
+    pub check: Option<crate::check_names::CheckRef>,
     /// The proposed command, exactly as it would run.
     pub command: String,
     /// The AI's text: untrusted, shown as data.
@@ -199,7 +203,7 @@ pub async fn list(
         return Err(ApiError::Forbidden);
     }
     let (all_sites, sites) = user.readable_sites().bind();
-    let rows: Vec<Row> = sqlx::query_as(
+    let mut rows: Vec<Row> = sqlx::query_as(
         "SELECT p.id, p.incident_id, i.customer_id, c.name AS customer_name, s.site_id,
                 si.name AS site_name, i.server_id, s.hostname, i.alert_incident_id, i.metric,
                 i.instance, p.command, p.diagnosis, p.reasoning, p.tier, p.rule, p.reason,
@@ -239,6 +243,13 @@ pub async fn list(
     .bind(MAX_ITEMS)
     .fetch_all(&state.pool)
     .await?;
+    crate::check_names::attach(
+        &state.pool,
+        &mut rows,
+        |r| Some((r.server_id, r.metric.as_str(), r.instance.as_str())),
+        |r, check| r.check = Some(check),
+    )
+    .await?;
     let settings = &state.settings;
     let rejecters = user.sites_with(Role::Approver);
     let approvals = rows
@@ -271,6 +282,7 @@ pub async fn list(
                 alert_incident_id: row.alert_incident_id,
                 metric: row.metric,
                 instance: row.instance,
+                check: row.check,
                 command: row.command,
                 diagnosis: row.diagnosis,
                 reasoning: row.reasoning,

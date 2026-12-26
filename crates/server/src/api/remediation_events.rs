@@ -95,6 +95,9 @@ pub struct EventView {
     pub hostname: String,
     pub metric: String,
     pub instance: String,
+    /// The check that writes the metric, as in `GET /api/incidents`.
+    #[sqlx(skip)]
+    pub check: Option<crate::check_names::CheckRef>,
 }
 
 /// Body of `GET /api/remediation/events`.
@@ -172,6 +175,13 @@ pub async fn list(
     .bind(before_seq)
     .bind(i64::from(limit) + 1)
     .fetch_all(&state.pool)
+    .await?;
+    crate::check_names::attach(
+        &state.pool,
+        &mut rows,
+        |r| Some((r.server_id, r.metric.as_str(), r.instance.as_str())),
+        |r, check| r.check = Some(check),
+    )
     .await?;
     let next_cursor = if rows.len() > limit as usize {
         rows.truncate(limit as usize);

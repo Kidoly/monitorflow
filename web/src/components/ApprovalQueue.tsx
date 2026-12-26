@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { incidentTitle } from "@/lib/incidents";
 import { useCallback, useEffect, useId, useState } from "react";
 
 import {
@@ -19,7 +20,6 @@ import { rollbackText, ruleReason, tierDot, tierName, tierTag, timeLeft } from "
 import { administersEverything, useMe, useMultiCustomer } from "@/lib/me";
 import { AI_COMMANDS_HREF, AI_SETTINGS_PATH, AUDIT_PATH, auditHref, incidentHref, incidentsHref, serverHref } from "@/lib/routes";
 import { type Scope, scopedHref, useScope } from "@/lib/scope";
-import { seriesTitle } from "@/lib/sensors";
 import { usePolledData } from "@/lib/usePolledData";
 import { useUrlParams } from "@/lib/urlState";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -272,7 +272,7 @@ function ApprovalCard({
   const scope = useScope();
   const shell = acceptance(item.shell_acceptance);
   const refused = shell === "off" || shell === "unsupported";
-  const title = seriesTitle(undefined, item.metric, item.instance);
+  const title = incidentTitle(item);
 
   async function decide(action: () => Promise<ApprovalDecision>, message: (d: ApprovalDecision) => string) {
     setBusy(true);

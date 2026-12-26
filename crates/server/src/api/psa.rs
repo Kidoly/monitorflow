@@ -904,6 +904,11 @@ pub struct TicketView {
     pub error: Option<String>,
     /// The incident's measure, severity, and server or relay.
     pub metric: String,
+    /// The check that writes the metric, as in `GET /api/incidents`.
+    #[sqlx(skip)]
+    pub check: Option<crate::check_names::CheckRef>,
+    #[serde(skip)]
+    pub server_id: Option<uuid::Uuid>,
     pub severity: String,
     pub server_name: Option<String>,
     pub site_name: Option<String>,
@@ -927,9 +932,9 @@ pub async fn tickets(
     user: CurrentUser,
 ) -> Result<Json<TicketList>, ApiError> {
     require_global_admin(&user)?;
-    let tickets = sqlx::query_as(
+    let mut tickets: Vec<TicketView> = sqlx::query_as(
         "SELECT t.incident_id, t.ticket_id, t.state, t.psa_status_id, t.checked_at, t.error,
-                i.metric, i.severity,
+                i.metric, i.server_id, i.severity,
                 coalesce(sv.hostname, r.name) AS server_name, si.name AS site_name,
                 t.created_at, t.updated_at, t.closed_at
          FROM psa_tickets t
@@ -941,6 +946,13 @@ pub async fn tickets(
          LIMIT 50",
     )
     .fetch_all(&state.pool)
+    .await?;
+    crate::check_names::attach(
+        &state.pool,
+        &mut tickets,
+        |t| Some((t.server_id?, t.metric.as_str(), "")),
+        |t, check| t.check = Some(check),
+    )
     .await?;
     Ok(Json(TicketList { tickets }))
 }

@@ -93,6 +93,11 @@ pub struct IncidentView {
     pub metric: String,
     /// `""` for a series without an instance.
     pub instance: String,
+    /// The check that writes the metric, to name it as people do: "Port
+    /// 80", not `port_80_up`. `null` for a built-in metric, an offline incident or a
+    /// check removed since.
+    #[sqlx(skip)]
+    pub check: Option<crate::check_names::CheckRef>,
     /// `warning` or `critical`; the last one while resolved.
     pub severity: String,
     /// `open` or `resolved`.
@@ -175,6 +180,17 @@ impl IncidentView {
             self.peak_value
         };
         reason::incident(&self.metric, &self.severity, open, value, threshold)
+    }
+
+    /// Finds the check behind each of `rows`.
+    async fn name(pool: &sqlx::PgPool, rows: &mut [Self]) -> Result<(), sqlx::Error> {
+        crate::check_names::attach(
+            pool,
+            rows,
+            |i| Some((i.server_id?, i.metric.as_str(), i.instance.as_str())),
+            |i, check| i.check = Some(check),
+        )
+        .await
     }
 
     /// The series the engine judges, `None` for an offline incident.
@@ -363,6 +379,7 @@ pub async fn list(
     for row in &mut rows {
         row.complete(&modifiable);
     }
+    IncidentView::name(&state.pool, &mut rows).await?;
     let next_cursor = if rows.len() > limit as usize {
         rows.truncate(limit as usize);
         rows.last()
@@ -401,6 +418,7 @@ async fn detail_of(
     authorize(user, incident.as_ref().map(|i| i.site_id), false)?;
     let mut incident = incident.ok_or(ApiError::NotFound)?;
     incident.complete(&user.modifiable_sites());
+    IncidentView::name(&state.pool, std::slice::from_mut(&mut incident)).await?;
     let threshold_now = match incident.series() {
         Some(key) => AlertStore::new(state.pool.clone())
             .rule_in_force(&key)

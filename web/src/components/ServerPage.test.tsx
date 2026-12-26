@@ -1022,7 +1022,7 @@ describe("ServerPage", () => {
       await user.type(within(form).getByLabelText("Port"), "443");
       await user.click(within(form).getByRole("button", { name: "Add check" }));
       await vi.waitFor(() => expect(sent(fetchMock, "POST", `/api/servers/${ID}/sensor_configs`)).toMatchObject({ kind: "port", name: "port_443" }));
-      const row = await screen.findByRole("row", { name: /Port port_443/ });
+      const row = await screen.findByRole("row", { name: /Port 443/ });
       expect(row).toHaveTextContent(/Waiting for first value/);
       expect(row).toHaveTextContent(/This server/);
     });

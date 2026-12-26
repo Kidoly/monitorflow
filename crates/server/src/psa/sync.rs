@@ -112,13 +112,10 @@ pub fn incident_text(details: &Value, web_url: &str) -> IncidentText {
         "warning" => "Warning".to_owned(),
         other => plain(other),
     };
-    let metric = plain(text(details, &["incident", "metric"]));
-    let instance = plain(text(details, &["incident", "instance"]));
-    let measure = if instance.is_empty() {
-        metric
-    } else {
-        format!("{metric} ({instance})")
-    };
+    let metric = text(details, &["incident", "metric"]);
+    let instance = text(details, &["incident", "instance"]);
+    let check = &details["incident"]["check"];
+    let measure = plain(&crate::check_names::title(metric, instance, check));
     let server = text(details, &["server", "name"]);
     let place = plain(if server.is_empty() {
         text(details, &["relay", "name"])
@@ -134,8 +131,12 @@ pub fn incident_text(details: &Value, web_url: &str) -> IncidentText {
         format!("MonitorFlow opened an incident on {place}."),
         format!("Measure: {measure}"),
     ];
-    if !value.is_null() {
-        lines.push(format!("Value: {value}"));
+    if let Some(value) = value.as_f64() {
+        let state = crate::check_names::state(metric, value, check);
+        lines.push(format!(
+            "Value: {}",
+            state.strip_prefix("is ").unwrap_or(&state)
+        ));
     }
     let site = plain(text(details, &["site", "name"]));
     if !site.is_empty() {
@@ -531,7 +532,19 @@ impl Syncer {
                 Err(error) => return self.failed(connection, incident, error).await,
             }
         }
-        let text = incident_text(details, &self.web_url);
+        let mut named = [details.clone()];
+        crate::check_names::attach(
+            &self.pool,
+            &mut named,
+            |d| {
+                let server = text_id(d, "server")?;
+                let metric = d["incident"]["metric"].as_str()?;
+                Some((server, metric, text(d, &["incident", "instance"])))
+            },
+            |d, check| d["incident"]["check"] = serde_json::json!(check),
+        )
+        .await?;
+        let text = incident_text(&named[0], &self.web_url);
         let asset: Option<i64> = match text_id(details, "server") {
             Some(server) => sqlx::query_scalar(
                 "SELECT asset_id FROM psa_asset_links
@@ -691,7 +704,7 @@ mod tests {
             "site": {"id": "x", "name": "paris"},
         });
         let text = incident_text(&details, "https://mf.example.com");
-        assert_eq!(text.summary, "Critical: disk_used_percent (/var) on web-01");
+        assert_eq!(text.summary, "Critical: disk_used_percent /var on web-01");
         assert!(text.details.contains("Value: 97.5"), "{}", text.details);
         assert!(text.details.contains("Site: paris"));
         assert!(text
@@ -700,6 +713,17 @@ mod tests {
         assert!(text
             .details
             .ends_with(&format!("MonitorFlow incident: {id}")));
+    }
+
+    #[test]
+    fn tickets_name_the_check_and_its_state() {
+        let details = json!({
+            "incident": {"severity": "critical", "metric": "monitorflow_port_80_up", "value": 0.0},
+            "server": {"id": "s", "name": "web-01"},
+        });
+        let text = incident_text(&details, "");
+        assert_eq!(text.summary, "Critical: Port 80 on web-01");
+        assert!(text.details.contains("Value: closed"), "{}", text.details);
     }
 
     #[test]

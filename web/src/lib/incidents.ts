@@ -1,7 +1,7 @@
 import { t } from "@/i18n";
 
 import type { Comparison, Incident, IncidentDetail, IncidentQuery, IncidentSeverity, IncidentState, ThresholdSnapshot } from "./api";
-import { seriesTitle } from "./sensors";
+import { seriesTitle, sensorOfCheck } from "./sensors";
 import { UUID } from "./uuid";
 
 /** Silence before a server or relay opens an offline incident, the server's built-in rule (ADR-0072). */
@@ -23,9 +23,11 @@ export function onSensorPage(incident: Pick<Incident, "metric" | "server_id">): 
   return !isOffline(incident) && incident.server_id !== null;
 }
 
-/** "Offline", or the series' title for a threshold incident. */
-export function incidentTitle(incident: Pick<Incident, "metric" | "instance">): string {
-  return isOffline(incident) ? t("incidents.offline") : seriesTitle(undefined, incident.metric, incident.instance);
+/** "Offline", or the series' title for a threshold incident, named after its check: "Port 80". */
+export function incidentTitle(incident: Pick<Incident, "metric" | "instance" | "check">): string {
+  if (isOffline(incident)) return t("incidents.offline");
+  const sensor = incident.check ? sensorOfCheck(incident.check, incident.instance) : undefined;
+  return seriesTitle(sensor, incident.metric, incident.instance);
 }
 
 /**

@@ -221,6 +221,11 @@ pub struct AlertRow {
     pub hostname: String,
     pub metric: String,
     pub instance: String,
+    /// The check that writes the metric, to name it as people do: "Port
+    /// 80", not `port_80_up`. `null` for a built-in metric or a
+    /// check removed since.
+    #[sqlx(skip)]
+    pub check: Option<crate::check_names::CheckRef>,
     /// `warning` or `critical`.
     pub severity: String,
     pub opened_at: Timestamp,
@@ -1021,7 +1026,7 @@ pub(super) async fn compute(
         .filter(|(p, _)| p.kind == PanelKind::Alerts)
         .flat_map(|(_, (servers, _))| servers.iter().map(|s| s.id))
         .collect();
-    let alerts: Vec<AlertRow> = if alert_servers.is_empty() {
+    let mut alerts: Vec<AlertRow> = if alert_servers.is_empty() {
         Vec::new()
     } else {
         sqlx::query_as(
@@ -1041,6 +1046,14 @@ pub(super) async fn compute(
         .fetch_all(&state.pool)
         .await?
     };
+
+    crate::check_names::attach(
+        &state.pool,
+        &mut alerts,
+        |a| Some((a.server_id, a.metric.as_str(), a.instance.as_str())),
+        |a, check| a.check = Some(check),
+    )
+    .await?;
 
     let unreachable = super::dependencies::unreachable_notes(
         state,
@@ -1289,6 +1302,7 @@ pub(super) async fn compute(
                                 hostname: a.hostname.clone(),
                                 metric: a.metric.clone(),
                                 instance: a.instance.clone(),
+                                check: a.check.clone(),
                                 severity: a.severity.clone(),
                                 opened_at: a.opened_at,
                                 silenced_until: a.silenced_until,

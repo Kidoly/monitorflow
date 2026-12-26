@@ -48234,6 +48234,10 @@
                         "port 5432 is listening"
                       ],
                       "key": "postgresql",
+                      "name": {
+                        "en": "PostgreSQL",
+                        "fr": "PostgreSQL"
+                      },
                       "note": {
                         "en": "The PostgreSQL check signs in with a read-only account. Create it as a superuser with `CREATE ROLE monitorflow LOGIN PASSWORD 'choose-a-long-password';` and `GRANT pg_monitor TO monitorflow;`, then give its password in the form.",
                         "fr": "Le contrôle PostgreSQL se connecte avec un compte en lecture seule. Créez-le en superutilisateur avec `CREATE ROLE monitorflow LOGIN PASSWORD 'un-long-mot-de-passe';` et `GRANT pg_monitor TO monitorflow;`, puis donnez son mot de passe dans le formulaire."
@@ -72770,6 +72774,53 @@
           }
         }
       },
+      "CheckRef": {
+        "type": "object",
+        "description": "The check behind a metric, enough to name it.",
+        "required": [
+          "kind",
+          "name",
+          "params"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Like `port`, `systemd` or `http`."
+          },
+          "name": {
+            "type": "string",
+            "description": "The check's technical name, which its metrics start with."
+          },
+          "params": {
+            "type": "object",
+            "description": "The settings that say what it watches, like `port`, `host` or\n`url`; never a password, nor what a URL holds besides its address.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "primary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrimaryMetric",
+                "description": "As in `GET /api/servers/{id}/sensors`; absent for a kind without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "probe": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who runs it (ADR-0148): `null` for the agent, `central` or `relay`."
+          }
+        }
+      },
       "CheckResult": {
         "type": "object",
         "description": "Body of `POST /api/server-update/check`.",
@@ -73690,6 +73741,17 @@
           "in_maintenance"
         ],
         "properties": {
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, to name it as people do: \"Port\n80\", not `port_80_up`. `null` for a built-in metric or a\ncheck removed since."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "hostname": {
             "type": "string"
           },
@@ -77506,6 +77568,17 @@
           "can_acknowledge": {
             "type": "boolean",
             "description": "Whether the reader may acknowledge it: open, not acknowledged, and\nthe reader an operator or above of its site."
+          },
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, to name it as people do: \"Port\n80\", not `port_80_up`. `null` for a built-in metric, an offline incident or a\ncheck removed since."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "customer_id": {
             "type": "string",
@@ -83540,6 +83613,17 @@
           "can_reject": {
             "type": "boolean"
           },
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, as in `GET /api/incidents`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "command": {
             "type": "string",
             "description": "The proposed command, exactly as it would run."
@@ -85479,6 +85563,17 @@
           "updated_at"
         ],
         "properties": {
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, as in `GET /api/incidents`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "checked_at": {
             "type": [
               "string",
@@ -85855,6 +85950,17 @@
             "type": "string",
             "description": "Stable for what it is about, for dismissals: `postgresql`,\n`share:/mnt/backup`."
           },
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecommendationNote",
+                "description": "The software as `title` names it, in each language of the interface;\nnull for a share."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "note": {
             "oneOf": [
               {
@@ -85888,7 +85994,7 @@
       },
       "RecommendationNote": {
         "type": "object",
-        "description": "A rule's note in each language of the interface.",
+        "description": "A rule's note or name in each language of the interface.",
         "required": [
           "en",
           "fr"
@@ -86709,6 +86815,17 @@
             ],
             "description": "The user's name when `actor_kind` is `user` and the user still\nexists, else `null`."
           },
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, as in `GET /api/incidents`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -86843,6 +86960,17 @@
             ],
             "format": "uuid",
             "description": "The threshold incident that opened it, see `/api/incidents`."
+          },
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRef",
+                "description": "The check that writes the metric, as in `GET /api/incidents`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "close_code": {
             "type": [
@@ -96705,6 +96833,7 @@
               "null"
             ],
             "format": "int32",
+            "description": "Null, like the fields below, when the last run found none: nothing\nanswered. Never the value of an earlier run.",
             "minimum": 0
           },
           "up": {
