@@ -242,6 +242,11 @@ export function mirrorHref(id: string): string {
   return `/admin/mirrors/view/?id=${encodeURIComponent(id)}`;
 }
 
+/** Link to the form changing the repository `id`. */
+export function repositoryHref(id: string): string {
+  return `/repositories/edit/?id=${encodeURIComponent(id)}`;
+}
+
 /** The repositories, saying that `id` was just added. */
 export function addedRepositoryHref(id: string): string {
   return `${REPOSITORIES_PATH}?added=${encodeURIComponent(id)}`;

@@ -17,7 +17,7 @@ import { t } from "@/i18n";
 import { type Me, type Mirror, type Repository, api, describeError } from "@/lib/api";
 import { administersCustomer, administersEverything, multiCustomer, useMe } from "@/lib/me";
 import { changesRepository, fingerprintText, sourceText } from "@/lib/repositories";
-import { NEW_REPOSITORY_PATH, mirrorHref } from "@/lib/routes";
+import { NEW_REPOSITORY_PATH, mirrorHref, repositoryHref } from "@/lib/routes";
 import { usePolledData } from "@/lib/usePolledData";
 
 import { NoRepositories } from "./fields";
@@ -119,6 +119,7 @@ function RepositoryList({ me }: { me: Me }) {
 
   const rows = data.repositories.filter((r) => `${r.name} ${sourceText(r)}`.toLowerCase().includes(search));
   const items = (r: Repository): RowMenuItem[] => [
+    { label: t("repositories.change"), href: repositoryHref(r.id) },
     ...(mirrors?.some((m) => m.id === r.mirror_id) ? [{ label: t("repositories.openMirror"), href: mirrorHref(r.mirror_id!) }] : []),
     { label: t("repositories.remove"), onSelect: () => setRemoving(r.id), danger: true },
   ];
