@@ -163,7 +163,7 @@ describe("sensorRows", () => {
   it("says a check does not work, and why, rather than waiting for ever", () => {
     const why = "systemctl show failed";
     const [row] = sensorRows([nginx], new Map([[nginx, { series: [], reason: why, failing: true }]]), []);
-    expect(row).toMatchObject({ title: "nginx.service", status: "unknown", failing: true, waiting: false, reason: why });
+    expect(row).toMatchObject({ title: "Service nginx", status: "unknown", failing: true, waiting: false, reason: why });
     // Its last value is still there, but no longer says it is fine.
     const last = { instance: "nginx.service", points: [], last_value: 1, last_at: null, reason: null };
     const [old] = sensorRows([nginx], new Map([[nginx, { series: [last], reason: why, failing: true }]]), []);
