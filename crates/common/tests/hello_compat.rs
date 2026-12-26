@@ -1,5 +1,6 @@
 //! `Hello.command_kinds` (ADR-0076), the hardware fields (ADR-0093),
-//! `applies_exclusions` (ADR-0237) and `discovery_settings` (ADR-0232)
+//! `applies_exclusions` (ADR-0237), `discovery_settings` (ADR-0232) and
+//! `direct_repositories` (ADR-0238)
 //! between versions. `OldHello` is the
 //! message of 0.1.0, field for field. Relays decode every envelope and
 //! encode it again, and prost keeps no unknown fields, so a 0.1.0 relay
@@ -43,6 +44,7 @@ fn reporting() -> Hello {
         system_uuid: "1b3e2f80-6c0a-4e1b-9c3d-2a4b5c6d7e8f".into(),
         mac_addresses: vec!["bc:24:11:00:00:01".into()],
         applies_exclusions: true,
+        direct_repositories: true,
     }
 }
 
@@ -74,6 +76,8 @@ fn an_old_relay_loses_the_report_and_nothing_else() {
             mac_addresses: Vec::new(),
             // So the server sends it no exclusion (ADR-0237).
             applies_exclusions: false,
+            // Nor any direct repository (ADR-0238).
+            direct_repositories: false,
             ..new
         }
     );

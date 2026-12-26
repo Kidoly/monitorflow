@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use monitorflow_common::major_upgrade::Upgrade;
 
 use super::sources::Plan;
+use crate::packages::sources::DIRECT_NOTE;
 
 const REPOS: &str = "etc/yum.repos.d";
 
@@ -138,7 +139,9 @@ pub fn plan(root: &Path, upgrade: &Upgrade) -> Plan {
             }
         };
         for repo in enabled(&text) {
-            if repo.id.starts_with("monitorflow-") {
+            // A repository added to the server, not a mirror (ADR-0238), is
+            // third-party like another.
+            if repo.id.starts_with("monitorflow-") && !text.contains(DIRECT_NOTE) {
                 mirrored = true;
             } else if own(upgrade, &name, &repo) {
                 plan.release_entries += 1;
@@ -205,6 +208,18 @@ mod tests {
         let rhel = super::plan(dir.path(), next("rhel 8.10").unwrap());
         assert_eq!(rhel.release_entries, 0);
         assert_eq!(rhel.third_party.len(), 3, "ELevate is not RHEL's");
+
+        fs::write(
+            repos.join("monitorflow-docker.repo"),
+            format!("{DIRECT_NOTE} docker\n[monitorflow-docker]\nbaseurl=https://download.docker.com/linux/rhel/8/x86_64/stable/\n"),
+        )
+        .unwrap();
+        let direct = super::plan(dir.path(), rocky);
+        assert!(direct
+            .third_party
+            .iter()
+            .any(|t| t.contains("[monitorflow-docker]")));
+        assert!(!direct.mirrored);
 
         fs::write(
             repos.join("monitorflow-baseos.repo"),

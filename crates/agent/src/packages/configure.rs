@@ -9,7 +9,7 @@ use monitorflow_common::proto::v1::{Command, ConfigureSources, RevertSources};
 use prost::Message;
 
 use super::exec::{Run, Tools};
-use super::PackageError;
+use super::{PackageError, Reports};
 use crate::commands::{Handler, Output};
 use crate::helper_trust::HelperRequest;
 use crate::os::OsFamily;
@@ -25,6 +25,7 @@ pub struct SourcesHandler {
     action: SourcesAction,
     family: OsFamily,
     tools: Tools,
+    reports: Option<Reports>,
 }
 
 impl SourcesHandler {
@@ -35,7 +36,15 @@ impl SourcesHandler {
             action,
             family,
             tools,
+            reports: None,
         }
+    }
+
+    /// Reports the packages again after a change, with the updates the
+    /// new sources offer.
+    pub fn with_reports(mut self, reports: Reports) -> Self {
+        self.reports = Some(reports);
+        self
     }
 
     /// The payload checked as far as the agent can without the helper.
@@ -111,6 +120,9 @@ impl Handler for SourcesHandler {
                     exit_code = run.code,
                     "sources helper finished"
                 );
+                if let (true, Some(reports)) = (run.success(), self.reports.clone()) {
+                    tokio::spawn(async move { reports.collect().await });
+                }
                 output(run)
             }
             Err(error) => Output {

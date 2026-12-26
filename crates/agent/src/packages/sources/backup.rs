@@ -184,6 +184,20 @@ impl Backup {
             .map(|name| self.root.join(STATE_DIR).join(name))
     }
 
+    /// Every path of the manifest but the directories created.
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        self.manifest
+            .entries
+            .iter()
+            .filter(|e| e.action != Action::CreatedDir)
+            .map(|e| e.path.as_path())
+    }
+
+    /// The backup's name, once saved.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     pub fn entry(&self, path: &Path) -> Option<&Entry> {
         self.manifest.entries.iter().find(|e| e.path == path)
     }
@@ -242,9 +256,7 @@ impl Backup {
             reason: e.to_string(),
         })?;
         write_atomic(&dir.join(MANIFEST), text.as_bytes(), 0o600, None)?;
-        let name = self.name.as_deref().unwrap_or_default();
-        let pointer = self.root.join(STATE_DIR).join(ACTIVE);
-        write_atomic(&pointer, format!("{name}\n").as_bytes(), 0o600, None)
+        activate(&self.root, self.name.as_deref().unwrap_or_default())
     }
 
     /// Restores every original, removes MonitorFlow's files and
@@ -376,6 +388,12 @@ impl Backup {
         }
         Ok(self.dir().unwrap_or_default())
     }
+}
+
+/// Makes the backup `name` the active one.
+pub(super) fn activate(root: &Path, name: &str) -> Result<(), Error> {
+    let pointer = root.join(STATE_DIR).join(ACTIVE);
+    write_atomic(&pointer, format!("{name}\n").as_bytes(), 0o600, None)
 }
 
 /// `path` (absolute, as the package manager sees it) under `root`.

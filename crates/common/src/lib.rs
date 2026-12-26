@@ -36,6 +36,18 @@ pub mod winacl;
 pub mod proto {
     pub mod v1 {
         tonic::include_proto!("monitorflow.v1");
+
+        /// Without the login, which no log may hold (ADR-0238).
+        impl std::fmt::Debug for configure_sources::DirectRepository {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_struct("DirectRepository")
+                    .field("repository_id", &self.repository_id)
+                    .field("slug", &self.slug)
+                    .field("url", &self.url)
+                    .field("login", &self.login)
+                    .finish_non_exhaustive()
+            }
+        }
     }
 }
 

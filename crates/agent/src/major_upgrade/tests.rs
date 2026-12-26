@@ -186,6 +186,38 @@ Signed-By: /etc/apt/keyrings/monitorflow-mirror.asc
     );
 }
 
+/// A repository added to the server (ADR-0238) is third-party, even one
+/// whose suite and components read like Debian's.
+#[test]
+fn a_direct_repository_is_switched_off_like_any_third_party_one() {
+    let text = "\
+# Managed by MonitorFlow
+
+Types: deb
+URIs: http://central:7480/apt/debian-12/current/
+Suites: bookworm
+Components: main
+
+# MonitorFlow repository, direct: vendor
+Types: deb
+URIs: https://packages.example.com/apt/
+Suites: bookworm
+Components: main
+";
+    let out = rewrite_deb822(text, debian(), true);
+    assert_eq!(out.release_entries, 1);
+    assert_eq!(
+        out.third_party,
+        ["https://packages.example.com/apt/ bookworm"]
+    );
+    assert!(out
+        .text
+        .contains("/apt/debian-13/current/\nSuites: trixie\n"));
+    assert!(out.text.ends_with(
+        "URIs: https://packages.example.com/apt/\nSuites: bookworm\nComponents: main\nEnabled: no\n"
+    ));
+}
+
 fn host(root: &Path, files: &[(&str, &str)]) {
     for (path, text) in files {
         let disk = root.join(path.trim_start_matches('/'));

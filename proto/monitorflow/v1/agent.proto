@@ -103,6 +103,10 @@ message Hello {
   // field: the server then sends such an agent no update that excludes
   // anything.
   bool applies_exclusions = 12;
+  // The agent writes `ConfigureSources.direct` (ADR-0238). False from
+  // agents before it, and through a relay before it, which drops the
+  // field: the server then sends such an agent no direct repository.
+  bool direct_repositories = 14;
 }
 
 message Heartbeat {

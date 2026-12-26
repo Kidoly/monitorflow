@@ -23,6 +23,8 @@ use std::path::{Path, PathBuf};
 
 use monitorflow_common::major_upgrade::{Method, Upgrade};
 
+use crate::packages::sources::DIRECT_NOTE;
+
 const SOURCES_LIST: &str = "etc/apt/sources.list";
 const PARTS: &str = "etc/apt/sources.list.d";
 /// MonitorFlow's mirror file (ADR-0032, ADR-0074).
@@ -371,7 +373,14 @@ fn stanza(lines: &[&str], context: &Context<'_>, out: &mut Rewritten) {
         lines.iter().for_each(|l| out.text.push_str(l));
         return;
     }
-    match context.classify(&uris, &suites, &components) {
+    // A repository added to the server, not a mirror (ADR-0238).
+    let direct = lines.iter().any(|l| l.starts_with(DIRECT_NOTE));
+    let class = if context.monitorflow && direct {
+        Class::ThirdParty
+    } else {
+        context.classify(&uris, &suites, &components)
+    };
+    match class {
         Class::Other => lines.iter().for_each(|l| out.text.push_str(l)),
         Class::ThirdParty => {
             out.third_party

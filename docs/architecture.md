@@ -251,7 +251,7 @@ A mirroring relay reports `mirror.public_url`, or by default its first server na
 - Original files are backed up before any change, so a server can be reverted.
 - Repository signing keys are distributed by the central server.
 - The spec (`ConfigureSources`) carries the mirror URL, repositories and armored keys; the agent checks every key's fingerprint before installing it. `replace` mode switches off, one by one, the host's entries at the addresses of the distribution the mirrors replace, which the spec lists (`replaces`): one-line apt entries commented out, deb822 stanzas `Enabled: no`, dnf sections `enabled=0`; third-party repositories stay on (ADR-0228). `add` keeps every source.
-- The manifest of the backup (path, mode, owner, SHA-256) and the copies are on disk before the first change; a failure midway or of the post-check (`apt-get update`, `dnf makecache`) reverts to the originals.
+- The manifest of the backup (path, mode, owner, SHA-256) and the copies are on disk before the first change; a failure midway or of the post-check (`apt-get update`, `dnf makecache`) puts back what the change found: the originals, or the mirrors and repositories an earlier command had set up (ADR-0238).
 - The agent writes through a root helper, `sudo -n monitorflow-agent sources apply|revert`, allowed by exact sudoers rules (ADR-0032).
 
 ### Update campaigns
