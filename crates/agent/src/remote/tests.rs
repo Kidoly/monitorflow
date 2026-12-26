@@ -256,6 +256,7 @@ async fn a_session_carries_keys_resizes_and_output_sealed() {
     let mut setup = setup(true);
     let mut channel = opened(&mut setup).await;
     assert_eq!(setup.remote.open_sessions(), 1);
+    assert!(setup.end.in_use());
     let spec = Spec {
         request: Vec::new(),
         ..setup.fake.seen.lock().unwrap().specs[0].clone()
@@ -319,6 +320,7 @@ async fn a_session_carries_keys_resizes_and_output_sealed() {
         "closed by alice"
     );
     assert_eq!(setup.remote.open_sessions(), 0);
+    assert!(!setup.end.in_use());
     assert_eq!(setup.fake.seen.lock().unwrap().killed, 1);
     let said = setup.announced.lock().unwrap().clone();
     assert!(said[1].contains("closed"), "{said:?}");
