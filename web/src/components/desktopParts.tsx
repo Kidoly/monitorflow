@@ -3,7 +3,7 @@
 import { t } from "@/i18n";
 import { type RemoteTerminalAccess } from "@/lib/api";
 import { WINDOWS_ALLOW_DESKTOP } from "@/lib/install";
-import { type DesktopRefusal } from "@/lib/remote";
+import { type DesktopRefusal, describeEnd } from "@/lib/remote";
 import { Banner } from "@/components/ui/PageState";
 
 import { CopySnippet } from "./adminParts";
@@ -38,7 +38,7 @@ export function statusLine(state: DesktopState | null): string {
     case "open":
       return t("remote.desktop.open");
     case "closed":
-      return t("remote.desktop.closed", { reason: state.reason });
+      return t("remote.desktop.closed", { reason: describeEnd(state.reason) });
   }
 }
 
