@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -12,6 +15,12 @@ describe("page states", () => {
     render(<ErrorState what="servers" error="Timed out." onRetry={retry} />);
     await userEvent.click(screen.getByRole("button", { name: "Retry now" }));
     expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it("lets a banner be narrower than a line to copy inside it", () => {
+    // jsdom has no layout: the rule itself, without which that line widens the page of a phone.
+    const css = readFileSync(join(__dirname, "PageState.module.css"), "utf8");
+    expect(css).toMatch(/\.banner > div \{\s*min-width: 0;/);
   });
 
   it("leads back from a page the roles do not open", () => {
