@@ -19,6 +19,7 @@ import { administersEverything, isAdministrator, multiCustomer, useMe } from "@/
 import { channelScopes, scopeName, scopeValue } from "@/lib/notifications";
 import { usePolledData } from "@/lib/usePolledData";
 import { tagsFor, useTags } from "@/lib/useTags";
+import { sendErrorText } from "@/lib/sendError";
 import { Switch } from "@/components/ui/Switch";
 import { Card, RowList } from "@/components/fleetSettings/ui/Card";
 import { ChoiceTiles } from "@/components/fleetSettings/ui/ChoiceTiles";
@@ -297,7 +298,7 @@ function Status({
       <>
         <Label tone="bad">{t("notifications.failing")}</Label>{" "}
         <span role={test ? "alert" : undefined} className={styles.failure}>
-          {error}
+          {sendErrorText(error)}
         </span>
       </>
     );

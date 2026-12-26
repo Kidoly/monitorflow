@@ -46,6 +46,7 @@ import * as rollback from "./rollback";
 import * as services from "./services";
 import * as rules from "./rules";
 import * as scripts from "./scripts";
+import * as sendErrors from "./sendErrors";
 import * as sensors from "./sensors";
 import * as server from "./server";
 import * as serverUpdate from "./serverUpdate";
@@ -110,6 +111,7 @@ export const en = {
   rollback: rollback.en,
   rules: rules.en,
   scripts: scripts.en,
+  sendErrors: sendErrors.en,
   sensors: sensors.en,
   server: server.en,
   serverUpdate: serverUpdate.en,
@@ -173,6 +175,7 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   rollback: rollback.fr,
   rules: rules.fr,
   scripts: scripts.fr,
+  sendErrors: sendErrors.fr,
   sensors: sensors.fr,
   server: server.fr,
   serverUpdate: serverUpdate.fr,
