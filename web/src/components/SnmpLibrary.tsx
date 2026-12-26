@@ -25,7 +25,7 @@ import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Banner, NoPermission, PageHeader } from "@/components/ui/PageState";
 import { Label } from "@/components/ui/StatusLabel";
 import { TabPanel, Tabs } from "@/components/ui/Tabs";
-import { formatExact } from "@/components/ui/time";
+import { formatMinute } from "@/components/ui/time";
 
 import styles from "./SnmpLibrary.module.css";
 
@@ -382,7 +382,7 @@ function MibRow({ mib, onRemoved }: { mib: SnmpMib; onRemoved: () => void }) {
         </div>
       </div>
       <span className={styles.facts}>
-        {t("snmp.mibs.objectCount", { count: mib.objects })} · {t("snmp.mibs.uploadedOn", { when: formatExact(new Date(mib.uploaded_at)).slice(0, 16) })}
+        {t("snmp.mibs.objectCount", { count: mib.objects })} · {t("snmp.mibs.uploadedOn", { when: formatMinute(new Date(mib.uploaded_at)) })}
       </span>
       {mib.can_change && (
         <span className={styles.actions}>

@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { AutomationRules } from "@/components/AutomationRules";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Automation · MonitorFlow" };
+export const metadata = pageMetadata("automation");
 
 export default function AutomationPage() {
   return <AutomationRules />;

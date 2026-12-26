@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { TagView } from "@/components/TagPage";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Tag · MonitorFlow" };
+export const metadata = pageMetadata("tag");
 
 // The tag ID is a query parameter, as for servers (ADR-0020).
 export default function TagViewPage() {

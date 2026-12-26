@@ -77,6 +77,12 @@ While the central server or the relay cannot be reached, the agent keeps up to 5
 
 An agent that stays stopped or cut off until its certificate expires cannot connect again, and its log says "the certificate has expired and can no longer be renewed". Remove the server on its page, run the uninstall command it then shows, and run the site's install command again: the server comes back under its name, in the same site, with its history[^0062]. Removing a server revokes its certificate at once.
 
+## Renaming a server
+
+The server shows the host name the agent reports. Rename the machine itself, with `hostnamectl set-hostname web-02` on Linux: the agent looks every minute, and the new name shows in the web interface soon after, with the same history, checks and alerts. While a remote terminal, desktop or files session is open on that server, the new name waits until it closes. On Windows a rename takes effect when the machine restarts.
+
+Agents before 0.18.2 read the name only when they start: run `sudo systemctl restart monitorflow-agent` there. Renaming a virtual machine or container in Proxmox or VMware does not rename the system inside it.
+
 ## System logs
 
 On Linux, the agent forwards the warnings and errors of the systemd journal (priority warning and above, every unit and the kernel) to the central server, where they show in the Logs tab of the server's page and in the context AI remediation reads[^0091]. There is nothing to set up. The unit puts the agent's user in the `systemd-journal` group, which may read the journal and nothing else. An agent installed before this release forwards only its own lines and says so in the Logs tab until you run the install command again, or `usermod -aG systemd-journal monitorflow` and restart it.

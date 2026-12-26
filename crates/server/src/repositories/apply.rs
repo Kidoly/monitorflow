@@ -566,13 +566,24 @@ impl Standing {
                 reason: Some(Reason::new(
                     "failed",
                     row.error
-                        .clone()
+                        .as_deref()
+                        .map(said)
                         .unwrap_or_else(|| "The server didn't say why.".into()),
                 )),
             },
             None => pending("sending", "The change is on its way to the server."),
         }
     }
+}
+
+/// What a person needs of the error of a failed change: not which helper
+/// ran nor that the sources were put back, which its state says already.
+fn said(error: &str) -> String {
+    error
+        .split_once("post-check failed, sources reverted: ")
+        .map_or(error, |(_, why)| why)
+        .trim()
+        .to_owned()
 }
 
 /// What [`apply`] needs of the server: the address of the mirrors and
@@ -817,7 +828,11 @@ mod tests {
         both.refused
             .push((assigned, Reason::new("agent_too_old", "too old")));
         let mut failure = row(&sent(&both), State::Failed, 20);
-        failure.error = Some("the key does not match".into());
+        failure.error = Some(
+            "`sudo -n /usr/bin/monitorflow-agent sources apply` exited with 1: Error: \
+             post-check failed, sources reverted: the key does not match"
+                .into(),
+        );
         let history = History {
             done: Some(row(&sent(&one), State::Succeeded, 10)),
             failed: Some(failure),

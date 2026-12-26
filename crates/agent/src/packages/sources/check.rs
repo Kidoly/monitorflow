@@ -120,7 +120,32 @@ fn run(mut command: Command, warnings_fail: bool, timeout: Duration) -> Result<(
             .iter()
             .collect()
     };
-    Err(format!("{status}: {tail}"))
+    // The first line is the one people see next to the repository.
+    Err(match reason(&output) {
+        Some(reason) => format!("{reason}\n{status}: {tail}"),
+        None => format!("{status}: {tail}"),
+    })
+}
+
+/// The line of apt or dnf that says why it failed; none when it gave no
+/// such line. Not always its last error: apt's "is not signed" comes after
+/// the key it misses, and dnf's "All mirrors were tried" after "Status
+/// code: 404 for …".
+fn reason(output: &str) -> Option<&str> {
+    [
+        &["E: GPG error:", "W: GPG error:"][..],
+        &["- Status code:", "- Curl error"],
+        &["E:", "Error:"],
+        &["W:", "Err:"],
+    ]
+    .into_iter()
+    .find_map(|prefixes| {
+        output
+            .lines()
+            .map(str::trim)
+            .find(|line| prefixes.iter().any(|p| line.starts_with(p)))
+    })
+    .map(|line| line.trim_start_matches("- "))
 }
 
 fn drain(mut pipe: impl Read + Send + 'static) -> JoinHandle<String> {
@@ -153,6 +178,36 @@ mod tests {
     fn fails_on_an_exit_code_with_the_output() {
         let error = run(sh("echo boom >&2; exit 1"), false, Duration::from_secs(5));
         assert!(error.unwrap_err().contains("boom"));
+    }
+
+    #[test]
+    fn a_failure_starts_with_what_the_package_manager_said() {
+        let apt = "Hit:1 https://download.docker.com/linux/debian trixie InRelease\n\
+                   Err:3 https://download.docker.com/linux/debian nosuch Release\n\
+                   \x20 404  Not Found [IP: 192.0.2.1 443]\n\
+                   Reading package lists...\n\
+                   E: The repository 'https://download.docker.com/linux/debian nosuch Release' does not have a Release file.\n";
+        assert_eq!(
+            reason(apt),
+            Some("E: The repository 'https://download.docker.com/linux/debian nosuch Release' does not have a Release file.")
+        );
+        let dnf = "Errors during downloading metadata for repository 'wrong':\n\
+                   \x20 - Status code: 404 for https://example.com/repodata/repomd.xml (IP: 192.0.2.1)\n\
+                   \x20 - Status code: 404 for https://example.com/repodata/repomd.xml (IP: 192.0.2.1)\n\
+                   Error: Failed to download metadata for repo 'wrong': All mirrors were tried\n";
+        assert_eq!(
+            reason(dnf),
+            Some("Status code: 404 for https://example.com/repodata/repomd.xml (IP: 192.0.2.1)")
+        );
+        assert_eq!(reason("Hit:1 https://example.com stable InRelease\n"), None);
+        let error = run(
+            sh("echo 'Hit:1 x'; echo 'E: no key' >&2; exit 100"),
+            true,
+            Duration::from_secs(5),
+        )
+        .unwrap_err();
+        assert!(error.starts_with("E: no key\n"), "{error}");
+        assert!(error.contains("Hit:1 x"), "{error}");
     }
 
     #[test]

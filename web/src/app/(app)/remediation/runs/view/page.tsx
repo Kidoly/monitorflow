@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { ScriptRunView } from "@/components/ScriptRunPage";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Script run · MonitorFlow" };
+export const metadata = pageMetadata("scriptRun");
 
 // The run ID is a query parameter, as for servers (ADR-0020).
 export default function ScriptRunViewPage() {

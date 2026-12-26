@@ -29,7 +29,7 @@ import {
 } from "@/lib/api";
 import { updateAvailable } from "@/lib/agentVersion";
 import { certificateState } from "@/lib/certificates";
-import { formatDay, formatMinute, formatWhen } from "@/lib/clock";
+import { formatWhen } from "@/lib/clock";
 import { formatOs } from "@/lib/format";
 import { incidentTitle, isOffline } from "@/lib/incidents";
 import { relayAddress } from "@/lib/install";
@@ -41,6 +41,7 @@ import { UUID } from "@/lib/uuid";
 
 import { Card } from "@/components/fleetSettings/ui/Card";
 import fleet from "@/components/fleetSettings/Fleet.module.css";
+import { formatDate, formatMinute } from "@/components/ui/time";
 
 import { ConfirmRelayNames } from "./AddRelay";
 import { AdminLayout } from "./AdminLayout";
@@ -315,7 +316,7 @@ export function RelayPage({ id, me }: { id: string | null; me: Me }) {
         <StatusLabel kind="certificate" value="revoked" />
       ) : relay.cert_not_after && certificateState(relay.cert_not_after, now) !== "valid" ? (
         <>
-          <CertificateCell notAfter={relay.cert_not_after} now={now} /> {formatDay(new Date(relay.cert_not_after))}
+          <CertificateCell notAfter={relay.cert_not_after} now={now} /> {formatDate(new Date(relay.cert_not_after))}
         </>
       ) : (
         <>
@@ -347,7 +348,7 @@ export function RelayPage({ id, me }: { id: string | null; me: Me }) {
   ];
   const details: Fact[] = [
     ...(certificate ? [{ label: t("relays.facts.serial"), value: certificate.serial, mono: true }] : []),
-    ...(relay.cert_not_after ? [{ label: t("relays.facts.validUntil"), value: formatDay(new Date(relay.cert_not_after)) }] : []),
+    ...(relay.cert_not_after ? [{ label: t("relays.facts.validUntil"), value: formatDate(new Date(relay.cert_not_after)) }] : []),
   ];
 
   const canAdminister = !relay.revoked_at && administersCustomer(me, relay.customer_id);
