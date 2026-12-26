@@ -200,10 +200,35 @@ export function useUptime(customerId: string | null, tagId: string | null = null
   return usePolledData(fetcher, { intervalMs: REFRESH_MS });
 }
 
+/** "24 servers without an outage", folded: what `children` lists is a click away. */
+export function Quiet({ servers, devices, children }: { servers: number; devices: number; children: ReactNode }) {
+  const key = devices === 0 ? "servers" : servers === 0 ? "devices" : "both";
+  return (
+    <details className={styles.quiet}>
+      <summary>{t(`reports.quiet.${key}`, { count: servers + devices })}</summary>
+      {children}
+    </details>
+  );
+}
+
+/**
+ * The uptime rows in two: services, and each server or device that had an
+ * outage in the 90 days or in the report's period, with its checks, or
+ * that was not measured; then the servers and devices without any.
+ */
+function splitRows(rows: UptimeRow[], numbers: Map<string, PeriodNumbers> | null): { told: UptimeRow[]; quiet: UptimeRow[] } {
+  const calm = (row: UptimeRow) =>
+    row.outages === 0 && row.windows.quarter !== null && !numbers?.get(keyOf(row.kind, row.id, row.check))?.numbers.outages;
+  const loud = new Set(rows.filter((row) => row.kind !== "service" && !calm(row)).map((row) => row.id));
+  const told = (row: UptimeRow) => row.kind === "service" || loud.has(row.id);
+  return { told: rows.filter(told), quiet: rows.filter((row) => !told(row)) };
+}
+
 /**
  * Uptime over 24 hours, 7, 30 and 90 days and by day (ADR-0180), each row
  * with the numbers of the chosen period's report under it when there is
- * one, so a server is listed once with all its numbers.
+ * one, so a server is listed once with all its numbers. What had an
+ * outage comes first; the rest is one line that unfolds.
  */
 export function UptimeSection({
   uptime,
@@ -218,6 +243,14 @@ export function UptimeSection({
   const numbers = report ? periodNumbers(report) : null;
   const period = (row: UptimeRow) =>
     numbers && periodName ? { name: periodName, found: numbers.get(keyOf(row.kind, row.id, row.check)) } : null;
+  const { told, quiet } = splitRows(data?.rows ?? [], numbers);
+  const list = (rows: UptimeRow[]) => (
+    <ul className={styles.rows}>
+      {rows.map((row) => (
+        <Row key={`${row.kind}-${row.id}-${row.check ?? ""}`} row={row} period={period(row)} />
+      ))}
+    </ul>
+  );
   return (
     <section aria-labelledby="uptime-title" className={styles.section}>
       <div className={styles.sectionHead}>
@@ -232,11 +265,14 @@ export function UptimeSection({
       ) : data && data.rows.length === 0 ? (
         <p className={admin.fieldNote}>{t("reports.uptime.empty")}</p>
       ) : data ? (
-        <ul className={styles.rows}>
-          {data.rows.map((row) => (
-            <Row key={`${row.kind}-${row.id}-${row.check ?? ""}`} row={row} period={period(row)} />
-          ))}
-        </ul>
+        <>
+          {told.length > 0 && list(told)}
+          {quiet.length > 0 && (
+            <Quiet servers={quiet.filter((r) => r.kind === "server").length} devices={quiet.filter((r) => r.kind === "device").length}>
+              {list(quiet)}
+            </Quiet>
+          )}
+        </>
       ) : null}
     </section>
   );

@@ -52,6 +52,20 @@
   background: var(--surface);
 }
 
+/* The servers and devices without an outage: one line, unfolded on a click. */
+.quiet > summary {
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.quiet[open] > summary {
+  margin-bottom: 8px;
+}
+
 .row {
   display: flex;
   flex-direction: column;
