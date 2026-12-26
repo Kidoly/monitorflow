@@ -13,7 +13,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Label } from "@/components/ui/StatusLabel";
 import { Switch } from "@/components/ui/Switch";
 import { rich, t } from "@/i18n";
-import { ApiError, type Customer, type Me, type Relay, type Server, type Site, api, describeError } from "@/lib/api";
+import { ApiError, type Customer, type Me, type Relay, type Site, api, describeError } from "@/lib/api";
 import { formatSeconds } from "@/lib/format";
 import { OFFLINE_AFTER_S } from "@/lib/incidents";
 import { administersCustomer, administersEverything, modifiesSite, multiCustomer, useRefreshMe } from "@/lib/me";
@@ -41,13 +41,11 @@ export function SitesAdminPage() {
 interface Data {
   customers: Customer[];
   sites: Site[];
-  servers: Server[];
   relays: Relay[];
 }
 
-/** A site with its online servers and relay names, from the servers and relays lists. */
+/** A site with its relay names, from the relays list. */
 interface Row extends Site {
-  online: number;
   relayNames: string[];
 }
 
@@ -55,13 +53,12 @@ interface Row extends Site {
 type Form = "site" | "customer" | null;
 
 async function load(signal: AbortSignal): Promise<Data> {
-  const [{ customers }, { sites }, { servers }, { relays }] = await Promise.all([
+  const [{ customers }, { sites }, { relays }] = await Promise.all([
     api.customers(signal),
     api.sites(signal),
-    api.servers(signal),
     api.relays(signal),
   ]);
-  return { customers, sites, servers, relays };
+  return { customers, sites, relays };
 }
 
 function rowsOf(data: Data, customer: Customer): Row[] {
@@ -69,7 +66,6 @@ function rowsOf(data: Data, customer: Customer): Row[] {
     .filter((site) => site.customer_id === customer.id)
     .map((site) => ({
       ...site,
-      online: data.servers.filter((s) => s.site_id === site.id && !s.revoked_at && s.status === "online").length,
       relayNames: data.relays.filter((r) => r.site_id === site.id && !r.revoked_at).map((r) => r.peer_id),
     }));
 }
@@ -248,7 +244,7 @@ function SiteCard({
       <span className={fleet.muted}>{t("sites.noServer")}</span>
     ) : (
       rich("sites.onlineOf", {
-        online: <span className={styles.online}>{t("sites.online", { count: site.online })}</span>,
+        online: <span className={styles.online}>{t("sites.online", { count: site.online_count ?? 0 })}</span>,
         total: site.server_count,
       })
     );

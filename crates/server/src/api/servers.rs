@@ -288,6 +288,23 @@ macro_rules! open_counts {
     };
 }
 
+/// Whether server `s` is a device whose ping check has a critical incident
+/// open.
+macro_rules! ping_failing {
+    () => {
+        "CASE WHEN s.kind = 'device' THEN EXISTS (
+                SELECT 1 FROM sensor_configs k
+                JOIN incidents i ON i.server_id = k.server_id AND i.state = 'open'
+                 AND i.severity = 'critical'
+                 AND (k.instance = '' OR i.instance = k.instance)
+                 AND i.metric IN ('monitorflow_' || k.name || '_up',
+                                  'monitorflow_' || k.name || '_loss_ratio',
+                                  'monitorflow_' || k.name || '_rtt_seconds')
+                WHERE k.server_id = s.id AND k.kind = 'ping' AND k.enabled)
+            ELSE false END"
+    };
+}
+
 /// Columns of [`Row`]; callers add the `WHERE` clause.
 const SELECT_SERVERS: &str = concat!(
     "SELECT s.id, s.peer_id, s.hostname, s.site_id, si.name AS site_name,
@@ -305,16 +322,9 @@ const SELECT_SERVERS: &str = concat!(
              WHERE c.peer_role = 'agent' AND c.peer_id = s.peer_id
                AND c.revoked_at IS NULL) AS cert_not_after,
             -- A device is down when its ping fails, as its dependencies see it (ADR-0152).
-            CASE WHEN s.kind = 'device' THEN EXISTS (
-                SELECT 1 FROM sensor_configs k
-                JOIN incidents i ON i.server_id = k.server_id AND i.state = 'open'
-                 AND i.severity = 'critical'
-                 AND (k.instance = '' OR i.instance = k.instance)
-                 AND i.metric IN ('monitorflow_' || k.name || '_up',
-                                  'monitorflow_' || k.name || '_loss_ratio',
-                                  'monitorflow_' || k.name || '_rtt_seconds')
-                WHERE k.server_id = s.id AND k.kind = 'ping' AND k.enabled)
-            ELSE false END AS ping_failing
+            ",
+    ping_failing!(),
+    " AS ping_failing
      FROM servers s
      JOIN sites si ON si.id = s.site_id
      JOIN customers c ON c.id = si.customer_id
@@ -521,6 +531,48 @@ pub(super) async fn states_of(
     Ok(rows
         .iter()
         .map(|row| (row.id, row_state(state, &holds, row)))
+        .collect())
+}
+
+/// The servers of `sites` and those of `ids`, removed ones left out, with
+/// their site and whether each is online, as the fleet says it (ADR-0197):
+/// an agent while it is connected, a device unless its ping fails, neither
+/// when it waits for its agent or is behind something that is down. The
+/// caller has checked they may be read.
+pub(super) async fn online(
+    state: &ApiState,
+    sites: &[Uuid],
+    ids: &[Uuid],
+) -> Result<Vec<(Uuid, Uuid, bool)>, ApiError> {
+    if sites.is_empty() && ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, Uuid, String, bool, bool, bool)> = sqlx::query_as(concat!(
+        "SELECT s.id, s.site_id, s.peer_id, s.awaiting_agent, s.kind = 'device', ",
+        ping_failing!(),
+        "
+         FROM servers s
+         WHERE s.revoked_at IS NULL AND (s.site_id = ANY($1) OR s.id = ANY($2))",
+    ))
+    .bind(sites)
+    .bind(ids)
+    .fetch_all(&state.pool)
+    .await?;
+    let holds = {
+        let mut conn = state.pool.acquire().await?;
+        super::dependencies::holds(state, &mut conn).await?
+    };
+    Ok(rows
+        .into_iter()
+        .map(|(id, site, peer, waiting, device, ping_failing)| {
+            let answers = if device {
+                !ping_failing
+            } else {
+                state.registry.live(PeerRole::Agent, &peer).is_some()
+            };
+            let online = answers && !waiting && !super::dependencies::unreachable(&holds, id);
+            (id, site, online)
+        })
         .collect())
 }
 

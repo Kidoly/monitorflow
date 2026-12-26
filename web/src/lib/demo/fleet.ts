@@ -14,6 +14,7 @@ import type {
   UserAccount,
 } from "../api";
 
+import { presence } from "../serverState";
 import { DAY, HOUR, ago, later } from "./time";
 import { FILES_HOSTS } from "./files";
 
@@ -213,6 +214,7 @@ export const SERVERS: DemoServer[] = SPECS.map((spec, i) => {
 });
 
 DATACENTER.server_count = SERVERS.filter((s) => s.site_id === DATACENTER.id).length;
+for (const s of SITES) s.online_count = SERVERS.filter((v) => v.site_id === s.id && presence(v) === "online").length;
 BRANCH.server_count = SERVERS.filter((s) => s.site_id === BRANCH.id).length;
 RELAY.server_count = BRANCH.server_count;
 RELAY.connected_agents = SERVERS.filter((s) => s.via_relay).length;

@@ -86,7 +86,7 @@ describe("kindChoices", () => {
 
   it("offers every way for what is not a metric", () => {
     expect(kindChoices(panel({ kind: "states", metric: undefined, combine: undefined }))).toEqual({
-      kinds: ["states", "pie"],
+      kinds: ["states", "pie", "figure"],
       unsuited: [],
       data: null,
     });

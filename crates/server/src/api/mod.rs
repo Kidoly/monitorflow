@@ -100,7 +100,7 @@
 //! | POST | `/api/sites/{id}/sensor_configs` | modify | body [`sensors::EntryRequest`]; 201 [`sensors::Entry`] |
 //! | PUT | `/api/sensor_configs/{id}` | modify, or manage the tag of a tag's row | body [`sensors::EntryRequest`], replaces the row; 200 [`sensors::Entry`] |
 //! | DELETE | `/api/sensor_configs/{id}` | modify, or manage the tag of a tag's row | 204 |
-//! | GET | `/api/sites` | any role | [`sites::SiteList`]: `{"sites": [{"id", "name", "server_count", "relay_count", "customer_id", "customer_name"}]}`, readable sites by name |
+//! | GET | `/api/sites` | any role | [`sites::SiteList`]: `{"sites": [{"id", "name", "server_count", "online_count", "relay_count", "customer_id", "customer_name"}]}`, readable sites by name |
 //! | GET | `/api/relays` | any role | [`relays::RelayList`], paginated like servers, see below |
 //! | GET | `/api/relays/{id}` | read | [`relays::RelayDetail`]: a listing row plus `certificate` and attached `servers` |
 //! | POST | `/api/servers/{id}/revoke`, `/api/relays/{id}/revoke` | customer administrator | body `{"reason"?}`; 200 [`revoke::Revoked`], 409 if already revoked |

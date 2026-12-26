@@ -2084,6 +2084,8 @@ export interface Site {
   id: string;
   name: string;
   server_count: number;
+  /** Those online: connected agents, and devices whose ping does not fail. */
+  online_count?: number;
   /** Enrolled relays, without removed ones. */
   relay_count: number;
   customer_id: string;
