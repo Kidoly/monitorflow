@@ -202,6 +202,7 @@ db_tests! {
                 "on_call_schedules",
                 "package_exclusions",
                 "package_repositories",
+                "package_repository_assignments",
                 "password_links",
                 "peer_streams",
                 "pending_hosts",
