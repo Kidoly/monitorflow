@@ -66,6 +66,8 @@ interface IncidentSpec {
   instance: string;
   severity: "warning" | "critical";
   openedMinutes: number;
+  /** The checks of the host that fail for the same cause. */
+  alsoFailing?: string[];
   resolvedMinutes?: number;
   last: number;
   peak: number;
@@ -91,6 +93,8 @@ const INCIDENT_SPECS: IncidentSpec[] = [
   { host: "app-02", threshold: MEMORY, instance: "", severity: "warning", openedMinutes: 8 * DAY, resolvedMinutes: 8 * DAY - 35, last: 0.3, peak: 0.08, reason: "Peak: 8% available" },
   { host: "backup-01", threshold: DISK, instance: "/srv/backup", severity: "warning", openedMinutes: 11 * DAY, resolvedMinutes: 10 * DAY, last: 0.8, peak: 0.87, reason: "Peak: 87% used" },
   { host: "proxy-01", threshold: SERVICE, instance: "haproxy.service", severity: "critical", openedMinutes: 15 * DAY, resolvedMinutes: 15 * DAY - 2, last: 1, peak: 0, reason: "Peak: the haproxy.service service was stopped" },
+  // Its port 443 fails with it (ADR-0249).
+  { host: "web-04", threshold: SERVICE, instance: "nginx.service", severity: "critical", openedMinutes: 7, last: 0, peak: 0, reason: "The nginx.service service is stopped", alsoFailing: ["port"] },
 ];
 
 export const INCIDENTS: IncidentDetail[] = INCIDENT_SPECS.map((spec, i) => {
@@ -142,6 +146,10 @@ export const INCIDENTS: IncidentDetail[] = INCIDENT_SPECS.map((spec, i) => {
         ? { id: demoId(11, 100), incidents: 2, created_at: ago(INCIDENT_SPECS[1]!.openedMinutes - 1) }
         : { id: demoId(11, i + 1), incidents: 1, created_at: ago(spec.openedMinutes - 1) },
     ],
+    also_failing: (spec.alsoFailing ?? []).map((name) => ({
+      kind: "server" as const, server_id: server.id, relay_id: null, name: server.hostname, site_id: server.site_id,
+      check: { name, instance: "" },
+    })),
     acknowledged_via: spec.ack ? "page" : null,
     follow_up:
       open && spec.severity === "critical"
@@ -153,7 +161,7 @@ export const INCIDENTS: IncidentDetail[] = INCIDENT_SPECS.map((spec, i) => {
 /** The row of `GET /api/incidents`: without the detail's fields. */
 export function incidentRow(incident: IncidentDetail): Incident {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { events, notification_groups, acknowledged_via, follow_up, ...row } = incident;
+  const { events, notification_groups, also_failing, acknowledged_via, follow_up, ...row } = incident;
   return row;
 }
 

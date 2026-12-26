@@ -332,11 +332,13 @@ const ROUTES: [RegExp, Handler][] = [
       updates: [],
     };
   }],
-  // Dependencies (ADR-0152): the demo's are its relay's, automatic.
-  [/^\/api\/dependencies$/, () => ({ dependencies: [] })],
+  // Dependencies (ADR-0152): the demo's are its relay's, automatic, and the web servers' ports
+  // behind nginx, which MonitorFlow linked (ADR-0249).
+  [/^\/api\/dependencies$/, () => ({ dependencies: SERVERS.flatMap(linkedChecks) })],
   [/^\/api\/servers\/([^/]+)\/dependencies$/, ([id]) => {
     const me = server(id!);
-    return { ...noDependencies(), parents: me.relay_id === RELAY.id ? [behindRelay(me)] : [] };
+    const links = linkedChecks(me);
+    return { ...noDependencies(), parents: [...(me.relay_id === RELAY.id ? [behindRelay(me)] : []), ...links], children: links };
   }],
   [/^\/api\/relays\/([^/]+)\/dependencies$/, ([id]) => {
     if (id !== RELAY.id) throw new NotFound();
@@ -1053,7 +1055,23 @@ function endOf(s: Server): DependencyEnd {
 /** A demo server behind the demo relay, automatically. */
 function behindRelay(s: Server): Dependency {
   const parent: DependencyEnd = { kind: "relay", server_id: null, relay_id: RELAY.id, name: RELAY.name, site_id: RELAY.site_id, check: null };
-  return { id: null, automatic: true, child: endOf(s), parent, created_at: null, created_by: null, can_change: false };
+  return { id: null, automatic: true, child: endOf(s), parent, created_at: null, created_by: null, reason: null, can_change: false };
+}
+
+/** The port check of a demo web server behind its nginx, as MonitorFlow links them. */
+function linkedChecks(s: Server): Dependency[] {
+  const names = new Set(sensorsOf(s as DemoServer).filter((c) => c.kind === "port" || c.instance === "nginx.service").map((c) => c.kind));
+  if (!names.has("port") || !names.has("systemd")) return [];
+  return [{
+    id: `link-${s.id}`,
+    automatic: false,
+    child: { ...endOf(s), check: { name: "port", instance: "" } },
+    parent: { ...endOf(s), check: { name: "services", instance: "nginx.service" } },
+    created_at: new Date(Date.now() - 12 * 86_400_000).toISOString(),
+    created_by: null,
+    reason: "same_service",
+    can_change: false,
+  }];
 }
 
 function noDependencies(): DependencyPage {
