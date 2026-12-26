@@ -505,6 +505,25 @@ impl Rule {
     }
 }
 
+/// Whether `service` of `system` is known to listen on `port`: a rule that
+/// recognises the service names the port. A fallback rule names ports for
+/// services it does not recognise, so it says nothing of one.
+pub fn may_listen(rules: &[Rule], system: System, service: &str, port: u16) -> bool {
+    rules.iter().any(|rule| {
+        let detect = &rule.detect;
+        !rule.fallback
+            && rule.systems.contains(&system)
+            && detect.ports.contains(&port)
+            && match system {
+                System::Linux => unit_matches(service, &detect.units),
+                System::Windows => detect
+                    .windows_services
+                    .iter()
+                    .any(|w| windows_service_matches(service, w)),
+            }
+    })
+}
+
 /// What `rules` find in `facts`, in their order. A port goes to the first
 /// rule that finds it, so one port gets one check.
 pub fn find<'r>(rules: &'r [Rule], facts: &Facts) -> Vec<Finding<'r>> {

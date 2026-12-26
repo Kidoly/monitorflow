@@ -87,7 +87,7 @@ pub struct Covered {
 const LOCAL_HOSTS: &[&str] = &["127.0.0.1", "localhost", "::1", "[::1]"];
 
 /// `host`, with every name of this machine as `127.0.0.1`.
-fn local(host: String) -> String {
+pub(crate) fn local(host: String) -> String {
     if host.is_empty() || LOCAL_HOSTS.contains(&host.as_str()) {
         "127.0.0.1".into()
     } else {

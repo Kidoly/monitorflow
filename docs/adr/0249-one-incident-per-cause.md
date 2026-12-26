@@ -20,7 +20,7 @@ Two risks are specific to adding it without being asked. The link may be wrong: 
 
 A site is linked to its port when that port is checked, and the port to the service: a chain, so whichever fails nearest to the cause speaks.
 
-**When a link is set.** After each discovery report, and when recommendations are accepted, MonitorFlow looks at the checks the server's agent runs, whether they came from discovery or were added by hand, before or after this change. It needs no guess for `same_address`: both checks connect to the same port of 127.0.0.1. For `same_service`, all of these must hold in the latest report:
+**When a link is set.** When recommendations are accepted, and after each discovery report (when what runs changed, and every hour at least), MonitorFlow looks at the checks the server's agent runs, whether they came from discovery or were added by hand, before or after this change. It needs no guess for `same_address`: both checks connect to the same port of 127.0.0.1. For `same_service`, all of these must hold in the latest report:
 
 - the port listens and is reached on 127.0.0.1;
 - the unit is running, and a discovery rule says this software listens on this port;

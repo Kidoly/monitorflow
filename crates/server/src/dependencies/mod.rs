@@ -3,13 +3,15 @@
 //! is down, what is behind it opens no incident and notifies nobody; it is
 //! unreachable, and the parent's incident speaks for it.
 //!
-//! [`graph`] refuses cycles, [`holds`] decides from the facts what is held
+//! [`graph`] refuses cycles, [`links`] sets those between the checks of a
+//! server that fail for the same cause (ADR-0249), [`holds`] decides from the facts what is held
 //! and why, and [`store`] reads the dependencies and those facts from
 //! PostgreSQL. The threshold engine, the offline rule and the dispatcher
 //! each read a [`Holds`] and leave the rest of their rules as they were.
 
 pub mod graph;
 pub mod holds;
+pub mod links;
 pub mod store;
 
 use std::fmt;
