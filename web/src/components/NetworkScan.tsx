@@ -317,7 +317,11 @@ export function NetworkScanView() {
               )}
             </div>
             {proposed.length === 0 ? (
-              <p className={o.note}>{t("discovery.section.nothing")}</p>
+              <p className={o.note}>
+                {run.answered === 0
+                  ? t("discovery.section.noAnswer", { targets: scan.targets.join(", "), probe: probeWords(scan) })
+                  : t("discovery.section.nothing")}
+              </p>
             ) : (
               <div className={o.phoneStack}>
                 <DataTable
