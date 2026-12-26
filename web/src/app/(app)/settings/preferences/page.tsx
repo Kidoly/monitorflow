@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { PreferencesPage } from "@/components/settings/PreferencesPage";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Preferences · MonitorFlow" };
+export const metadata = pageMetadata("preferences");
 
 export default function PreferencesRoute() {
   return <PreferencesPage />;

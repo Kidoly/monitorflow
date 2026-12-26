@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { CampaignListPage } from "@/components/CampaignList";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Campaigns · MonitorFlow" };
+export const metadata = pageMetadata("campaigns");
 
 export default function CampaignsPage() {
   return <CampaignListPage />;

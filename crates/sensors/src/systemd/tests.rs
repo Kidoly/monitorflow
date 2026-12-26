@@ -16,6 +16,11 @@ const ARCH_UNITS: [&str; 5] = [
     "systemd-tmpfiles-clean.timer",
 ];
 
+/// Captured on Debian 13, systemd 257.13, where `NRestarts` comes before
+/// `Id`: a service, a socket, a missing unit, an alias, a timer, a target
+/// and the first service again.
+const DEBIAN13: &str = include_str!("../../tests/fixtures/systemd/show-debian13-systemd257");
+
 fn units(names: &[&str]) -> Vec<String> {
     names.iter().map(|s| s.to_string()).collect()
 }
@@ -105,12 +110,57 @@ fn parses_the_captured_output() {
 }
 
 #[test]
+fn properties_may_come_before_the_id() {
+    let states = parse_show(DEBIAN13, 7).unwrap();
+    // Each block read alone gives the same: nothing leaks to a neighbour.
+    let alone: Vec<UnitState> = DEBIAN13
+        .split("\n\n")
+        .map(|block| parse_show(block, 1).unwrap().remove(0))
+        .collect();
+    assert_eq!(states, alone);
+    let restarts: Vec<_> = states.iter().map(|s| s.restarts).collect();
+    // The socket, the timer and the target have none, whatever follows them.
+    assert_eq!(
+        restarts,
+        [Some(0), None, Some(0), Some(0), None, None, Some(0)]
+    );
+    assert_eq!(states[0].active_state, "active");
+    assert_eq!(states[1].sub_state, "running");
+    assert_eq!(states[2].load_state, "not-found");
+    assert_eq!(states[2].active_state, "inactive");
+    assert_eq!(states[4].sub_state, "waiting");
+    assert_eq!(states[6], states[0]);
+}
+
+#[test]
+fn a_value_stays_with_its_unit_in_any_order() {
+    let text = "NRestarts=7\nId=a.service\nActiveState=active\n\n\
+                ActiveState=failed\nId=b.socket\n\n\
+                Id=c.service\nActiveState=active\nNRestarts=3\n";
+    let got: Vec<_> = parse_show(text, 3)
+        .unwrap()
+        .into_iter()
+        .map(|s| (s.active_state, s.restarts))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("active".to_owned(), Some(7)),
+            ("failed".to_owned(), None),
+            ("active".to_owned(), Some(3)),
+        ]
+    );
+}
+
+#[test]
 fn odd_output_is_a_transient_error() {
     for (text, count) in [
         (ARCH, 4),
         ("", 1),
         ("LoadState=loaded\n", 1),
         ("Id=a.service\nnonsense\n", 1),
+        ("Id=a.service\nId=b.service\n", 1),
+        ("Id=a.service\nId=b.service\n", 2),
         ("Id=a.service\nNRestarts=many\n", 1),
     ] {
         let error = parse_show(text, count).unwrap_err();

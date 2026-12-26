@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { ScriptLibrary } from "@/components/ScriptLibrary";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Scripts · MonitorFlow" };
+export const metadata = pageMetadata("scripts");
 
 export default function ScriptsPage() {
   return <ScriptLibrary />;

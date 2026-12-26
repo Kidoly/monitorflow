@@ -143,7 +143,7 @@ describe("LicensePage", () => {
     await user.click(await screen.findByRole("button", { name: "Install a key" }));
     await user.type(screen.getByRole("textbox", { name: /License key/ }), "old");
     await user.click(screen.getByRole("button", { name: "Install" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("This license expired on 2020-01-01.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This license expired on 1 Jan 2020.");
   });
 
   it("removes the license key after saying what keeps running", async () => {

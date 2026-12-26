@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { SoftwareCatalog } from "@/components/SoftwareCatalog";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Software catalogue · MonitorFlow" };
+export const metadata = pageMetadata("software");
 
 export default function SoftwareCatalogPage() {
   return <SoftwareCatalog />;
