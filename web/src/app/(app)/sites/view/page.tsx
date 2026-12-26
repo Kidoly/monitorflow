@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { SiteView } from "@/components/SitePage";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Site · MonitorFlow" };
+export const metadata = pageMetadata("site");
 
 // The site ID is a query parameter, as for servers (ADR-0020).
 export default function SiteViewPage() {

@@ -1,3 +1,5 @@
+import { t } from "@/i18n";
+
 import { missingText } from "./Missing";
 import { formatAgo, formatClock, formatExact } from "./time";
 
@@ -15,7 +17,7 @@ export function RelativeTime({ value, now, stale }: { value: string | Date; now:
     <time dateTime={date.toISOString()} title={exact}>
       {formatAgo(date, now)}
       <span className="visually-hidden">, {exact}</span>
-      {stale && <span style={{ fontSize: 12 }}> (at {formatClock(now)})</span>}
+      {stale && <span style={{ fontSize: 12 }}> ({t("format.at", { clock: formatClock(now) })})</span>}
     </time>
   );
 }

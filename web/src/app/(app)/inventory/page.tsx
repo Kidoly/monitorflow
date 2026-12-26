@@ -1,10 +1,10 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { InventorySearchPage } from "@/components/InventorySearch";
 import { LoadingBlock } from "@/components/ui/PageState";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Inventory · MonitorFlow" };
+export const metadata = pageMetadata("inventory");
 
 export default function InventoryRoute() {
   return (
