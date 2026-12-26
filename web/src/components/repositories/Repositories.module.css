@@ -1,0 +1,31 @@
+.sub {
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.state {
+  display: block;
+  margin-top: 4px;
+}
+
+.keyOwner {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.fingerprint {
+  display: block;
+  max-width: 230px;
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: normal;
+}
+
+.source {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
