@@ -64,6 +64,7 @@ The words MonitorFlow uses with people: on screen, in the installers, in the CLI
 | Browse | Parcourir | Listing what a device answers under an OID, to pick an object to watch | walk (on screen), MIB browser | `snmp/read`, `walk` |
 | Template | Modèle | The checks and alerts a kind of device gets when added: Switch, Router, Firewall, Printer, UPS, NAS or Generic | profile, preset | `template` |
 | Traffic | Trafic | What goes through a network interface, in and out, per second | bandwidth, throughput | `in_bytes_per_second`, `net_receive_bytes_per_second` |
+| Not working | Ne fonctionne pas | A check whose agent cannot run or read it, with the reason under its name: a file it may not read, a script not installed, an odd answer. It says nothing about what the check watches | failing check (an automation rule says "fails" for a bad value), error, broken | `failing`, `sensor_problems` |
 | Watches | Surveille | The disk, port or service a sensor measures | instance | `instance` |
 | Every 30 s, every 1 h | Toutes les 30 s, toutes les 5 min | How often a check runs: "Checked every 5 min". The built-in checks run at their site's interval | interval, frequency, polling rate, scrape interval (on screen) | `interval_ms`, `check_interval_ms` |
 | Log folders | Dossiers de journaux | The folders whose files a server's log checks may read, set by its administrator in `agent.toml`: `/var/log` on Linux by default, none on Windows | log directories, allowlist | `sensors.log_dirs` |

@@ -7,6 +7,7 @@
 //! of an earlier one and a disabled row removes it. It is sent after every accepted agent `Hello`
 //! and again by the [`watcher`] when the server's revision changes.
 
+mod problems;
 mod store;
 pub mod watcher;
 
@@ -14,6 +15,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use monitorflow_common::proto::v1 as proto;
 
+pub use problems::{Applied, Problem};
 pub(crate) use store::with_secret;
 pub use store::SensorConfigStore;
 pub use watcher::{SensorConfigs, WatcherSettings};

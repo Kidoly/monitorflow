@@ -302,6 +302,18 @@ describe("SensorPage", () => {
     expect(screen.getAllByText("Unknown").length).toBeGreaterThan(0);
   });
 
+  it("says in the header that a check does not work, and why", async () => {
+    const { name, instance } = config.sensors[0]!;
+    const sensors = [{ name, instance, metric: "monitorflow_disk_used_ratio", series: [], reason: "systemctl show failed", failing: true }];
+    stub({
+      [`GET /api/incidents?server_id=${ID}&limit=500`]: { status: 200, body: { incidents: [], next_cursor: null } },
+      [`GET /api/servers/${ID}/sensor-values`]: { status: 200, body: { start: 0, end: 3600, step: 120, sensors } },
+    });
+    render(<SensorPage id={ID} sensor="disk_used_ratio" instance="/var" />);
+    expect(await screen.findByText("Not working")).toBeInTheDocument();
+    expect(screen.getByText("systemctl show failed")).toBeInTheDocument();
+  });
+
   describe("editing the configuration", () => {
     const operator = me({ role: "operator", customer_id: null, site_id: "site-1" });
     const editable = { ...server, site_id: "site-1", customer_id: "c1", revoked_at: null };

@@ -45,7 +45,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { Page } from "@/components/ui/Page";
 import { Banner, ErrorState, LoadingBlock, NotFound, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
-import { StatusLabel } from "@/components/ui/StatusLabel";
+import { Label, StatusLabel } from "@/components/ui/StatusLabel";
 import { StatTiles } from "@/components/ui/StatTiles";
 import { TableBox } from "@/components/ui/TableBox";
 import { TimeChart } from "@/components/ui/TimeChart";
@@ -84,6 +84,8 @@ interface SensorData {
   thresholds: EffectiveThreshold[] | null;
   /** Why the sensor's last sample is late or missing, in the server's words; null when it is not. */
   late: string | null;
+  /** The check does not work, and `late` says why. */
+  failing: boolean;
   /** Every sensor's recent values, for the breadcrumb's list; null when unreadable. */
   recent: SensorValueList | null;
   /** Every incident of this metric and instance, newest first; null when they could not be read. */
@@ -163,7 +165,7 @@ async function loadSensor(id: string, metric: string, instance: string, view: Vi
     thresholds,
     incidents: mine,
     shown,
-    late: lateReason(recent, effective, metric, instance),
+    ...lateReason(recent, effective, metric, instance),
     recent,
     chart,
     companions,
@@ -176,12 +178,13 @@ async function loadShown(id: string, signal: AbortSignal): Promise<Shown> {
   return { incident, ...rest };
 }
 
-/** The server's sentence for late or missing data of the sensor's own metric, if any. */
-function lateReason(list: SensorValueList | null, sensor: EffectiveSensor | undefined, metric: string, instance: string): string | null {
+/** The server's sentence for late or missing data of the sensor's own metric, if any, and whether the check fails. */
+function lateReason(list: SensorValueList | null, sensor: EffectiveSensor | undefined, metric: string, instance: string): Pick<SensorData, "late" | "failing"> {
   const entry = sensor && list?.sensors.find((v) => v.name === sensor.name && v.instance === sensor.instance && v.metric === metric);
-  if (!entry) return null;
+  if (!entry) return { late: null, failing: false };
+  if (entry.failing) return { late: entry.reason, failing: true };
   const shown = entry.series.find((s) => s.instance === (instance || primaryMetric(sensor).instance || ""));
-  return shown ? shown.reason : entry.series.length === 0 ? entry.reason : null;
+  return { late: shown ? shown.reason : entry.series.length === 0 ? entry.reason : null, failing: false };
 }
 
 /** `metric` of `instance` (every instance when empty) over `window`, or why it could not be read. */
@@ -457,7 +460,7 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
         reason={open ? open.reason && wazuhReason(open.reason) : data.late}
         status={
           <>
-            <StatusLabel kind="sensor" value={status} />
+            {data.failing && !open ? <Label tone="warn">{t("server.sensors.failing")}</Label> : <StatusLabel kind="sensor" value={status} />}
             <span className={styles.muted}>
               {t("sensors.page.on", { host: server.hostname })}
               {effective && t("sensors.page.kind", { kind: effective.kind, interval: formatSeconds(effective.interval_ms / 1000) })}

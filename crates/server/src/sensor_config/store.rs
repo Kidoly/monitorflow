@@ -6,10 +6,11 @@ use monitorflow_common::plugin_grant;
 use monitorflow_common::proto::v1::{PluginGrant, PluginGrantSet};
 use monitorflow_common::time::Timestamp;
 use monitorflow_plugin::manifest::{CHECK_KIND, PLUGIN_PARAM};
+use sqlx::types::Json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{params, resolve, site_interval, Layer, Resolved, Row, Spec};
+use super::{params, resolve, site_interval, Applied, Layer, Resolved, Row, Spec};
 use crate::ca::CertificateAuthority;
 use crate::secrets::{self, Column};
 
@@ -269,25 +270,36 @@ impl SensorConfigStore {
             .collect())
     }
 
-    /// Records the revision the agent `peer_id` acknowledged.
+    /// Records that the agent `peer_id` acknowledged `revision`, with
+    /// every check working.
     pub async fn record_applied(&self, peer_id: &str, revision: u64) -> Result<(), sqlx::Error> {
-        self.record_applied_many(&[(peer_id.to_owned(), revision)])
+        self.record_applied_many(&[(peer_id.to_owned(), Applied::new(revision))])
             .await
     }
 
     /// Records what each agent acknowledged, in one statement.
-    pub async fn record_applied_many(&self, applied: &[(String, u64)]) -> Result<(), sqlx::Error> {
+    pub async fn record_applied_many(
+        &self,
+        applied: &[(String, Applied)],
+    ) -> Result<(), sqlx::Error> {
+        let mut problems = Vec::with_capacity(applied.len());
         let (ids, revisions): (Vec<&str>, Vec<i64>) = applied
             .iter()
-            .map(|(id, revision)| (id.as_str(), i64::try_from(*revision).unwrap_or(i64::MAX)))
+            .map(|(id, applied)| {
+                problems.push(Json(&applied.problems));
+                let revision = i64::try_from(applied.revision).unwrap_or(i64::MAX);
+                (id.as_str(), revision)
+            })
             .unzip();
         sqlx::query(
-            "UPDATE servers s SET sensor_revision_applied = a.revision, sensor_applied_at = now()
-             FROM unnest($1::text[], $2::bigint[]) AS a(peer_id, revision)
+            "UPDATE servers s SET sensor_revision_applied = a.revision, sensor_applied_at = now(),
+                                  sensor_problems = a.problems
+             FROM unnest($1::text[], $2::bigint[], $3::jsonb[]) AS a(peer_id, revision, problems)
              WHERE s.peer_id = a.peer_id",
         )
         .bind(&ids)
         .bind(&revisions)
+        .bind(&problems)
         .execute(&self.pool)
         .await?;
         Ok(())

@@ -27,7 +27,7 @@ Four entries of the check catalogue cover this, all on Linux:
 
 A missing unit counts as stopped. A port check connects from the agent, to `127.0.0.1` by default. On Ubuntu 22.10 and later, SSH starts on demand from `ssh.socket` and `ssh.service` may be inactive until the first login: enter `ssh.socket` as the service there.
 
-The log check counts lines written after it starts, and needs a file to read. RHEL and Rocky write these lines to `/var/log/secure`; a system without rsyslog keeps them only in the journal, with no `auth.log`. The agent's user must be able to read the file. On Debian and Ubuntu, `auth.log` belongs to the `adm` group, which reads every log in `/var/log`: `sudo usermod -aG adm monitorflow`, then `sudo systemctl restart monitorflow-agent`. Without access, the agent cannot start the check: its row stays at **"Waiting for first value"**, the agent's log (`journalctl -u monitorflow-agent`) says `access denied`, and the agent tries again every five minutes.
+The log check counts lines written after it starts, and needs a file to read. RHEL and Rocky write these lines to `/var/log/secure`; a system without rsyslog keeps them only in the journal, with no `auth.log`. The agent's user must be able to read the file. On Debian and Ubuntu, `auth.log` belongs to the `adm` group, which reads every log in `/var/log`: `sudo usermod -aG adm monitorflow`, then `sudo systemctl restart monitorflow-agent`. Without access, the agent cannot start the check: its row says **"Not working"** with the reason, `access denied`, and the agent tries again every five minutes.
 
 ## Set it up
 
