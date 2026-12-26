@@ -44,7 +44,7 @@ Cliquez sur **Retirer** sur sa ligne. Le serveur supprime le fichier du dépôt,
 - **Debian et Ubuntu** : un fichier dans `/etc/apt/sources.list.d`, sa clé dans `/etc/apt/keyrings`, et l’identifiant, s’il y en a un, dans `/etc/apt/auth.conf.d`.
 - **RHEL, Rocky et Alma** : un fichier dans `/etc/yum.repos.d`, sa clé dans `/etc/pki/rpm-gpg`, et l’identifiant, s’il y en a un, dans `/etc/dnf/vars`.
 
-Tous leurs noms commencent par `monitorflow`. Les fichiers qui contiennent un identifiant ne sont lisibles que par root, et l’identifiant n’apparaît jamais dans les commandes, le journal d’audit ni les journaux. Chaque dépôt n’est accepté qu’avec sa propre clé : celle de Docker ne vaut pas pour les paquets de GitLab.
+Tous leurs noms commencent par `monitorflow`. Les fichiers qui contiennent un identifiant ne sont lisibles que par root, et l’identifiant n’apparaît jamais dans les commandes, le journal d’audit ni les journaux. Sur Debian et Ubuntu, chaque dépôt n’est accepté qu’avec sa propre clé : celle de Docker ne vaut pas pour les paquets de GitLab. Sur RHEL, Rocky et Alma, dnf ajoute la clé d’un dépôt à celles de rpm au premier paquet installé depuis lui, et rpm accepte ensuite cette clé pour tous les paquets. Elle y reste après le retrait du dépôt, comme les paquets : `rpm -qa 'gpg-pubkey*'` liste les clés, `rpm -e` en retire une.
 
 Si le même dépôt est déjà sur le serveur, installé à la main avec une autre clé, apt refuse de lire les deux : retirez d’abord celui posé à la main.
 

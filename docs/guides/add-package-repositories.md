@@ -44,7 +44,7 @@ Click **Remove** on its line. The server deletes the repository's file, its key 
 - **Debian and Ubuntu**: a file in `/etc/apt/sources.list.d`, its key in `/etc/apt/keyrings`, and the login, if any, in `/etc/apt/auth.conf.d`.
 - **RHEL, Rocky and Alma**: a file in `/etc/yum.repos.d`, its key in `/etc/pki/rpm-gpg`, and the login, if any, in `/etc/dnf/vars`.
 
-All their names start with `monitorflow`. Files that hold a login are readable by root only, and the login never appears in the commands, the audit log or the logs. Each repository is trusted for its own key only: Docker's key does not vouch for GitLab's packages.
+All their names start with `monitorflow`. Files that hold a login are readable by root only, and the login never appears in the commands, the audit log or the logs. On Debian and Ubuntu, each repository is trusted for its own key only: Docker's key does not vouch for GitLab's packages. On RHEL, Rocky and Alma, dnf adds a repository's key to rpm's own at the first package installed from it, and rpm then accepts that key for any package. It stays there after the repository is removed, like the packages: `rpm -qa 'gpg-pubkey*'` lists the keys, `rpm -e` removes one.
 
 If the same repository is already on the server, set up by hand with another key, apt refuses to read both: remove the hand-made one first.
 

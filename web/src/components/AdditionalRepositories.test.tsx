@@ -88,6 +88,14 @@ describe("the additional repositories of a server", () => {
     expect(calls(fetchMock, "POST")[0]![0]).toBe(`${SERVER_PATH}/apply`);
   });
 
+  it("does not claim that the sources are back when they are not", async () => {
+    const message = "E: no key; reverting failed too: disk full";
+    const failed = { ...docker, state: "failed", code: "failed", message, assigned_to: "server" };
+    stubFetch({ [`GET ${SERVER_PATH}`]: { status: 200, body: { repositories: [failed], leaving: [] } }, [CHOICES]: choices });
+    show(customerAdmin, <ServerRepositories server={server} />);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
   it("removes one after a confirmation, and shows it leaving", async () => {
     const fetchMock = stubFetch({
       [`GET ${SERVER_PATH}`]: [

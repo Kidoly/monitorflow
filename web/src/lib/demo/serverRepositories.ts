@@ -49,7 +49,7 @@ const OWN: Record<string, [AssignedRepository, RepositoryStatus][]> = {
   "log-01": [[GITLAB, {
     state: "failed",
     code: "failed",
-    message: "apt-get update: Could not resolve 'packages.gitlab.com'.",
+    message: "E: Failed to fetch https://packages.gitlab.com/runner/gitlab-runner/debian/dists/bookworm/InRelease  Could not resolve 'packages.gitlab.com'",
   }]],
 };
 

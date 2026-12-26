@@ -50,6 +50,8 @@ function reason(status: RepositoryStatus): string | null {
   if (code === null) return message;
   if (code === "failed") {
     const said = message?.trim() ?? "";
+    // The one failure after which they are not: the agent says so.
+    if (said.includes("reverting failed too")) return said;
     return t("repositoriesOn.failedBack", { reason: /[.!?]$/.test(said) ? said : `${said}.` });
   }
   if (code === "blocked") return message;
