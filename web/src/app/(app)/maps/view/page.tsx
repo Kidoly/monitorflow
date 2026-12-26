@@ -1,10 +1,10 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { NetworkMapView } from "@/components/NetworkMapPage";
 import { LoadingBlock } from "@/components/ui/PageState";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Network map · MonitorFlow" };
+export const metadata = pageMetadata("map");
 
 // The map ID is a query parameter, as for servers (ADR-0020).
 export default function NetworkMapRoute() {

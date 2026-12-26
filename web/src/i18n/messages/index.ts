@@ -33,6 +33,7 @@ import * as mobile from "./mobile";
 import * as monitoring from "./monitoring";
 import * as notifications from "./notifications";
 import * as onCall from "./onCall";
+import * as pages from "./pages";
 import * as plugins from "./plugins";
 import * as processes from "./processes";
 import * as psa from "./psa";
@@ -97,6 +98,7 @@ export const en = {
   monitoring: monitoring.en,
   notifications: notifications.en,
   onCall: onCall.en,
+  pages: pages.en,
   plugins: plugins.en,
   processes: processes.en,
   psa: psa.en,
@@ -160,6 +162,7 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   monitoring: monitoring.fr,
   notifications: notifications.fr,
   onCall: onCall.fr,
+  pages: pages.fr,
   plugins: plugins.fr,
   processes: processes.fr,
   psa: psa.fr,
