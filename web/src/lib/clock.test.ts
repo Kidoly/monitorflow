@@ -1,20 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { browserTimeZone, formatDay, formatMinute, formatWhen, localToIso, toLocalInput } from "./clock";
+import { browserTimeZone, formatWhen, localToIso, toDateInput, toLocalInput } from "./clock";
 
 const now = new Date(2026, 9, 24, 14, 32, 5);
 
 describe("clock", () => {
-  it("formats days and minutes", () => {
-    expect(formatDay(new Date(2026, 9, 7, 3, 4))).toBe("2026-10-07");
-    expect(formatMinute(new Date(2026, 9, 15, 7, 40, 59))).toBe("2026-10-15 07:40");
+  it("writes a date input's value", () => {
+    expect(toDateInput(new Date(2026, 9, 7, 3, 4))).toBe("2026-10-07");
   });
 
   it("names today and yesterday", () => {
     expect(formatWhen(new Date(2026, 9, 24, 9, 5), now)).toBe("09:05 today");
     expect(formatWhen(new Date(2026, 9, 23, 22, 5), now)).toBe("yesterday 22:05");
-    expect(formatWhen(new Date(2026, 9, 20, 16, 40), now)).toBe("2026-10-20 16:40");
-    expect(formatWhen(new Date(2026, 9, 31, 9, 5), now)).toBe("2026-10-31 09:05");
+    expect(formatWhen(new Date(2026, 9, 20, 16, 40), now)).toBe("20 Oct 2026 16:40");
+    expect(formatWhen(new Date(2026, 9, 31, 9, 5), now)).toBe("31 Oct 2026 09:05");
   });
 
   it("reads and writes datetime-local values in local time", () => {

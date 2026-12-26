@@ -1,5 +1,5 @@
 import type { Tone } from "@/components/ui/tone";
-import { formatDay, formatExact } from "@/components/ui/time";
+import { formatDate as formatDayOf, formatDay } from "@/components/ui/time";
 import { t } from "@/i18n";
 
 import type { CaPeerState, CaRotation, CertificateAuthorityView } from "./api";
@@ -10,9 +10,9 @@ import type { CaPeerState, CaRotation, CertificateAuthorityView } from "./api";
  * the internal "CA", "peer" or "rotation".
  */
 
-/** Local date of `iso`: "2027-10-22". */
+/** Local date of `iso`: "22 Oct 2027". */
 export function formatDate(iso: string): string {
-  return formatExact(new Date(iso)).slice(0, 10);
+  return formatDayOf(new Date(iso));
 }
 
 /** "Server" or "Relay". */
