@@ -9,7 +9,7 @@ use crate::availability::report::Kind;
 use crate::availability::uptime::{Bar, Row, Uptime};
 use crate::availability::words;
 
-/// Most rows drawn; the page lists all of them.
+/// Most rows drawn; the page has all of them.
 pub const MAX_ROWS: usize = 200;
 const AMBER: Rgb = (0.85, 0.55, 0.05);
 const NONE: Rgb = (0.86, 0.87, 0.89);
@@ -148,6 +148,24 @@ fn legend(doc: &mut Doc) {
     doc.y -= 4.0;
 }
 
+/// The rows drawn: services, and each server or device that had an outage,
+/// itself or a check of its own, or that was not measured. The others are
+/// only counted.
+fn told(rows: &[Row]) -> (Vec<&Row>, usize) {
+    let calm = |r: &Row| r.outages == 0 && r.windows.quarter.is_some();
+    let mut quiet = 0;
+    let mut kept = Vec::new();
+    // A server or device comes just before its checks.
+    for group in rows.chunk_by(|_, next| next.kind == Kind::Check) {
+        if group[0].kind != Kind::Service && group.iter().all(calm) {
+            quiet += 1;
+        } else {
+            kept.extend(group);
+        }
+    }
+    (kept, quiet)
+}
+
 /// The uptime section, bars from `from`, the period's first local day.
 pub(super) fn section(doc: &mut Doc, uptime: &Uptime, from: civil::Date) {
     if uptime.rows.is_empty() {
@@ -157,28 +175,47 @@ pub(super) fn section(doc: &mut Doc, uptime: &Uptime, from: civil::Date) {
     doc.heading(lang.pick("Uptime", "Disponibilité"));
     doc.paragraph(
         lang.pick(
-            "Availability over the last 24 hours, 7, 30 and 90 days before the end of the period, and one bar per day of the period. Checks without an outage in 90 days are left out.",
-            "Disponibilité sur les 24 heures et les 7, 30 et 90 jours avant la fin de la période, et une barre par jour de la période. Les contrôles sans panne en 90 jours n’apparaissent pas.",
+            "Availability over the last 24 hours, 7, 30 and 90 days before the end of the period, and one bar per day of the period. Only what had an outage in 90 days is drawn.",
+            "Disponibilité sur les 24 heures et les 7, 30 et 90 jours avant la fin de la période, et une barre par jour de la période. Seul ce qui a eu une panne en 90 jours est représenté.",
         ),
         MUTED,
     );
-    legend(doc);
-    doc.room(ROW * 2.0 + BARS + 12.0);
-    head(doc);
-    for r in uptime.rows.iter().take(MAX_ROWS) {
-        if doc.y - (ROW + BARS + 12.0) < super::BOTTOM {
-            doc.new_page();
-            head(doc);
+    let (rows, quiet) = told(&uptime.rows);
+    if !rows.is_empty() {
+        legend(doc);
+        doc.room(ROW * 2.0 + BARS + 12.0);
+        head(doc);
+        for r in rows.iter().take(MAX_ROWS) {
+            if doc.y - (ROW + BARS + 12.0) < super::BOTTOM {
+                doc.new_page();
+                head(doc);
+            }
+            row(doc, r, from);
         }
-        row(doc, r, from);
+        doc.y -= 6.0;
     }
-    let more = uptime.rows.len().saturating_sub(MAX_ROWS);
+    let more = rows.len().saturating_sub(MAX_ROWS);
     if more > 0 {
         let text = match lang {
             words::Language::En => format!("And {more} more, on the Reports page."),
             words::Language::Fr => format!("Et {more} de plus, sur la page Rapports."),
         };
         doc.paragraph(&text, MUTED);
+    }
+    if quiet > 0 {
+        let text = super::plural(
+            quiet,
+            lang.pick(
+                "server or device had no outage in 90 days.",
+                "serveur ou équipement sans panne en 90 jours.",
+            ),
+            lang.pick(
+                "servers and devices had no outage in 90 days.",
+                "serveurs et équipements sans panne en 90 jours.",
+            ),
+            lang,
+        );
+        doc.paragraph(&text, INK);
     }
     doc.y -= 6.0;
 }

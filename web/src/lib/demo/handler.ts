@@ -347,19 +347,30 @@ const ROUTES: [RegExp, Handler][] = [
     const site = q.get("site_id") ?? SERVERS.find((s) => s.id === q.get("server_id"))?.site_id;
     return { windows: MAINTENANCE_WINDOWS.filter((w) => !site || w.site_id === site) };
   }],
-  // Availability (ADR-0155): every demo server up all along.
+  // Availability (ADR-0155): the outages the uptime page shows, those of the period.
   [/^\/api\/availability$/, (_, q) => {
-    const from = q.get("from") ?? new Date().toISOString();
-    const to = q.get("to") ?? new Date().toISOString();
+    const now = new Date();
+    const from = q.get("from") ?? now.toISOString();
+    const to = q.get("to") ?? now.toISOString();
     const counted = Math.max(0, (Date.parse(to) - Date.parse(from)) / 1000);
-    const numbers = { availability: 100, counted_seconds: counted, down_seconds: 0, maintenance_seconds: 0, outages: 0, longest_seconds: 0 };
-    const machines = SERVERS.map((s) => ({
-      id: s.id, name: s.hostname, device: false, site_id: s.site_id, site_name: s.site_name,
-      customer_id: s.customer_id, numbers, outage_list: [],
-    }));
+    const machines = SERVERS.map((s) => {
+      const outage_list = outagesOf(s, now).filter((o) => o.start >= from && o.start < to);
+      const down = outage_list.reduce((sum, o) => sum + o.seconds, 0);
+      return {
+        id: s.id, name: s.hostname, device: false, site_id: s.site_id, site_name: s.site_name, customer_id: s.customer_id, outage_list,
+        numbers: {
+          availability: counted ? Math.round((1 - down / counted) * 100_000) / 1000 : null, counted_seconds: counted, down_seconds: down,
+          maintenance_seconds: 0, outages: outage_list.length, longest_seconds: Math.max(0, ...outage_list.map((o) => o.seconds)),
+        },
+      };
+    });
+    const total = (of: "outages" | "down_seconds") => machines.reduce((sum, m) => sum + m.numbers[of], 0);
     return {
-      customer_id: null, customer_name: null, from, to, generated_at: new Date().toISOString(),
-      summary: { services: 0, services_met: 0, services_missed: 0, machines: machines.length, outages: 0, down_seconds: 0, maintenance_seconds: 0 },
+      customer_id: null, customer_name: null, from, to, generated_at: now.toISOString(),
+      summary: {
+        services: 0, services_met: 0, services_missed: 0, machines: machines.length,
+        outages: total("outages"), down_seconds: total("down_seconds"), maintenance_seconds: 0,
+      },
       services: [], machines, checks: [], maintenance: [],
     };
   }],
@@ -1073,6 +1084,18 @@ const OUTAGES: Record<string, Record<number, number>> = {
   "br-web-01": { 18: 7_200 },
   "br-files-01": { 18: 7_200 },
 };
+
+/** A demo server's outages of `OUTAGES`, each from 02:00 UTC of its day, over by `now`. */
+function outagesOf(server: { id: string; hostname: string }, now: Date) {
+  return Object.entries(OUTAGES[server.hostname] ?? {}).map(([ago, seconds]) => {
+    const day = Date.parse(`${now.toISOString().slice(0, 10)}T02:00:00Z`) - Number(ago) * 86_400_000;
+    const end = Math.min(day + seconds * 1000, now.getTime());
+    return {
+      start: new Date(end - seconds * 1000).toISOString(), end: new Date(end).toISOString(), seconds, ongoing: false,
+      causes: [{ kind: "offline", server_id: server.id, server_name: server.hostname, check: null, instance: "", via: null }],
+    };
+  });
+}
 
 /** A demo server's 90 days and its four windows, worked out from `OUTAGES`. */
 export function uptimeOf(hostname: string, today: Date) {

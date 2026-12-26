@@ -24,6 +24,8 @@ const BOTTOM: f32 = 64.0;
 const BODY: f32 = 9.5;
 /// Most outages listed; the CSV has all of them.
 pub const MAX_OUTAGES: usize = 300;
+/// Most servers and devices without an outage named.
+const MAX_NAMES: usize = 100;
 
 type Rgb = (f32, f32, f32);
 const INK: Rgb = (0.12, 0.13, 0.15);
@@ -504,10 +506,10 @@ pub fn render(
                 let end = if o.ongoing {
                     lang.pick("Ongoing", "En cours").to_owned()
                 } else {
-                    words::time(o.end, zone)
+                    words::time(o.end, zone, lang)
                 };
                 vec![
-                    Cell::from(words::time(o.start, zone)),
+                    Cell::from(words::time(o.start, zone, lang)),
                     Cell::from(end),
                     Cell::from(d(o.seconds)),
                     Cell::from(words::causes(&o.causes, lang)),
@@ -538,8 +540,8 @@ pub fn render(
             .take(MAX_OUTAGES)
             .map(|m| {
                 vec![
-                    Cell::from(words::time(m.start, zone)),
-                    Cell::from(words::time(m.end, zone)),
+                    Cell::from(words::time(m.start, zone, lang)),
+                    Cell::from(words::time(m.end, zone, lang)),
                     Cell::from(m.reason.clone()),
                     Cell::from(m.servers.join(", ")),
                 ]
@@ -557,7 +559,7 @@ pub fn render(
     let footer = format!(
         "MonitorFlow, {} {}",
         doc.t("made on", "établi le"),
-        words::time(report.generated_at, zone)
+        words::time(report.generated_at, zone, lang)
     );
     let what = format!("{title}, {period}");
     let pages = doc.finish(&what, &footer);
@@ -706,7 +708,16 @@ fn machines(doc: &mut Doc, machines: &[MachineView]) {
         .map(|m| m.site_id)
         .collect::<std::collections::BTreeSet<_>>()
         .len();
-    let rows = machines
+    // Those with outages, or that nothing could be said of; the others are
+    // one sentence, and one row each in the CSV file.
+    let (quiet, told): (Vec<_>, Vec<_>) = machines
+        .iter()
+        .partition(|m| m.numbers.outages == 0 && m.numbers.availability.is_some());
+    if told.is_empty() {
+        doc.paragraph(&quiet_text(&quiet, lang), INK);
+        return;
+    }
+    let rows = told
         .iter()
         .map(|m| {
             let mut row = vec![Cell::from(m.name.clone())];
@@ -743,6 +754,43 @@ fn machines(doc: &mut Doc, machines: &[MachineView]) {
     shares.extend([1.6, 1.1, 1.4, 1.4, 1.5]);
     let left: Vec<usize> = if sites > 1 { vec![1] } else { vec![] };
     doc.table(&shares, &left, &header, rows);
+    if !quiet.is_empty() {
+        doc.paragraph(&quiet_text(&quiet, lang), INK);
+    }
+}
+
+/// "24 servers and devices had no outage: web-1, web-2 ...", at most
+/// [`MAX_NAMES`] of them named.
+fn quiet_text(quiet: &[&MachineView], lang: Language) -> String {
+    let names: Vec<&str> = quiet
+        .iter()
+        .take(MAX_NAMES)
+        .map(|m| m.name.as_str())
+        .collect();
+    let mut text = format!(
+        "{}{}{}",
+        plural(
+            quiet.len(),
+            lang.pick(
+                "server or device had no outage",
+                "serveur ou équipement sans panne"
+            ),
+            lang.pick(
+                "servers and devices had no outage",
+                "serveurs et équipements sans panne"
+            ),
+            lang
+        ),
+        lang.pick(": ", "\u{a0}: "),
+        names.join(", ")
+    );
+    let more = quiet.len() - names.len();
+    text.push_str(&match (more, lang) {
+        (0, _) => ".".to_owned(),
+        (_, Language::En) => format!(", and {more} more, in the CSV file."),
+        (_, Language::Fr) => format!(", et {more} de plus, dans le fichier CSV."),
+    });
+    text
 }
 
 /// The document of `pages`, with both fonts on each.

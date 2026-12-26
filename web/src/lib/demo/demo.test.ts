@@ -162,6 +162,14 @@ describe("static demo uptime", () => {
     expect(web.windows).toEqual({ day: 100, week: 100, month: 100, quarter: 100 });
     expect(web.days.every((d) => d.down_seconds === 0)).toBe(true);
   });
+
+  it("gives the report the same outages as the uptime", async () => {
+    const to = new Date();
+    const report = await api.availability({ from: new Date(to.getTime() - 91 * 86_400_000).toISOString(), to: to.toISOString() });
+    const { rows } = await api.uptime({ time_zone: "UTC" });
+    expect(report.machines.map((m) => [m.name, m.numbers.outages])).toEqual(rows.map((r) => [r.name, r.outages]));
+    expect(report.summary.outages).toBe(report.machines.flatMap((m) => m.outage_list).length);
+  });
 });
 
 describe("static demo network scans", () => {

@@ -79,6 +79,29 @@ describe("UptimeSection", () => {
     expect(screen.getByText("Disponibilité")).toBeInTheDocument();
   });
 
+  it("shows first what had an outage and folds the rest under its number", async () => {
+    const calm = { outages: 0, days: days(), windows: { day: 100, week: 100, month: 100, quarter: 100 } };
+    const rows = [
+      row({ ...calm, id: "s2", name: "calm-1" }),
+      row({ ...calm, id: "s3", name: "calm-2" }),
+      row(),
+      row({ kind: "check", check: "disk", outages: 1 }),
+      row({ ...calm, id: "s4", name: "new-1", windows: { day: null, week: null, month: null, quarter: null } }),
+      row({ ...calm, kind: "service", id: "b1", name: "Email", site_name: null }),
+    ];
+    stubFetch({ [key()]: { status: 200, body: uptime(rows) } });
+    render(<Uptime customerId={null} />);
+    const line = await screen.findByText("2 servers without an outage");
+    const folded = line.closest("details")!;
+    expect(folded).not.toHaveAttribute("open");
+    expect(within(folded).getByText("calm-1")).toBeInTheDocument();
+    expect(within(folded).getByText("calm-2")).toBeInTheDocument();
+    for (const name of ["mail-1", "mail-1 · disk", "new-1", "Email"]) {
+      // Not folded: with outages, not measured, or a service.
+      expect(screen.getByText(name).compareDocumentPosition(folded)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+  });
+
   it("says when there is nothing to show", async () => {
     stubFetch({ [key()]: { status: 200, body: uptime([]) } });
     render(<Uptime customerId={null} />);

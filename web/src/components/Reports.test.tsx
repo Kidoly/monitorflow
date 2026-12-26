@@ -184,6 +184,24 @@ describe("Reports page", () => {
     expect(screen.getByRole("link", { name: "Download CSV" })).toBeInTheDocument();
   });
 
+  it("folds the servers without an outage in the period under their number", async () => {
+    const quiet = { ...report().machines[0]!, id: "s2", name: "calm-1", numbers: numbers(0, 0), outage_list: [] };
+    stubReport(report({ machines: [quiet, { ...quiet, id: "d1", name: "switch-1", device: true }, report().machines[0]!] }));
+    render(
+      <As user={oneSite(viewer)}>
+        <ReportsPage />
+      </As>,
+    );
+    // Without uptime, the report's own table lists them.
+    const section = await screen.findByRole("region", { name: "Servers and devices" });
+    const folded = within(section).getByText("2 servers and devices without an outage").closest("details")!;
+    expect(folded).not.toHaveAttribute("open");
+    expect(within(folded).getByText("calm-1")).toBeInTheDocument();
+    expect(within(folded).getByText("switch-1")).toBeInTheDocument();
+    expect(within(folded).queryByText("mail-1")).not.toBeInTheDocument();
+    expect(within(section).getByText("mail-1")).toBeInTheDocument();
+  });
+
   it("narrows to the servers with a tag, downloads included", async () => {
     const fetchMock = stubReport(report(), undefined, [{ id: "g1", name: "production", customer_id: null } as Tag]);
     render(
