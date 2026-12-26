@@ -1,0 +1,21 @@
+# Jellyfin. Debian and Ubuntu only: the project has no rpm repository.
+#
+# Repository: https://repo.jellyfin.org/install-debuntu.sh, the script of
+# https://jellyfin.org/docs/general/installation/linux. Key: "4918 AABC 486C A052
+# 358D 778D 4902 3CD0 1DE2 1A7B" on https://jellyfin.org/posts/jellyfin-apt-key.
+vendor = "Jellyfin"
+docs = "https://jellyfin.org/docs/general/installation/linux"
+product = "Jellyfin"
+about = { en = "Media server", fr = "Serveur multimédia" }
+
+[[template]]
+key = "jellyfin-apt"
+name = { en = "Jellyfin for Debian and Ubuntu", fr = "Jellyfin pour Debian et Ubuntu" }
+family = "apt"
+on = ["debian-13", "debian-12", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://repo.jellyfin.org/{os}"
+suite = "{codename}"
+components = ["main"]
+architectures = ["amd64", "arm64"]
+key_url = "https://repo.jellyfin.org/jellyfin_team.gpg.key"
+fingerprint = "4918AABC486CA052358D778D49023CD01DE21A7B"

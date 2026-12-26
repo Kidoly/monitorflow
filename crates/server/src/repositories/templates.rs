@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::model::{validate_name, Family, Invalid, Source};
 
 /// The files, by vendor.
-const FILES: [(&str, &str); 12] = [
+const FILES: [(&str, &str); 21] = [
     ("docker", include_str!("templates/docker.toml")),
     ("gitlab", include_str!("templates/gitlab.toml")),
     ("kubernetes", include_str!("templates/kubernetes.toml")),
@@ -24,8 +24,17 @@ const FILES: [(&str, &str); 12] = [
     ("mysql", include_str!("templates/mysql.toml")),
     ("mongodb", include_str!("templates/mongodb.toml")),
     ("redis", include_str!("templates/redis.toml")),
+    ("elastic", include_str!("templates/elastic.toml")),
+    ("nginx", include_str!("templates/nginx.toml")),
+    ("caddy", include_str!("templates/caddy.toml")),
+    ("nodesource", include_str!("templates/nodesource.toml")),
+    ("hashicorp", include_str!("templates/hashicorp.toml")),
+    ("microsoft", include_str!("templates/microsoft.toml")),
     ("grafana", include_str!("templates/grafana.toml")),
     ("zabbix", include_str!("templates/zabbix.toml")),
+    ("wazuh", include_str!("templates/wazuh.toml")),
+    ("tailscale", include_str!("templates/tailscale.toml")),
+    ("jellyfin", include_str!("templates/jellyfin.toml")),
     ("epel", include_str!("templates/epel.toml")),
     ("proxmox", include_str!("templates/proxmox.toml")),
 ];

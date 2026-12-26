@@ -1,0 +1,54 @@
+# Microsoft: PowerShell, .NET, the ODBC drivers, Defender for Endpoint.
+#
+# Repositories: the files of https://packages.microsoft.com/config/, such as
+# https://packages.microsoft.com/config/debian/13/prod.list. Keys:
+# https://learn.microsoft.com/en-us/linux/packages. microsoft-2025.asc ("AA86
+# F75E 427A 19DD 3334 6403 EE4D 7792 F748 182B") signs the repositories created
+# after April 2025: Debian 13, Ubuntu 26.04 and RHEL 10. microsoft.asc ("BC52
+# 8686 B50D 79E3 39D3 721C EB3E 94AD BE12 29CF") signs the older ones.
+vendor = "Microsoft"
+docs = "https://learn.microsoft.com/en-us/linux/packages"
+product = "Microsoft"
+about = { en = "PowerShell, .NET, ODBC drivers and Defender for Endpoint", fr = "PowerShell, .NET, pilotes ODBC et Defender for Endpoint" }
+
+[[template]]
+key = "microsoft-2025-apt"
+name = { en = "Microsoft for Debian 13 and Ubuntu 26.04", fr = "Microsoft pour Debian 13 et Ubuntu 26.04" }
+family = "apt"
+on = ["debian-13", "ubuntu-26.04"]
+url = "https://packages.microsoft.com/{os}/{version}/prod"
+suite = "{codename}"
+components = ["main"]
+architectures = ["amd64", "arm64", "armhf"]
+key_url = "https://packages.microsoft.com/keys/microsoft-2025.asc"
+fingerprint = "AA86F75E427A19DD33346403EE4D7792F748182B"
+
+[[template]]
+key = "microsoft-apt"
+name = { en = "Microsoft for Debian 12 and Ubuntu 22.04 and 24.04", fr = "Microsoft pour Debian 12 et Ubuntu 22.04 et 24.04" }
+family = "apt"
+on = ["debian-12", "ubuntu-24.04", "ubuntu-22.04"]
+url = "https://packages.microsoft.com/{os}/{version}/prod"
+suite = "{codename}"
+components = ["main"]
+architectures = ["amd64", "arm64", "armhf"]
+key_url = "https://packages.microsoft.com/keys/microsoft.asc"
+fingerprint = "BC528686B50D79E339D3721CEB3E94ADBE1229CF"
+
+[[template]]
+key = "microsoft-el10"
+name = { en = "Microsoft for RHEL 10 and derivatives", fr = "Microsoft pour RHEL 10 et dérivées" }
+family = "dnf"
+on = ["el-10", "centos-10"]
+url = "https://packages.microsoft.com/rhel/10/prod/"
+key_url = "https://packages.microsoft.com/keys/microsoft-2025.asc"
+fingerprint = "AA86F75E427A19DD33346403EE4D7792F748182B"
+
+[[template]]
+key = "microsoft-el9"
+name = { en = "Microsoft for RHEL 9 and derivatives", fr = "Microsoft pour RHEL 9 et dérivées" }
+family = "dnf"
+on = ["el-9", "centos-9"]
+url = "https://packages.microsoft.com/rhel/9/prod/"
+key_url = "https://packages.microsoft.com/keys/microsoft.asc"
+fingerprint = "BC528686B50D79E339D3721CEB3E94ADBE1229CF"
