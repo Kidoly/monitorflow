@@ -100,7 +100,7 @@
 //! | POST | `/api/sites/{id}/sensor_configs` | modify | body [`sensors::EntryRequest`]; 201 [`sensors::Entry`] |
 //! | PUT | `/api/sensor_configs/{id}` | modify, or manage the tag of a tag's row | body [`sensors::EntryRequest`], replaces the row; 200 [`sensors::Entry`] |
 //! | DELETE | `/api/sensor_configs/{id}` | modify, or manage the tag of a tag's row | 204 |
-//! | GET | `/api/sites` | any role | [`sites::SiteList`]: `{"sites": [{"id", "name", "server_count", "relay_count", "customer_id", "customer_name"}]}`, readable sites by name |
+//! | GET | `/api/sites` | any role | [`sites::SiteList`]: `{"sites": [{"id", "name", "server_count", "online_count", "relay_count", "customer_id", "customer_name"}]}`, readable sites by name |
 //! | GET | `/api/relays` | any role | [`relays::RelayList`], paginated like servers, see below |
 //! | GET | `/api/relays/{id}` | read | [`relays::RelayDetail`]: a listing row plus `certificate` and attached `servers` |
 //! | POST | `/api/servers/{id}/revoke`, `/api/relays/{id}/revoke` | customer administrator | body `{"reason"?}`; 200 [`revoke::Revoked`], 409 if already revoked |
@@ -196,8 +196,8 @@
 //! | POST | `/api/mirrors/{id}/snapshots` | global administrator | body `{"name"?}`; 202 [`mirrors::RunSummary`]; 409 while busy or never synced |
 //! | GET | `/api/repositories` | any role | [`repositories::List`]: the shared repositories and those of the customers the user sees (ADR-0238); `?customer_id=` narrows to one |
 //! | POST | `/api/repositories` | administrator of the customer; global for `delivery` `mirror` | body [`repositories::CreateRequest`], a direct repository with its key and the fingerprint confirmed, or one a new mirror copies, shared by every customer; 201 [`repositories::View`]; 409 when its short name is taken; audited `repository.create` |
-//! | POST | `/api/repositories/key` | an administrator | body [`repositories::KeyLookup`], a key pasted or a URL the central server downloads it from (public addresses only, except for global administrators); 200 [`repositories::KeyView`], its fingerprint and user IDs; changes nothing |
-//! | GET | `/api/repositories/templates` | any role | [`repositories::TemplateList`]: vendors' repositories ready to fill, with the URL, suites, components, key URL and fingerprint from their documentation (ADR-0238) |
+//! | POST | `/api/repositories/key` | an administrator | body [`repositories::KeyLookup`], a key pasted, a URL the central server downloads it from (public addresses only, except for global administrators) or a template, whose vendor's key it downloads; 200 [`repositories::KeyView`], its fingerprint and user IDs; changes nothing |
+//! | GET | `/api/repositories/templates` | any role | [`repositories::TemplateList`]: vendors' repositories ready to fill, with the URL and suite for each distribution, components, key URL and fingerprint (ADR-0238) |
 //! | GET | `/api/repositories/{id}` | sees its customer | [`repositories::View`]; never the login |
 //! | PATCH | `/api/repositories/{id}` | administrator of its customer, global for a shared one | body [`repositories::UpdateRequest`]; 200 [`repositories::View`]; audited `repository.update` |
 //! | DELETE | `/api/repositories/{id}` | administrator of its customer, global for a shared one | 204, its mirror removed in the background; 409 while the mirror is used; audited `repository.delete` |
@@ -2264,7 +2264,10 @@ pub fn router(state: ApiState) -> Router {
                 .layer(DefaultBodyLimit::max(imports::MAX_BODY)),
         )
         .route("/api/imports/{id}", get(imports::detail))
-        .route("/api/imports/{id}/confirm", post(imports::confirm))
+        .route(
+            "/api/imports/{id}/confirm",
+            post(imports::confirm).layer(DefaultBodyLimit::max(imports::MAX_CONFIRM_BODY)),
+        )
         .route("/api/imports/{id}/undo", post(imports::undo))
         .route(
             "/api/plugins/publishers",

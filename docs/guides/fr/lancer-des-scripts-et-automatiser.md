@@ -32,7 +32,7 @@ Chaque modification du texte ou des paramètres crée une nouvelle version ; l
 
 ## Le lancer
 
-Sur la page du script, **Lancer…** : choisissez des serveurs, un site entier ou un service métier, donnez les valeurs, et lancez tout de suite ou à une heure choisie. MonitorFlow classe le script avec les mêmes règles de risque que les commandes IA, ligne par ligne :
+Sur la page du script, **Lancer…** : choisissez des serveurs, un site entier ou un service métier, donnez les valeurs, et lancez tout de suite ou à une heure choisie. Un script ne tourne que là où l’agent est installé : les équipements réseau suivis par ping ou SNMP ne sont pas proposés, et sont laissés de côté dans un site, un service métier ou une étiquette. La liste des serveurs a une recherche, et un serveur qui refuse les scripts de la bibliothèque le dit avant le lancement. MonitorFlow classe le script avec les mêmes règles de risque que les commandes IA, ligne par ligne :
 
 - une ligne que les règles interdisent, comme `rm -rf /`, refuse l’exécution ;
 - un script de commandes en lecture seule (`df -h`, `free -m`) est en lecture seule ; ce que les règles ne connaissent pas, boucles et variables comprises, est à impact élevé.
@@ -40,6 +40,8 @@ Sur la page du script, **Lancer…** : choisissez des serveurs, un site entier 
 L’exécution part aussitôt si votre rôle peut approuver ce risque sur le site de chaque serveur (approbateur pour la lecture seule et l’impact faible, administrateur pour l’impact élevé). Sinon elle attend dans **Remédiation › Approbations**, sous « Scripts en attente d’approbation », jusqu’à 24 heures.
 
 La page de l’exécution montre l’état de chaque serveur, son code de sortie, sa sortie et ses erreurs (les 64 derniers Kio). Un serveur qui refuse les scripts, tourne sur l’autre système ou a été retiré est ignoré, et la page dit pourquoi et comment y autoriser les scripts.
+
+**Annuler l’exécution** arrête une exécution qui attend une approbation ou son heure. Une fois partie, elle ne sera pas lancée par les serveurs qui ne l’ont pas commencée, par exemple un serveur hors ligne ; un serveur qui l’exécute déjà va au bout.
 
 ## Le lancer quand quelque chose arrive
 

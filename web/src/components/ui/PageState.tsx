@@ -128,12 +128,25 @@ export function EmptyState({ title, children, actions }: { title?: string; child
   );
 }
 
-/** The first load failed: the reason, automatic retry, and an empty box in place of the data. */
-export function ErrorState({ what, error, onRetry }: { what: string; error: string; onRetry?: () => void }) {
+/**
+ * The first load failed: the reason, automatic retry, and an empty box in place of the data.
+ * `automatic={false}` where nothing tries again by itself: only the button does.
+ */
+export function ErrorState({
+  what,
+  error,
+  onRetry,
+  automatic = true,
+}: {
+  what: string;
+  error: string;
+  onRetry?: () => void;
+  automatic?: boolean;
+}) {
   return (
     <>
       <Banner tone="bad">
-        <strong>{t("ui.page.loadFailed", { what })}</strong> {error} {t("ui.page.retryingAutomatically")}
+        <strong>{t("ui.page.loadFailed", { what })}</strong> {error} {automatic && t("ui.page.retryingAutomatically")}
       </Banner>
       <EmptyState actions={onRetry && <Button onClick={onRetry}>{t("ui.page.retry")}</Button>}>
         {t("ui.page.nothingYet")}

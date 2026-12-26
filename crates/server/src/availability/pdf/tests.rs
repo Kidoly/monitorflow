@@ -313,3 +313,59 @@ fn a_day_is_colored_by_how_much_of_it_was_up() {
     assert_eq!(uptime_section::color(&bar(Some(90.0), 8640.0)), BAD);
     assert_eq!(uptime_section::color(&bar(None, 0.0)), (0.86, 0.87, 0.89));
 }
+
+/// [`data`] with web-1 down once and `quiet` servers without an outage.
+fn fleet(quiet: usize) -> Data {
+    let mut data = data(1);
+    for i in 0..quiet {
+        let machine = Machine {
+            id: Uuid::from_u128(100 + i as u128),
+            name: format!("calm-{i:03}"),
+            ..data.machines[0].clone()
+        };
+        data.machines.push(machine);
+    }
+    data
+}
+
+#[test]
+fn servers_without_an_outage_are_summed_up() {
+    let period = (at("2026-10-01T00:00:00Z"), at("2026-11-01T00:00:00Z"));
+    let now = at("2026-11-01T06:00:00Z");
+    let made = |quiet: usize, language: Language| {
+        let data = fleet(quiet);
+        let uptime = crate::availability::uptime::build(&data, period.1, &TimeZone::UTC, now);
+        let report = build(&data, period, now);
+        render(&report, Some(&uptime), &TimeZone::UTC, language)
+    };
+    let pdf = made(3, Language::En);
+    // The one with an outage in both tables, the others in one sentence.
+    assert!(shows(&pdf, "web-1") && shows(&pdf, "web-1 (paris)"));
+    for text in [
+        "3 servers and devices had no outage in 90 days.",
+        "3 servers and devices had no outage: calm-000, calm-001, calm-002.",
+        "1 Oct 2026 01:00",
+    ] {
+        assert!(shows(&pdf, text), "{text}");
+    }
+    assert!(!shows(&pdf, "calm-000") && !shows(&pdf, "calm-000 (paris)"));
+    let french = made(1, Language::Fr);
+    assert!(shows(
+        &french,
+        "1 serveur ou équipement sans panne\u{a0}: calm-000."
+    ));
+    // A large fleet: the names stop, the count does not.
+    let large = made(MAX_NAMES + 20, Language::En);
+    assert!(contains(&large, b"and 20 more, in the CSV file."));
+    assert!(!contains(&large, format!("calm-{MAX_NAMES:03}").as_bytes()));
+}
+
+#[test]
+fn the_longest_time_is_not_cut() {
+    let mut report = report(1);
+    let outage = &mut report.machines[0].outage_list[0];
+    outage.start = at("2026-09-28T22:44:00Z");
+    outage.end = at("2026-09-29T22:48:00Z");
+    let pdf = render(&report, None, &TimeZone::UTC, Language::Fr);
+    assert!(shows(&pdf, "28 sept. 2026 22:44") && shows(&pdf, "29 sept. 2026 22:48"));
+}

@@ -134,6 +134,9 @@ fn create_repository() {}
 /// central server from `url` (armored or binary, at most 256 KiB, no
 /// redirect followed), and answers its fingerprint and user IDs for a
 /// person to check against the vendor's documentation. Changes nothing.
+/// With `template`, the central server downloads the key from the
+/// template's vendor, following its redirects, and answers it only when it
+/// has the template's fingerprint, alone when the file holds several.
 /// Only global administrators may have it downloaded from a private
 /// address.
 ///
@@ -145,22 +148,30 @@ fn create_repository() {}
     })),
     responses(
         (status = 200, description = "The key", body = repositories::KeyView, example = json!(key())),
-        (status = 400, body = ErrorBody, description = "Not exactly one of `armored` and `url`, a URL \
-that cannot be downloaded, or what it holds is not one public key: `invalid`"),
+        (status = 400, body = ErrorBody, description = "Not exactly one of `armored`, `url` and \
+`template`, a URL that cannot be downloaded, or what it holds is not one public key or not the \
+template's: `invalid`"),
         (status = 403, body = ErrorBody, description = "Not an administrator: `forbidden`"),
     ))]
 fn read_repository_key() {}
 
 /// List repository templates
 ///
-/// Vendors' repositories ready to fill: Proxmox VE, Proxmox Backup Server,
-/// Proxmox's Ceph, Docker CE, PostgreSQL (PGDG), EPEL, Grafana and Zabbix.
-/// Each gives the URL, the suites to choose from, the components, where the
-/// vendor publishes its key and the fingerprint its documentation gives.
-/// Read the key from `key_url` with `POST /api/v1/repositories/key`, then
-/// add the repository with `template` set: it is refused unless the key is
-/// the one documented. A template needing a login says so in
-/// `credentials`, and `note` says what to give.
+/// Vendors' repositories ready to fill, such as Docker CE, PostgreSQL
+/// (PGDG) or EPEL. Each gives the URL, the components, where the vendor
+/// publishes its key, that key's fingerprint, and in `releases` the
+/// distributions it serves with the URL and suite of each. The templates
+/// of one `product` differ by the distributions they serve.
+///
+/// Read the key with `POST /api/v1/repositories/key` and `template`, then
+/// add the repository with `template` set and the `url` and `suite` of the
+/// distribution chosen: it is refused unless the key is the template's.
+/// `fingerprint_published` is false when the vendor publishes no
+/// fingerprint: it was then read from the vendor's key, which signs the
+/// repository. For a mirror, replace the variables of a dnf URL:
+/// `$releasever` with the release's `releasever`, `$basearch` with an
+/// architecture. A template needing a login says so in `credentials`, and
+/// `note` says what to give.
 ///
 /// Any role. Through an API key: the "updates" area.
 #[utoipa::path(get, path = "/api/v1/repositories/templates", tag = "repositories",
@@ -169,6 +180,8 @@ fn read_repository_key() {}
             example = json!({ "templates": [{
                 "key": "docker-ce-debian",
                 "vendor": "Docker",
+                "product": { "en": "Docker CE", "fr": "Docker CE" },
+                "about": { "en": "Containers", "fr": "Conteneurs" },
                 "name": { "en": "Docker CE for Debian", "fr": "Docker CE pour Debian" },
                 "docs": "https://docs.docker.com/engine/install/debian/",
                 "family": "apt",
@@ -176,8 +189,11 @@ fn read_repository_key() {}
                 "suites": ["trixie", "bookworm"],
                 "components": ["stable"],
                 "architectures": [],
+                "releases": [{ "id": "debian-13", "name": "Debian 13",
+                    "url": "https://download.docker.com/linux/debian", "suite": "trixie", "releasever": "" }],
                 "key_url": "https://download.docker.com/linux/debian/gpg",
                 "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                "fingerprint_published": true,
                 "credentials": false,
                 "note": null
             }] })),

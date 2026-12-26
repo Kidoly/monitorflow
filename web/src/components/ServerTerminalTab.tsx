@@ -7,7 +7,7 @@ import { t } from "@/i18n";
 import { type RemoteSession, type ServerDetail, api, describeError } from "@/lib/api";
 import { WINDOWS_ALLOW_TERMINAL, allowTerminalCommand } from "@/lib/install";
 import { administersSite, useMe } from "@/lib/me";
-import { isOpen, terminalAcceptance } from "@/lib/remote";
+import { describeEnd, isOpen, terminalAcceptance } from "@/lib/remote";
 import { type Polled, usePolledData } from "@/lib/usePolledData";
 import { Button } from "@/components/ui/Button";
 import { type Column, DataTable } from "@/components/ui/DataTable";
@@ -42,7 +42,7 @@ function statusLine(state: TerminalState | null): string {
     case "open":
       return t("remote.terminal.open");
     case "closed":
-      return t("remote.terminal.closed", { reason: state.reason });
+      return t("remote.terminal.closed", { reason: describeEnd(state.reason) });
   }
 }
 
@@ -178,7 +178,7 @@ export function RemoteSessionsTable({
     {
       key: "end",
       header: t("remote.sessions.end"),
-      cell: (s) => s.close_reason ?? t("remote.sessions.stillOpen"),
+      cell: (s) => (s.close_reason === null ? t("remote.sessions.stillOpen") : describeEnd(s.close_reason)),
     },
     {
       key: "recorded",

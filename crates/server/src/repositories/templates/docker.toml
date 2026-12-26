@@ -8,9 +8,11 @@
 # 77AA C52F EB6B 621E 9F35"). The deb key's is no longer on the pages; it is
 # the one they gave until 2020 (docker/docs commit 3b57ab426c, "9DC8 5822
 # 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88"), and the InRelease files of
-# trixie, bookworm, noble and jammy verify with it.
+# every release below verify with it.
 vendor = "Docker"
 docs = "https://docs.docker.com/engine/install/"
+product = "Docker CE"
+about = { en = "Containers: Docker Engine, its command line and Compose", fr = "Conteneurs : le moteur Docker, sa ligne de commande et Compose" }
 
 [[template]]
 key = "docker-ce-debian"
@@ -18,7 +20,8 @@ name = { en = "Docker CE for Debian", fr = "Docker CE pour Debian" }
 docs = "https://docs.docker.com/engine/install/debian/"
 family = "apt"
 url = "https://download.docker.com/linux/debian"
-suites = ["trixie", "bookworm"]
+on = ["debian-13", "debian-12"]
+suite = "{codename}"
 components = ["stable"]
 key_url = "https://download.docker.com/linux/debian/gpg"
 fingerprint = "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
@@ -29,7 +32,8 @@ name = { en = "Docker CE for Ubuntu", fr = "Docker CE pour Ubuntu" }
 docs = "https://docs.docker.com/engine/install/ubuntu/"
 family = "apt"
 url = "https://download.docker.com/linux/ubuntu"
-suites = ["noble", "jammy"]
+on = ["ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+suite = "{codename}"
 components = ["stable"]
 key_url = "https://download.docker.com/linux/ubuntu/gpg"
 fingerprint = "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
@@ -39,6 +43,7 @@ key = "docker-ce-rhel"
 name = { en = "Docker CE for RHEL", fr = "Docker CE pour RHEL" }
 docs = "https://docs.docker.com/engine/install/rhel/"
 family = "dnf"
+on = ["rhel-10", "rhel-9"]
 url = "https://download.docker.com/linux/rhel/$releasever/$basearch/stable"
 key_url = "https://download.docker.com/linux/rhel/gpg"
 fingerprint = "060A61C51B558A7F742B77AAC52FEB6B621E9F35"
@@ -48,6 +53,7 @@ key = "docker-ce-centos"
 name = { en = "Docker CE for CentOS Stream", fr = "Docker CE pour CentOS Stream" }
 docs = "https://docs.docker.com/engine/install/centos/"
 family = "dnf"
+on = ["centos-10", "centos-9"]
 url = "https://download.docker.com/linux/centos/$releasever/$basearch/stable"
 key_url = "https://download.docker.com/linux/centos/gpg"
 fingerprint = "060A61C51B558A7F742B77AAC52FEB6B621E9F35"
@@ -57,6 +63,7 @@ key = "docker-ce-rocky"
 name = { en = "Docker CE for Rocky Linux", fr = "Docker CE pour Rocky Linux" }
 docs = "https://docs.docker.com/engine/install/rockylinux/"
 family = "dnf"
+on = ["rocky-10", "rocky-9"]
 url = "https://download.docker.com/linux/rocky/$releasever/$basearch/stable"
 key_url = "https://download.docker.com/linux/rocky/gpg"
 fingerprint = "060A61C51B558A7F742B77AAC52FEB6B621E9F35"
@@ -66,6 +73,7 @@ key = "docker-ce-alma"
 name = { en = "Docker CE for AlmaLinux", fr = "Docker CE pour AlmaLinux" }
 docs = "https://docs.docker.com/engine/install/almalinux/"
 family = "dnf"
+on = ["alma-10", "alma-9"]
 url = "https://download.docker.com/linux/alma/$releasever/$basearch/stable"
 key_url = "https://download.docker.com/linux/alma/gpg"
 fingerprint = "060A61C51B558A7F742B77AAC52FEB6B621E9F35"

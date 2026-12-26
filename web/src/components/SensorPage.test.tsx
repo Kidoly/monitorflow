@@ -151,7 +151,7 @@ describe("SensorPage", () => {
       const chart = screen.getByRole("figure", { name: "History" });
       // The rule in force that judges it, when it opened, and now.
       expect(chart).toHaveTextContent(/Warning 85%.*Critical 95%/);
-      expect(within(chart).getAllByTestId("chart-marker").map((m) => m.textContent)).toEqual(["Opened 11:40", "Now · open"]);
+      expect(within(chart).getAllByTestId("chart-marker").map((m) => m.textContent)).toEqual(["Opened 11:40", "Now · 96.2%"]);
       expect(within(chart).getByTestId("chart-band")).toBeInTheDocument();
       expect(screen.getByRole("region", { name: "Timeline" })).toBeInTheDocument();
       expect(screen.getByRole("region", { name: "Configuration" })).toBeInTheDocument();
@@ -215,7 +215,7 @@ describe("SensorPage", () => {
     render(<SensorPage id={ID} sensor="disk_used_ratio" instance="/var" />);
     expect(await screen.findByRole("heading", { level: 1, name: "Disque utilisé /var" })).toBeInTheDocument();
     expect(screen.getByText(/sur web-1 · capteur disk · toutes les 30 s/)).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Résumé" })).toHaveTextContent(/Actuel94,2 %.*Au-delà du seuil critique depuis2 h 52 min/);
+    expect(screen.getByRole("group", { name: "Résumé" })).toHaveTextContent(/Actuel94,2 %.*En critique depuis2 h 52 min/);
     const configuration = screen.getByRole("region", { name: "Configuration" });
     expect(configuration).toHaveTextContent(/Fréquence\s*toutes les 30 s\s*Délai\s*10 s/);
     expect(configuration).toHaveTextContent(/Règle appliquée\s*Ce serveur/);
@@ -231,6 +231,33 @@ describe("SensorPage", () => {
     expect(window.location.search).toContain("range=7d");
     await vi.waitFor(() => expect(rangeCalls(fetchMock).at(-1)).toMatchObject({ step: "1800", rollup: "max" }));
     expect(screen.getByRole("radio", { name: "7 d" })).toBeChecked();
+  });
+
+  it("names its ranges in French, not its address", async () => {
+    setActiveLocale("fr");
+    stub();
+    render(<SensorPage id={ID} sensor="disk_used_ratio" instance="/var" />);
+    await userEvent.click(await screen.findByRole("radio", { name: "7 j" }));
+    expect(window.location.search).toContain("range=7d");
+    expect(screen.getByRole("radio", { name: "30 j" })).toBeInTheDocument();
+  });
+
+  it("says the host and port a port check watches", async () => {
+    const port = { origin: "server", entry_id: "p", kind: "port", name: "port_80", instance: "", interval_ms: 60_000, timeout_ms: null, params: { host: "192.0.2.5", port: "80" } };
+    stub({ [`GET /api/servers/${ID}/sensors`]: { status: 200, body: { ...config, sensors: [port] } } });
+    render(<SensorPage id={ID} sensor="port_80_up" instance="" />);
+    expect(await screen.findByRole("region", { name: "Configuration" })).toHaveTextContent(/Watches\s*192\.0\.2\.5:80/);
+  });
+
+  it("says a busy disk alerts on its wait", async () => {
+    const diskio = { origin: "default", entry_id: null, kind: "diskio", name: "diskio", instance: "", interval_ms: 60_000, timeout_ms: null, params: {} };
+    const wait = { ...thresholds.thresholds[0], metric: "monitorflow_diskio_wait_seconds", warning: 0.2, critical: null };
+    stub({
+      [`GET /api/servers/${ID}/sensors`]: { status: 200, body: { ...config, sensors: [diskio] } },
+      [`GET /api/servers/${ID}/thresholds/effective`]: { status: 200, body: { ...thresholds, thresholds: [wait] } },
+    });
+    render(<SensorPage id={ID} sensor="diskio_busy_ratio" instance="sda" />);
+    expect(await screen.findByRole("region", { name: "Configuration" })).toHaveTextContent("Warn when the average wait of a disk is over 0.2 s for 5 min.");
   });
 
   it("explains a metrics backend failure and a sensor without thresholds", async () => {
@@ -300,6 +327,18 @@ describe("SensorPage", () => {
     render(<SensorPage id={ID} sensor="disk_used_ratio" instance="/var" />);
     expect(await screen.findByText("No data for 15 minutes")).toBeInTheDocument();
     expect(screen.getAllByText("Unknown").length).toBeGreaterThan(0);
+  });
+
+  it("says in the header that a check does not work, and why", async () => {
+    const { name, instance } = config.sensors[0]!;
+    const sensors = [{ name, instance, metric: "monitorflow_disk_used_ratio", series: [], reason: "systemctl show failed", failing: true }];
+    stub({
+      [`GET /api/incidents?server_id=${ID}&limit=500`]: { status: 200, body: { incidents: [], next_cursor: null } },
+      [`GET /api/servers/${ID}/sensor-values`]: { status: 200, body: { start: 0, end: 3600, step: 120, sensors } },
+    });
+    render(<SensorPage id={ID} sensor="disk_used_ratio" instance="/var" />);
+    expect(await screen.findByText("Not working")).toBeInTheDocument();
+    expect(screen.getByText("systemctl show failed")).toBeInTheDocument();
   });
 
   describe("editing the configuration", () => {

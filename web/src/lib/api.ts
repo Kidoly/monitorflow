@@ -1088,8 +1088,10 @@ export interface SensorValue {
   instance: string;
   metric: string;
   series: SensorSeries[];
-  /** Why there is no series at all: "No data yet". */
+  /** Why there is no series at all: "No data yet"; while `failing`, what is wrong. */
   reason: string | null;
+  /** The check does not work: the agent said so, or no value ever came. Absent from older servers. */
+  failing?: boolean;
 }
 
 /** Body of `GET /api/servers/{id}/sensor-values`: every sensor in one answer. */
@@ -1837,6 +1839,8 @@ export interface RecommendationNote {
 export interface CheckRecommendation {
   key: string;
   title: string;
+  /** The software in each language, as `title` names it; null for a share, absent from older servers. */
+  name?: RecommendationNote | null;
   evidence: string[];
   checks: ProposedCheck[];
   /** A step a person takes by hand, like making a token or giving the agent access; null when there is none. */
@@ -2080,6 +2084,8 @@ export interface Site {
   id: string;
   name: string;
   server_count: number;
+  /** Those online: connected agents, and devices whose ping does not fail. */
+  online_count?: number;
   /** Enrolled relays, without removed ones. */
   relay_count: number;
   customer_id: string;
@@ -5515,10 +5521,13 @@ export interface AiForm {
 }
 
 /**
- * What a write answers in the static demo (docs/demo.md): an `ApiError`
- * with this message, which `describeError` shows in the reader's language.
+ * What a write answers in the static demo (docs/demo.md): an `ApiError` in
+ * the reader's language. Like the server's own messages it has no full
+ * stop, as some pages show those words inside a sentence of theirs.
  */
-export const DEMO_REFUSAL = "This is a demo: changes are not saved.";
+export function demoRefusal(): ApiError {
+  return new ApiError(405, t("common.error.demo"), { code: "demo" });
+}
 
 /** What made something down for a while in an availability report (ADR-0155). */
 export interface AvailabilityCause {
@@ -5930,8 +5939,8 @@ export function describeError(error: unknown): string {
   if (!(error instanceof ApiError)) {
     return t("common.error.unknown");
   }
-  if (error.message === DEMO_REFUSAL) {
-    return t("common.error.demo");
+  if (error.code === "demo") {
+    return `${error.message}.`;
   }
   switch (error.status) {
     case 0:

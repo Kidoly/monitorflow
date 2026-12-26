@@ -127,4 +127,16 @@ describe("ServerTerminalTab", () => {
     expect(sessionLength(673)).toBe("11 min");
     expect(sessionLength(3900)).toBe("1 h 5 min");
   });
+
+  it("says in French how a past session ended", async () => {
+    setActiveLocale("fr");
+    const s = detail();
+    stubFetch({ [`GET /api/servers/${s.id}/remote-sessions`]: { status: 200, body: [session()] } });
+    render(
+      <As user={siteAdmin}>
+        <ServerTerminalTab server={s} />
+      </As>,
+    );
+    expect(await screen.findByText("fermée par bob")).toBeInTheDocument();
+  });
 });

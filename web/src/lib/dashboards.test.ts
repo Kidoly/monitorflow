@@ -67,6 +67,14 @@ describe("panels", () => {
     expect(suggestedTitle(chart)).toBe("CPU usage");
     expect(suggestedTitle({ ...chart, combine: "avg" })).toBe("CPU usage, average");
     expect(suggestedTitle({ ...chart, kind: "figure", combine: "count" })).toBe("Servers reporting cpu usage");
+    const { metric: _metric, instance: _instance, ...online } = { ...chart, kind: "figure" as const, combine: "count" as const };
+    void _metric;
+    void _instance;
+    expect(suggestedTitle(online)).toBe("Servers online");
+    expect(sourceOf(online)).toBe("states");
+    // From the servers' states: how many are online. Back to squares, no trace is left.
+    expect(withKind(withKind(online, "states"), "figure")).toMatchObject({ kind: "figure", combine: "count" });
+    expect(withKind(online, "states").combine).toBeUndefined();
     expect(suggestedTitle({ ...chart, kind: "top", order: "lowest", metric: "monitorflow_disk_used_ratio", instance: "/var" })).toBe(
       "Lowest: Disk used /var",
     );

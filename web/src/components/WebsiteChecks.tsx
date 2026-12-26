@@ -107,6 +107,8 @@ export function WebsiteChecks({ serverId }: { serverId: string }) {
       cell: (check) =>
         check.response_seconds === null ? (
           <Missing word="noData" />
+        ) : check.response_seconds < 0.001 ? (
+          t("server.websites.underMs")
         ) : check.response_seconds < 1 ? (
           t("server.websites.ms", { ms: formatNumber(check.response_seconds * 1000, 0) })
         ) : (

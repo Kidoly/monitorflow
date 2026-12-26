@@ -9,7 +9,7 @@ use axum::Json;
 use monitorflow_common::proto::v1::{
     tool_answer, tool_call, ListProcesses, ProcessEnd, ProcessInfo, ToolCall,
 };
-use monitorflow_common::remote_tools::{protected, Tool};
+use monitorflow_common::remote_tools::{full_name, protected, Tool};
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -43,6 +43,7 @@ pub struct Processes {
 pub struct Process {
     pub pid: u32,
     pub parent_pid: u32,
+    /// In full: where Linux cut it at 15 bytes, its program completes it.
     pub name: String,
     /// `null` where the agent's account may not see it.
     pub user: Option<String>,
@@ -82,7 +83,8 @@ fn process(p: ProcessInfo) -> Process {
     Process {
         pid: p.pid,
         parent_pid: p.parent_pid,
-        name: p.name,
+        // Older agents send Linux names cut at 15 bytes.
+        name: full_name(&p.name, &p.command_line),
         user: some(p.user),
         cpu_percent: p.cpu_percent,
         memory_bytes: p.memory_bytes,
@@ -161,4 +163,20 @@ pub async fn end(
         message: changed.message,
         count: changed.count,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_older_agents_cut_name_is_completed() {
+        let shown = process(ProcessInfo {
+            pid: 702,
+            name: "monitorflow-age".into(),
+            command_line: "/usr/bin/monitorflow-agent run".into(),
+            ..ProcessInfo::default()
+        });
+        assert_eq!(shown.name, "monitorflow-agent");
+    }
 }

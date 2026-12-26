@@ -363,6 +363,11 @@ describe("chart scales", () => {
       { anchor: "start", row: 0 },
       { anchor: "start", row: 1 },
     ]);
+    // Just opened, both at the right end: neither line passes through the other's text.
+    expect(placeLabels([{ x: 575, width: 86 }, { x: 580, width: 94 }], 600)).toEqual([
+      { anchor: "end", row: 1 },
+      { anchor: "end", row: 0 },
+    ]);
     // Wider than the drawing: it stays on the first row.
     expect(placeLabels([{ x: 50, width: 500 }], 300)).toEqual([{ anchor: "start", row: 0 }]);
   });

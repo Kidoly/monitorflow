@@ -66,7 +66,7 @@ Then, in the web interface:
 
 A packaged plugin works too. The catalogue's **"Pending updates (check_apt)"** needs `check_apt` linked into the folder first: `ln -s /usr/lib/nagios/plugins/check_apt /etc/monitorflow/scripts.d/`. Link plugins one by one, never the whole folder.
 
-If the check's row stays at **"Waiting for first value"**, the agent refused the script: it is missing, writable by others, or has no `#!` line. `sensors probe` gives the reason. Fix it on the server: the agent tries again within 5 minutes.
+If the check's row says **"Not working"**, the agent refused the script: it is missing, writable by others, or has no `#!` line. The reason is under the check's name, and `sensors probe` gives it too. Fix it on the server: the agent tries again within 5 minutes.
 
 ## Change the alert
 

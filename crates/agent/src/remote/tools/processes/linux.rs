@@ -7,7 +7,7 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use monitorflow_common::remote_tools::MAX_COMMAND_LINE;
+use monitorflow_common::remote_tools::{full_name, MAX_COMMAND_LINE};
 
 use super::{cut, Raw, Snapshot};
 use crate::remote::files::ops::account::{self, Names};
@@ -136,7 +136,7 @@ pub fn snapshot(root: &Path) -> io::Result<Snapshot> {
         processes.push(Raw {
             pid,
             parent_pid: stat.parent_pid,
-            name,
+            name: full_name(&name, &command_line),
             user,
             memory_bytes: stat.rss_pages.saturating_mul(page),
             command_line,

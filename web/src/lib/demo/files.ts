@@ -14,7 +14,7 @@ type Spec = [name: string, kind: FileEntry["kind"], size: number, daysAgo: numbe
 const LINUX: Record<string, Spec[]> = {
   "/": [
     ["bin", "link", 0, 200], ["boot", "folder", 0, 40], ["etc", "folder", 0, 1], ["home", "folder", 0, 90],
-    ["opt", "folder", 0, 120], ["srv", "folder", 0, 30], ["tmp", "folder", 0, 0], ["usr", "folder", 0, 40],
+    ["opt", "folder", 0, 120], ["root", "folder", 0, 30, "rwx------"], ["srv", "folder", 0, 30], ["tmp", "folder", 0, 0], ["usr", "folder", 0, 40],
     ["var", "folder", 0, 2],
   ],
   "/etc": [
@@ -95,6 +95,8 @@ export function filesRoots(hostname: string): FilesRoots {
 }
 
 export function filesListing(hostname: string, path: string): FileListing {
+  // Root's own folder, which the agent's account may not read, as on a real server.
+  if (path === "/root") throw new ApiError(403, "/root: Permission denied (os error 13)", { code: "permission_denied" });
   const win = windows(hostname);
   const tree = win ? WINDOWS : LINUX;
   const sep = win ? "\\" : "/";

@@ -55,6 +55,9 @@ pub struct Recommendation {
     pub key: String,
     /// "PostgreSQL is running".
     pub title: String,
+    /// The software as `title` names it, in each language of the interface;
+    /// null for a share.
+    pub name: Option<RecommendationNote>,
     /// What the agent saw: "postgresql@16-main.service is running".
     pub evidence: Vec<String>,
     pub checks: Vec<Proposed>,
@@ -64,7 +67,7 @@ pub struct Recommendation {
     pub note: Option<RecommendationNote>,
 }
 
-/// A rule's note in each language of the interface.
+/// A rule's note or name in each language of the interface.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct RecommendationNote {
     pub en: String,
@@ -314,6 +317,10 @@ pub fn recommend(found: &Discovered, system: System, covered: &Covered) -> Vec<R
         out.push(Recommendation {
             key: finding.rule.key.clone(),
             title: format!("{} is {state}", finding.rule.name.en),
+            name: Some(RecommendationNote {
+                en: finding.rule.name.en.clone(),
+                fr: finding.rule.name.fr.clone(),
+            }),
             evidence,
             checks,
             note: finding.note().map(|note| RecommendationNote {
@@ -339,6 +346,7 @@ pub fn recommend(found: &Discovered, system: System, covered: &Covered) -> Vec<R
         out.push(Recommendation {
             key: format!("share:{}", mount.path),
             title: format!("{} is a share on {}", mount.path, mount.source_host),
+            name: None,
             evidence: vec![format!(
                 "{} is mounted from {} ({})",
                 mount.path, mount.source_host, mount.fs_type
@@ -401,6 +409,7 @@ mod tests {
         );
         assert_eq!(keys(&r), ["memcached", "ssh"]);
         assert_eq!(r[0].title, "Memcached is running");
+        assert_eq!(r[0].name.as_ref().unwrap().fr, "Memcached");
         assert_eq!(
             r[0].evidence,
             ["memcached.service is running", "port 11211 is listening"]

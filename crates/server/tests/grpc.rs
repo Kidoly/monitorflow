@@ -15,7 +15,7 @@ use monitorflow_common::proto::v1::{
     Command, CommandAcceptance, CommandKindState, DeviceSamples, DiscoveredMount, DiscoveredPort,
     DiscoveredWindowsService, DiscoveryProbes, DiscoveryReport, DiscoverySettings, Envelope,
     Heartbeat, Hello, LogBatch, LogEntry, ProbeConfigAck, ProbeResults, ProbeTestResult,
-    RelayMirrors, Sample, SampleBatch, SensorConfigAck, ServedMirror,
+    RelayMirrors, Sample, SampleBatch, SensorConfigAck, SensorSpecError, ServedMirror,
 };
 use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{self, Identity, PeerIdentity, PeerRole};
@@ -1298,7 +1298,10 @@ db_tests! {
         assert_eq!(port.params["port"], "22");
 
         // The acknowledgement is recorded on the row and in the registry.
-        let ack = SensorConfigAck { revision: second.revision, errors: Vec::new() };
+        let ack = SensorConfigAck {
+            revision: second.revision,
+            errors: vec![SensorSpecError { name: "port".into(), instance: "22".into(), message: "refused".into() }],
+        };
         peer.send(2, Payload::SensorConfigAck(ack)).await;
         let deadline = tokio::time::Instant::now() + TIMEOUT;
         loop {
@@ -1313,6 +1316,11 @@ db_tests! {
             assert!(tokio::time::Instant::now() < deadline, "ack never recorded");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        let problems: serde_json::Value = sqlx::query_scalar("SELECT sensor_problems FROM servers WHERE peer_id = 'agent-1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(problems, serde_json::json!([{"name": "port", "instance": "22", "message": "refused"}]));
         let info = h.registry.get(PeerRole::Agent, "agent-1").unwrap();
         assert_eq!(info.sensor_revision_applied, Some(second.revision));
         assert_eq!(info.sensor_revision_sent, Some(second.revision));

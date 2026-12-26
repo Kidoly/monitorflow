@@ -29,6 +29,14 @@ export function replaceParams(changes: ParamChanges) {
 }
 
 /**
+ * Writes `changes` into the URL as a new history entry, for a step the
+ * browser's Back button should undo, like opening a folder.
+ */
+export function pushParams(changes: ParamChanges) {
+  window.history.pushState(null, "", hrefWith(changes));
+}
+
+/**
  * The page's query and a setter that merges changes into it, for filters
  * and sort orders that live in the URL so links are shareable. Needs a
  * `<Suspense>` boundary above it, like `useSearchParams`.

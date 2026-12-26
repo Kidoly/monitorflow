@@ -208,6 +208,12 @@ input[type="checkbox"]:indeterminate::after {
   background: var(--on-accent);
 }
 
+/* Chromium keeps room for its clear button even in an empty field, which cut
+   the end of the placeholder. */
+input[type="search"]:placeholder-shown::-webkit-search-cancel-button {
+  display: none;
+}
+
 input[type="checkbox"]:disabled {
   opacity: 0.45;
   cursor: not-allowed;
