@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { PluginsPage } from "@/components/PluginsPage";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Plugins · MonitorFlow" };
+export const metadata = pageMetadata("plugins");
 
 export default function PluginsRoute() {
   return <PluginsPage />;
