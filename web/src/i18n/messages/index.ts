@@ -47,6 +47,7 @@ import * as services from "./services";
 import * as rules from "./rules";
 import * as scripts from "./scripts";
 import * as sensors from "./sensors";
+import * as serverReasons from "./serverReasons";
 import * as server from "./server";
 import * as serverUpdate from "./serverUpdate";
 import * as settings from "./settings";
@@ -111,6 +112,7 @@ export const en = {
   rules: rules.en,
   scripts: scripts.en,
   sensors: sensors.en,
+  serverReasons: serverReasons.en,
   server: server.en,
   serverUpdate: serverUpdate.en,
   settings: settings.en,
@@ -174,6 +176,7 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   rules: rules.fr,
   scripts: scripts.fr,
   sensors: sensors.fr,
+  serverReasons: serverReasons.fr,
   server: server.fr,
   serverUpdate: serverUpdate.fr,
   settings: settings.fr,

@@ -12,6 +12,7 @@ import { APPROVALS_PATH, SCRIPTS_PATH, scriptHref, serverHref } from "@/lib/rout
 import { runProgress, runStatus } from "@/lib/scripts";
 import { usePolling } from "@/lib/usePolling";
 import { UUID } from "@/lib/uuid";
+import { serverReason } from "@/lib/serverReasons";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { Button, ButtonLink, fieldClass } from "@/components/ui/Button";
 import { type Column, DataTable } from "@/components/ui/DataTable";
@@ -87,7 +88,7 @@ export function ScriptRunPage({ id }: { id: string | null }) {
       mono: parameters.length > 0,
     },
     { label: t("scripts.runPage.risk"), value: <StatusLabel kind="risk" value={riskWord(run.tier)} /> },
-    { label: t("scripts.runPage.why"), value: run.reason },
+    { label: t("scripts.runPage.why"), value: serverReason(run.reason) },
     { label: t("scripts.runPage.scheduled"), value: formatDateTime(run.scheduled_at) },
     ...(run.decided_at
       ? [{ label: t("scripts.runPage.decided"), value: t("scripts.runPage.decidedBy", { name: run.decided_by_name ?? t("scripts.runs.deletedUser"), at: formatDateTime(run.decided_at) }) }]
@@ -142,7 +143,7 @@ export function ScriptRunPage({ id }: { id: string | null }) {
 function ServerOutput({ server }: { server: ScriptRunServer }) {
   if (server.status === "waiting" || server.status === "queued" || server.status === "sent") return null;
   const parts = [
-    { label: t("scripts.runPage.error"), text: server.error },
+    { label: t("scripts.runPage.error"), text: server.error && serverReason(server.error) },
     { label: t("scripts.runPage.stdout"), text: server.stdout },
     { label: t("scripts.runPage.stderr"), text: server.stderr },
   ].filter((p) => p.text);
