@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { ApprovalQueue } from "@/components/ApprovalQueue";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Approvals · MonitorFlow" };
+export const metadata = pageMetadata("approvals");
 
 // The tier filter and the scope live in the query string, read on the client.
 export default function ApprovalsPage() {

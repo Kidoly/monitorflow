@@ -1,10 +1,11 @@
 // Mirror display helpers without React (ADR-0030).
 
+import { formatMinute } from "@/components/ui/time";
 import { t } from "@/i18n";
 import { activeLocale } from "@/i18n/locale";
 
 import type { Mirror, MirrorRunSummary } from "./api";
-import { formatHourMinute, formatMinute } from "./clock";
+import { formatHourMinute } from "./clock";
 
 /** `https://deb.debian.org/debian/` reads `deb.debian.org/debian`. */
 export function upstreamText(url: string): string {
@@ -75,7 +76,7 @@ export function shortTime(date: Date, now: Date): string {
   return `${t("format.shortDate", { day: String(date.getDate()), month })} ${time}`;
 }
 
-/** "2026-10-22 08:00", local. */
+/** "22 Oct 2026 08:00", local. */
 export function minuteText(iso: string): string {
   return formatMinute(new Date(iso));
 }

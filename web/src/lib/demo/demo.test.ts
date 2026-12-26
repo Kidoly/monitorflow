@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, DEMO_REFUSAL, api, describeError } from "../api";
+import { t } from "@/i18n";
+import { setActiveLocale } from "@/i18n/locale";
+
+import { ApiError, api, describeError } from "../api";
 import { presence } from "../serverState";
 
 import { SERVERS } from "./fleet";
@@ -85,6 +88,25 @@ describe("static demo", () => {
     expect(values.every((v) => v !== null && v > 0 && v < 1)).toBe(true);
   });
 
+  it("shows a report sent every month, next on the first of a month", async () => {
+    const [schedule, ...others] = (await api.reportSchedules()).schedules;
+    expect(others).toEqual([]);
+    expect(new Date(schedule!.next_send_at).getDate()).toBe(1);
+    expect(Date.parse(schedule!.next_send_at)).toBeGreaterThan(Date.parse(schedule!.last_sent_at!));
+  });
+
+  it("refuses a write in the reader's language, with one full stop wherever a page shows it", async () => {
+    setActiveLocale("fr");
+    const error = await api.startBackup().then(
+      () => null,
+      (e: unknown) => e as ApiError,
+    );
+    const words = "Ceci est une démo : les modifications ne sont pas enregistrées";
+    expect(describeError(error)).toBe(`${words}.`);
+    // The Backups page puts the message in a sentence of its own.
+    expect(t("backups.cannot", { message: error!.message })).toBe(`Sauvegarde impossible : ${words}.`);
+  });
+
   it("refuses every write with the demo message, in the reader's words", async () => {
     const refusals = await Promise.allSettled([
       api.approve("x"),
@@ -99,7 +121,7 @@ describe("static demo", () => {
       expect(result.status).toBe("rejected");
       const error = (result as PromiseRejectedResult).reason as unknown;
       expect(error).toBeInstanceOf(ApiError);
-      expect((error as ApiError).message).toBe(DEMO_REFUSAL);
+      expect((error as ApiError).message).toBe("This is a demo: changes are not saved");
       expect(describeError(error)).toBe("This is a demo: changes are not saved.");
     }
   });

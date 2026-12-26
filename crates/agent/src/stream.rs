@@ -108,6 +108,8 @@ pub struct Agent {
     identity: AgentIdentity,
     updates: Option<watch::Receiver<AgentIdentity>>,
     host: HostInfo,
+    /// The host's name as it is now, when it can change.
+    hostname: Option<watch::Receiver<String>>,
     sensors: Option<StreamEnd>,
     uplink: Option<Uplink>,
     logs: Option<Uplink<LogEntry>>,
@@ -137,6 +139,7 @@ impl Agent {
             identity,
             updates: None,
             host,
+            hostname: None,
             sensors: None,
             uplink: None,
             logs: None,
@@ -152,6 +155,20 @@ impl Agent {
             on_open: None,
             sequence: 0,
         }
+    }
+
+    /// Says the name published on `hostname` in `Hello`, and reconnects to
+    /// say it again when the host is renamed.
+    pub fn with_hostname(mut self, hostname: watch::Receiver<String>) -> Self {
+        self.hostname = Some(hostname);
+        self
+    }
+
+    /// Whether the host has another name than the last `Hello` said.
+    fn renamed(&self) -> bool {
+        self.hostname
+            .as_ref()
+            .is_some_and(|name| *name.borrow() != self.host.hostname)
     }
 
     /// Sends the samples queued in `uplink` upstream.
@@ -275,7 +292,7 @@ impl Agent {
             }
             let delay = match &failure {
                 Failure::Renewed if std::mem::take(&mut self.reporting_again) => {
-                    tracing::info!("reconnecting to report the commands this agent accepts now");
+                    tracing::info!("reconnecting to report what changed on this host");
                     continue;
                 }
                 Failure::Renewed => {
@@ -326,6 +343,9 @@ impl Agent {
         }
         if let Some((_, changes)) = &mut self.reporting {
             changes.mark_unchanged();
+        }
+        if let Some(hostname) = &self.hostname {
+            self.host.hostname.clone_from(&hostname.borrow());
         }
         let channel = tokio::select! {
             channel = self.connect() => channel?,
@@ -397,7 +417,15 @@ impl Agent {
                     if let Err(mpsc::error::TrySendError::Full(_)) = tx.try_send(envelope) {
                         tracing::debug!("upstream is not reading; heartbeat skipped");
                     }
-                    None
+                    // Reconnecting ends remote sessions, maybe the terminal
+                    // the rename was typed in: they finish first.
+                    let busy = self.remote.as_ref().is_some_and(remote::StreamEnd::in_use);
+                    if self.renamed() && !busy {
+                        self.reporting_again = true;
+                        Some(Err(Failure::Renewed))
+                    } else {
+                        None
+                    }
                 }
                 _ = flush.tick(), if self.uplink.is_some() || self.logs.is_some() => {
                     flush_due = self.uplink.as_ref().is_some_and(|u| !u.is_empty());

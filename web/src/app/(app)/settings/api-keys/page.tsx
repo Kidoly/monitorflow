@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { ApiKeysPage } from "@/components/ApiKeys";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "API keys · MonitorFlow" };
+export const metadata = pageMetadata("apiKeys");
 
 export default function ApiKeysRoute() {
   return <ApiKeysPage />;

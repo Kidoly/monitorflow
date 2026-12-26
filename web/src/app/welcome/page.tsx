@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { WelcomeForm } from "@/components/WelcomeForm";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Choose your password · MonitorFlow" };
+export const metadata = pageMetadata("welcome");
 
 export default function WelcomePage() {
   return <WelcomeForm />;

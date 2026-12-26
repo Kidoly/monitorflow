@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { SignInSettingsPage } from "@/components/SignInSettings";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "Sign-in · MonitorFlow" };
+export const metadata = pageMetadata("signInSettings");
 
 export default function SignIn() {
   return <SignInSettingsPage />;

@@ -969,6 +969,7 @@ export function recurrenceText(window: Exclude<CampaignWindow, { kind: "once" }>
 
 export function describeWindow(window: CampaignWindow): string {
   if (window.kind === "once") {
+    if (!dated(window)) return t("campaigns.window.noDates");
     return t("campaigns.window.once", { start: formatDateTime(window.starts_at), end: formatDateTime(window.ends_at) });
   }
   return `${recurrenceText(window)} ${window.start}–${window.end} (${window.timezone})`;
@@ -1068,14 +1069,20 @@ export function campaignSubline(
     .join(" · ");
 }
 
+/** Whether a one-off window has both its times; the form shows it before they are typed. */
+function dated(window: Extract<CampaignWindow, { kind: "once" }>): boolean {
+  return [window.starts_at, window.ends_at].every((at) => !Number.isNaN(new Date(at).getTime()));
+}
+
 /** A window in a table cell: "Sat, Sun 22:00–04:00", "23 Oct 02:00–05:00". */
 export function shortWindow(window: CampaignWindow): string {
   if (window.kind !== "once") {
     return `${recurrenceText(window)} ${window.start}–${window.end}`;
   }
+  if (!dated(window)) return t("campaigns.window.noDates");
   const start = new Date(window.starts_at);
   const end = new Date(window.ends_at);
   // shortTime writes the date for any other day than its second argument.
-  const dated = (date: Date) => shortTime(date, new Date(0));
-  return `${dated(start)}–${shortTime(end, start)}`;
+  const withDay = (date: Date) => shortTime(date, new Date(0));
+  return `${withDay(start)}–${shortTime(end, start)}`;
 }

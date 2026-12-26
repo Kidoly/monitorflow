@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { SettingsPage } from "@/components/SettingsPage";
+import { pageMetadata } from "@/lib/pageTitle";
 
-export const metadata: Metadata = { title: "General settings · MonitorFlow" };
+export const metadata = pageMetadata("general");
 
 export default function Settings() {
   return <SettingsPage />;

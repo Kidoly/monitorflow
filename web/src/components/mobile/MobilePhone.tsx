@@ -10,6 +10,7 @@ import { formatSince } from "@/components/ui/time";
 import { t } from "@/i18n";
 import { ApiError, LOGIN_PATH, type Phone, type PhoneList, api, describeError } from "@/lib/api";
 import { type PushSupport, base64UrlToBytes, isStandalone, phoneName, pushSupport } from "@/lib/mobile";
+import { sendErrorText } from "@/lib/sendError";
 
 import { registerServiceWorker } from "./MobileShell";
 import styles from "./Mobile.module.css";
@@ -107,7 +108,7 @@ export function MobilePhone() {
   const test = (phone: Phone) =>
     run(async () => {
       const outcome = await api.testPhone(phone.id);
-      if (!outcome.ok) throw new Error(outcome.error ?? "");
+      if (!outcome.ok) throw new Error(sendErrorText(outcome.error ?? ""));
       return t("mobile.push.testSent");
     });
   const remove = (phone: Phone) =>
@@ -162,7 +163,7 @@ export function MobilePhone() {
               <span className={styles.muted}>{t("mobile.push.lastSent", { time: formatSince(new Date(mine.push_sent_at), new Date()) })}</span>
             )}
           </span>
-          {mine.push_error && <Banner tone="bad">{mine.push_error}</Banner>}
+          {mine.push_error && <Banner tone="bad">{sendErrorText(mine.push_error)}</Banner>}
           {supportNote && !mine.push && <Banner tone="warn">{supportNote}</Banner>}
           <p className={styles.muted}>{t("mobile.push.when")}</p>
           <div className={styles.actions}>

@@ -156,6 +156,7 @@ db_tests! {
                 "customers",
                 "dashboards",
                 "dependencies",
+                "dependency_refusals",
                 "discovery_scans",
                 "display_link_dashboards",
                 "display_links",

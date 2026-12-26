@@ -4,8 +4,7 @@ import { type DragEvent, type FormEvent, useCallback, useEffect, useRef, useStat
 
 import { t } from "@/i18n";
 import {
-  ApiError,
-  DEMO_REFUSAL,
+  demoRefusal,
   type FileEntry,
   type FileListing,
   type FilePreview,
@@ -63,7 +62,7 @@ interface Sending {
 
 /** Starts the browser's own download of a file, which streams to disk (ADR-0198). */
 function startDownload(serverId: string, entry: FileEntry) {
-  if (process.env.NEXT_PUBLIC_MONITORFLOW_DEMO === "1") throw new ApiError(405, DEMO_REFUSAL);
+  if (process.env.NEXT_PUBLIC_MONITORFLOW_DEMO === "1") throw demoRefusal();
   const link = document.createElement("a");
   link.href = downloadUrl(serverId, entry.path!);
   link.download = entry.name;
