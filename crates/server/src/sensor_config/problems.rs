@@ -102,9 +102,10 @@ mod tests {
             applied.problems[0].message,
             "systemctl show: 1 units, 2 asked"
         );
-        let secret = &applied.problems[1].message;
-        assert!(!secret.contains("hunter2secret"), "{secret}");
-        assert!(!secret.contains(char::is_control), "{secret:?}");
+        let kept = &applied.problems[1].message;
+        assert!(kept.starts_with("cannot open postgres://"));
+        assert!(!kept.contains("hunter2secret"));
+        assert!(!kept.contains(char::is_control));
         assert!(applied.problems[2].message.len() <= MAX_MESSAGE);
     }
 }
