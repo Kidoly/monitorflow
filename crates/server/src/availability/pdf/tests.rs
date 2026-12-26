@@ -359,3 +359,13 @@ fn servers_without_an_outage_are_summed_up() {
     assert!(contains(&large, b"and 20 more, in the CSV file."));
     assert!(!contains(&large, format!("calm-{MAX_NAMES:03}").as_bytes()));
 }
+
+#[test]
+fn the_longest_time_is_not_cut() {
+    let mut report = report(1);
+    let outage = &mut report.machines[0].outage_list[0];
+    outage.start = at("2026-09-28T22:44:00Z");
+    outage.end = at("2026-09-29T22:48:00Z");
+    let pdf = render(&report, None, &TimeZone::UTC, Language::Fr);
+    assert!(shows(&pdf, "28 sept. 2026 22:44") && shows(&pdf, "29 sept. 2026 22:48"));
+}

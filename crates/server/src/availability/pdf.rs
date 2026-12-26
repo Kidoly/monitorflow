@@ -26,6 +26,8 @@ const BODY: f32 = 9.5;
 pub const MAX_OUTAGES: usize = 300;
 /// Most servers and devices without an outage named.
 const MAX_NAMES: usize = 100;
+/// The share of a time's column, wide enough for `29 sept. 2026 14:05`.
+const TIME: f32 = 2.0;
 
 type Rgb = (f32, f32, f32);
 const INK: Rgb = (0.12, 0.13, 0.15);
@@ -522,7 +524,7 @@ pub fn render(
             lang.pick("Length", "Durée"),
             lang.pick("What", "Quoi"),
         ];
-        doc.table(&[1.6, 1.6, 1.2, 5.0], &[0, 1, 3], &header, rows);
+        doc.table(&[TIME, TIME, 1.2, 4.2], &[0, 1, 3], &header, rows);
         if more > 0 {
             let text = match lang {
                 Language::En => format!("And {more} more, in the CSV file."),
@@ -553,7 +555,7 @@ pub fn render(
             lang.pick("Reason", "Raison"),
             lang.pick("Covered", "Concerne"),
         ];
-        doc.table(&[1.6, 1.6, 3.0, 3.2], &[0, 1, 2, 3], &header, rows);
+        doc.table(&[TIME, TIME, 2.6, 2.8], &[0, 1, 2, 3], &header, rows);
     }
 
     let footer = format!(
