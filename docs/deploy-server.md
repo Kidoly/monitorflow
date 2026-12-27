@@ -128,7 +128,7 @@ In **Settings › Server update** (global administrators):
    - replaces itself last;
    - when the release changes `docker-compose.yml`, the new updater puts it in place, restarts what it changes, and checks that the server reaches its metrics and logs. If that fails, it puts the previous file back, and the page says so[^0087]. When the file moves to a new PostgreSQL major version, the database moves first: see [below](#a-new-postgresql-version).
 
-The update is audited (`server.update`). The page follows it, keeps the last status while the server and the web interface restart, and shows the result; reload the page afterwards to get the new web interface. Agents and relays reconnect by themselves.
+The update is audited (`server.update`). The page follows it, keeps the last status while the server and the web interface restart, and shows the result; reload the page afterwards to get the new web interface. Pages open elsewhere show a banner to reload within five minutes. Agents and relays reconnect by themselves.
 
 **Automatic update**, on the same page, does this by itself every day at the time you choose, in the time zone you choose[^0246]. It is off until you turn it on. When there is a new release, the server installs it as above, backup and rollback included, and restarts for a few minutes. If the release source or the updater does not answer, it tries again for an hour, then the next day. A version that was rolled back is not tried again by itself: use **Update to …**, or wait for the next release. The history shows these updates as asked by "automatic update". Leave it off with several central servers: each added one needs the installer after every update.
 

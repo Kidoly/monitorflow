@@ -56,6 +56,13 @@
   margin-bottom: 20px;
 }
 
+.reload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
 .brand,
 .item {
   display: flex;
