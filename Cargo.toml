@@ -88,7 +88,7 @@ ironrdp-pdu = "0.11"
 ironrdp-core = "0.3"
 ironrdp-bulk = "0.2"
 ironrdp-graphics = "0.11"
-ironrdp-session = "0.13"
+ironrdp-session = "0.14"
 ironrdp-cliprdr = "0.9"
 # Decodes those pictures in tests; the server writes them itself.
 png = "0.18"
