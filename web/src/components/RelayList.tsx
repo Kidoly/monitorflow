@@ -8,7 +8,6 @@ import { BackButton } from "@/components/fleetSettings/ui/Form";
 import { Dot, Tag } from "@/components/fleetSettings/ui/Pill";
 import fleet from "@/components/fleetSettings/Fleet.module.css";
 import { Button } from "@/components/ui/Button";
-import { cx } from "@/components/ui/cx";
 import { Banner, EmptyState, ErrorState, LoadingBlock, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { Label } from "@/components/ui/StatusLabel";
@@ -105,7 +104,7 @@ export function RelayList({ me }: { me: Me }) {
 
   if (adding) {
     return (
-      <div className={cx(fleet.page, fleet.narrow)}>
+      <div className={fleet.page}>
         <BackButton onClick={() => setAdding(false)}>{t("relays.title")}</BackButton>
         <AddRelay me={me} onDone={() => setAdding(false)} />
       </div>

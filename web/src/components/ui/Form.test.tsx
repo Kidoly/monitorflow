@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { Advanced, BackLink, Field, FieldGroup, FormActions, FormCard } from "./Form";
+import { Advanced, BackLink, Field, FieldGroup, FormActions, FormCard, FormCell } from "./Form";
 
 describe("Field", () => {
   it("is the label of its control: a click on the words focuses it", async () => {
@@ -81,6 +81,24 @@ describe("FormCard", () => {
     expect(within(form).getByText("A site groups the servers of one place.")).toBeInTheDocument();
     await user.click(within(form).getByRole("button", { name: "Create the site" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("FormCell", () => {
+  it("keeps a control and what goes with it in one place of the form", () => {
+    render(
+      <FormCard title="Channel">
+        <FormCell>
+          <Field label="Webhook URL">
+            <input />
+          </Field>
+          <button type="button">Where to find it?</button>
+        </FormCell>
+      </FormCard>,
+    );
+    const cell = screen.getByRole("button", { name: "Where to find it?" }).parentElement!;
+    expect(cell).toContainElement(screen.getByRole("textbox", { name: "Webhook URL" }));
+    expect(cell.parentElement).toBe(screen.getByRole("form", { name: "Channel" }));
   });
 });
 

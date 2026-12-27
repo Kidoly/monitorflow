@@ -4,7 +4,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
-import { FormActions, FormCard } from "@/components/ui/Form";
+import { FormActions, FormCard, FormCell } from "@/components/ui/Form";
 import { Banner } from "@/components/ui/PageState";
 import { t } from "@/i18n";
 import { type Me, type Repository, api, describeError } from "@/lib/api";
@@ -83,8 +83,8 @@ export function InstallOn({
       {none ? (
         <p className={styles.keyLine}>{t(`repositories.install.none.${repository.family}`)}</p>
       ) : (
-        <div className={styles.place}>
-          <label id={`${field}-label`} htmlFor={field}>
+        <FormCell>
+          <label id={`${field}-label`} className={styles.place} htmlFor={field}>
             {t("repositories.install.place")}
           </label>
           <Combobox
@@ -107,7 +107,7 @@ export function InstallOn({
             onChange={setChosen}
             note={ready || failed ? undefined : t("repositories.install.loading")}
           />
-        </div>
+        </FormCell>
       )}
       {shownError && <Banner tone="bad">{shownError}</Banner>}
       <FormActions>

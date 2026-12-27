@@ -345,40 +345,42 @@ function SideFields({
   return (
     <fieldset className={own.side}>
       <legend className={own.sideTitle}>{service}</legend>
-      <Field label={t("wazuh.form.address")} hint={t(name === "api" ? "wazuh.form.apiNote" : "wazuh.form.indexerNote")}>
-        <input
-          className={cx(fieldClass, fleet.mono)}
-          inputMode="url"
-          value={draft.url}
-          // A certificate is trusted for one address.
-          onChange={(e) => onChange({ url: e.target.value, fingerprint: null })}
-          placeholder={`https://wazuh.example.com:${PORTS[name]}`}
-          spellCheck={false}
-          required
-        />
-      </Field>
-      <Field label={t("wazuh.form.user")}>
-        <input
-          className={fieldClass}
-          value={draft.user}
-          onChange={(e) => onChange({ user: e.target.value })}
-          placeholder="monitorflow"
-          autoComplete="off"
-          spellCheck={false}
-          required
-        />
-      </Field>
-      <Field label={t("wazuh.form.password")} hint={note}>
-        <input
-          className={fieldClass}
-          type="password"
-          autoComplete="new-password"
-          value={draft.password}
-          onChange={(e) => onChange({ password: e.target.value })}
-          placeholder={kept ? t("wazuh.form.passwordKept") : undefined}
-          required={!kept}
-        />
-      </Field>
+      <div className={own.fields}>
+        <Field label={t("wazuh.form.address")} hint={t(name === "api" ? "wazuh.form.apiNote" : "wazuh.form.indexerNote")}>
+          <input
+            className={cx(fieldClass, fleet.mono)}
+            inputMode="url"
+            value={draft.url}
+            // A certificate is trusted for one address.
+            onChange={(e) => onChange({ url: e.target.value, fingerprint: null })}
+            placeholder={`https://wazuh.example.com:${PORTS[name]}`}
+            spellCheck={false}
+            required
+          />
+        </Field>
+        <Field label={t("wazuh.form.user")}>
+          <input
+            className={fieldClass}
+            value={draft.user}
+            onChange={(e) => onChange({ user: e.target.value })}
+            placeholder="monitorflow"
+            autoComplete="off"
+            spellCheck={false}
+            required
+          />
+        </Field>
+        <Field label={t("wazuh.form.password")} hint={note}>
+          <input
+            className={fieldClass}
+            type="password"
+            autoComplete="new-password"
+            value={draft.password}
+            onChange={(e) => onChange({ password: e.target.value })}
+            placeholder={kept ? t("wazuh.form.passwordKept") : undefined}
+            required={!kept}
+          />
+        </Field>
+      </div>
       {refused ? (
         <div className={own.certificate} role="group" aria-label={t("wazuh.certificate.presented")}>
           <strong>{t("wazuh.certificate.presented")}</strong>

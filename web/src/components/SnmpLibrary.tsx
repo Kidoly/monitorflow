@@ -439,7 +439,7 @@ export function SnmpLibraryPage() {
 
   if (editing) {
     return (
-      <div className={cx(fleet.page, fleet.narrow)}>
+      <div className={fleet.page}>
         <BackButton onClick={() => setEditing(null)}>{t("snmp.library.title")}</BackButton>
         <LookupForm
           initial={editing}

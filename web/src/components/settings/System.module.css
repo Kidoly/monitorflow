@@ -446,10 +446,16 @@
   color: var(--text);
 }
 
-/* → FormCard: a form page, 560 px wide. */
+/* → FormCard: a form page, up to three fields a line and the rest a line each. */
 .formCard {
-  max-width: var(--form-max, 560px);
+  display: grid;
+  grid-template-columns: var(--form-columns);
+  align-items: start;
   padding: 22px 24px;
+}
+
+.formCard > :not(label) {
+  grid-column: 1 / -1;
 }
 
 .formTitle {

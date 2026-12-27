@@ -98,6 +98,14 @@
   font-weight: 600;
 }
 
+/* A service's address, user and password, on one line as in the form's card. */
+.fields {
+  display: grid;
+  grid-template-columns: var(--form-columns);
+  gap: 14px 16px;
+  align-items: start;
+}
+
 /* A CVE's page: the row's own text colour, underlined on hover. */
 .reference {
   color: inherit;

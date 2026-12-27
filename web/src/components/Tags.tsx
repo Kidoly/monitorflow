@@ -109,7 +109,7 @@ function TagForm({
     }
   };
   return (
-    <FormCard title={tag ? t("tags.form.change", { name: tag.name }) : t("tags.form.new")} onSubmit={submit} noValidate wide>
+    <FormCard title={tag ? t("tags.form.change", { name: tag.name }) : t("tags.form.new")} onSubmit={submit} noValidate>
       {showOwner && !tag && (
         <Field label={t("tags.form.owner")} hint={owners.some((o) => o.id === EVERY) ? t("tags.form.ownerHint") : undefined}>
           <select
@@ -212,7 +212,7 @@ function Tags({ me }: { me: Me }) {
     const owners = ownersOf(me, places?.customers ?? []);
     const owner = owners.find((o) => o.id === scope.customerId) ?? owners[0];
     return (
-      <div className={cx(fleet.page, fleet.narrow)}>
+      <div className={fleet.page}>
         <BackButton onClick={() => setEditing(null)}>{t("tags.title")}</BackButton>
         {places === null ? (
           <LoadingBlock />

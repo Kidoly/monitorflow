@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 
 import { Button, ButtonLink, fieldClass } from "@/components/ui/Button";
-import { Advanced, Field, FieldGroup, FieldRow, FormActions, FormCard } from "@/components/ui/Form";
+import { Advanced, Field, FieldGroup, FormActions, FormCard } from "@/components/ui/Form";
 import { Banner } from "@/components/ui/PageState";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Switch } from "@/components/ui/Switch";
@@ -148,14 +148,14 @@ export function CustomForm({ me, customers, existing }: { me: Me; customers: Cus
             <input {...text} value={url} onChange={(e) => changeUrl(e.target.value)} placeholder="https://packages.example.com/debian" />
           </Field>
           {apt && (
-            <FieldRow>
+            <>
               <Field label={t("repositories.custom.suite")} hint={t("repositories.custom.suiteHint")}>
                 <input {...text} value={suite} onChange={(e) => setSuite(e.target.value)} />
               </Field>
               <Field label={t("repositories.custom.components")} hint={t("repositories.custom.componentsHint")}>
                 <input {...text} value={components} onChange={(e) => setComponents(e.target.value)} disabled={flat} />
               </Field>
-            </FieldRow>
+            </>
           )}
           <KeyField
             value={key}

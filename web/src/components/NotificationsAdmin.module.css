@@ -65,21 +65,11 @@
   color: var(--text-2, var(--text));
 }
 
-.port {
-  margin-top: -8px;
-}
-
 .service {
   align-self: flex-start;
 }
 
-/* The webhook URL, then its note and "Where to find it?" on one line. */
-.withNote {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
+/* The note under the webhook URL and "Where to find it?", on one line. */
 .noteLine {
   display: flex;
   flex-wrap: wrap;
@@ -88,14 +78,7 @@
   gap: 8px;
 }
 
-/* A field whose control has a button beside it (signing secret and Generate). */
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
+/* The words of the signing secret, whose field has a button beside it. */
 .label {
   font-size: 13px;
   font-weight: 500;
@@ -130,8 +113,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px 12px;
+  gap: 10px 16px;
+}
+
+/* The control stays by its words on a wide page. */
+.line > :first-child {
+  flex: 0 1 auto;
 }
 
 .scope {
@@ -140,6 +127,3 @@
   min-width: 0;
 }
 
-.primary {
-  flex: 1;
-}
