@@ -1,17 +1,20 @@
 "use client";
 
-// What global administrators are told on every page, above it, each
-// notice leaving out the page it leads to: that page has the rest. The
+// What people are told on every page, above it: everyone, that their page
+// is out of date; global administrators, the rest. Each of their
+// notices leaves out the page it leads to: that page says more. The
 // Settings page leaves them all out: its own banner and tiles say it.
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { Button } from "@/components/ui/Button";
 import { Banner } from "@/components/ui/PageState";
 import type { Tone } from "@/components/ui/tone";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
+import { BUILD, servedBuild } from "@/lib/build";
 import { authorityNotice } from "@/lib/certificateAuthority";
 import { licenseNotice } from "@/lib/license";
 import { CERTIFICATE_AUTHORITY_PATH, LICENSE_PATH, SERVER_UPDATE_PATH, SETTINGS_PATH } from "@/lib/routes";
@@ -35,6 +38,29 @@ function Notice({ tone, children }: { tone: Tone; children: ReactNode }) {
     <div className={styles.notice}>
       <Banner tone={tone}>{children}</Banner>
     </div>
+  );
+}
+
+/**
+ * The server was updated while this page was open: its code is the previous
+ * version's until it is loaded again. Never reloads by itself, which would
+ * lose what is being typed. The server update page says it its own way.
+ */
+export function ReloadBanner({ build = BUILD }: { build?: string }) {
+  const pathname = usePathname();
+  const served = usePolledData(servedBuild, { intervalMs: 5 * 60 * 1000, enabled: build !== "" }).data;
+  if (!served || served === build || pathname.startsWith(SERVER_UPDATE_PATH.slice(0, -1))) return null;
+  return (
+    <Notice tone="info">
+      <div className={styles.reload} role="status">
+        <span>
+          <strong>{t("shell.reload.title")}</strong> {t("shell.reload.text")}
+        </span>
+        <Button size="small" onClick={() => window.location.reload()}>
+          {t("shell.reload.button")}
+        </Button>
+      </div>
+    </Notice>
   );
 }
 

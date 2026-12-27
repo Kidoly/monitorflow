@@ -28,7 +28,7 @@ import { SettingsSidebar } from "./SettingsSidebar";
 import styles from "./Shell.module.css";
 import { ScopeSwitcher } from "./ScopeSwitcher";
 import { StatusStrip } from "./StatusStrip";
-import { CertificateAuthorityBanner, LicenseBanner, UpdateBanner } from "./Notices";
+import { CertificateAuthorityBanner, LicenseBanner, ReloadBanner, UpdateBanner } from "./Notices";
 
 /** The API caps a page at 500; past that the count reads "500+". */
 const COUNT_LIMIT = 500;
@@ -233,6 +233,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
       </nav>
       <main id="main" className={styles.main} tabIndex={-1}>
         <StatusStrip />
+        <ReloadBanner />
         {administersEverything(me) && (
           <>
             <UpdateBanner />

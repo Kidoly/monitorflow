@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type { NextConfig } from "next";
 
 // The production build is a static export (ADR-0014): plain files served
@@ -11,6 +13,11 @@ const apiUrl = process.env.MONITORFLOW_API_URL ?? "http://127.0.0.1:7444";
 // always served at the root of its own address.
 const demo = process.env.NEXT_PUBLIC_MONITORFLOW_DEMO === "1";
 const basePath = demo ? (process.env.NEXT_PUBLIC_MONITORFLOW_BASE_PATH ?? "").replace(/\/+$/, "") : "";
+
+// Tells one build from the next, so that a page left open learns the server
+// has another one (src/lib/build.ts). Next reads this file again in each of
+// its worker processes, which inherit the first one's choice.
+const build = (process.env.NEXT_PUBLIC_MONITORFLOW_BUILD ||= randomUUID());
 
 const config: NextConfig = {
   output: "export",
@@ -26,6 +33,7 @@ const config: NextConfig = {
     NEXT_PUBLIC_MONITORFLOW_DEMO: process.env.NEXT_PUBLIC_MONITORFLOW_DEMO ?? "",
     NEXT_PUBLIC_MONITORFLOW_SITE_URL: process.env.NEXT_PUBLIC_MONITORFLOW_SITE_URL ?? "",
     NEXT_PUBLIC_MONITORFLOW_BASE_PATH: basePath,
+    NEXT_PUBLIC_MONITORFLOW_BUILD: build,
   },
   ...(isDev && {
     // The API has no trailing slashes; without this, /api/x would be

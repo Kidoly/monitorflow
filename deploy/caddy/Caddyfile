@@ -78,12 +78,18 @@
 		root * /srv/monitorflow/web
 		# Next exports each route as <route>/index.html (trailingSlash).
 		try_files {path} {path}/
+		# Without this, browsers keep a page for hours after an update:
+		# they guess how long from its age. An unchanged one costs a 304.
+		@pages not path /_next/static/*
+		header @pages Cache-Control no-cache
 		file_server
 	}
 
 	handle_errors 404 {
 		root * /srv/monitorflow/web
 		rewrite * /404.html
+		# Not for a year, as the asset that was asked for would be.
+		header Cache-Control no-store
 		file_server
 	}
 
@@ -101,7 +107,7 @@
 		-Server
 	}
 
-	# Hashed build assets never change; HTML must always be revalidated.
+	# Hashed build assets never change.
 	@assets path /_next/static/*
 	header @assets Cache-Control "public, max-age=31536000, immutable"
 }
