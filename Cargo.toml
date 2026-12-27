@@ -142,7 +142,7 @@ ruzstd = "0.9"
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz"] }
 # bzip2 on libbz2-rs-sys, its default pure-Rust port of libbzip2.
 bzip2 = "0.6"
-quick-xml = "0.42"
+quick-xml = "0.43"
 # CRC-32 of PNG chunks (desktop recordings) and of xz test fixtures;
 # flate2 already uses it.
 crc32fast = "1"
