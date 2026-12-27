@@ -23,7 +23,7 @@ import { sendErrorText } from "@/lib/sendError";
 import { Switch } from "@/components/ui/Switch";
 import { Card, RowList } from "@/components/fleetSettings/ui/Card";
 import { ChoiceTiles } from "@/components/fleetSettings/ui/ChoiceTiles";
-import { Advanced, BackButton, Field, FieldRow, FormActions, FormCard } from "@/components/fleetSettings/ui/Form";
+import { Advanced, BackButton, Field, FieldRow, FormCell, FormActions, FormCard } from "@/components/fleetSettings/ui/Form";
 import { Dot, Tag } from "@/components/fleetSettings/ui/Pill";
 import fleet from "@/components/fleetSettings/Fleet.module.css";
 
@@ -563,32 +563,34 @@ function ChannelForm({
             placeholder="ops@example.com, oncall@example.com"
           />
         </Field>
-        <FieldRow columns="minmax(0, 1fr) 90px">
-          <Field label={t("notifications.mailServer")}>
-            <input
-              className={fieldClass}
-              required
-              value={host}
-              onChange={(e) => setHost(e.target.value)}
-              placeholder="smtp.example.com"
-            />
-          </Field>
-          <Field label={t("notifications.port")}>
-            <input
-              className={fieldClass}
-              type="number"
-              min={1}
-              max={65535}
-              required
-              value={port}
-              onChange={(e) => setPort(e.target.value)}
-              aria-describedby={`${id}-port`}
-            />
-          </Field>
-        </FieldRow>
-        <p id={`${id}-port`} className={cx(styles.hint, styles.port)}>
-          {t("notifications.portNote")}
-        </p>
+        <FormCell>
+          <FieldRow columns="minmax(0, 1fr) 90px">
+            <Field label={t("notifications.mailServer")}>
+              <input
+                className={fieldClass}
+                required
+                value={host}
+                onChange={(e) => setHost(e.target.value)}
+                placeholder="smtp.example.com"
+              />
+            </Field>
+            <Field label={t("notifications.port")}>
+              <input
+                className={fieldClass}
+                type="number"
+                min={1}
+                max={65535}
+                required
+                value={port}
+                onChange={(e) => setPort(e.target.value)}
+                aria-describedby={`${id}-port`}
+              />
+            </Field>
+          </FieldRow>
+          <p id={`${id}-port`} className={styles.hint}>
+            {t("notifications.portNote")}
+          </p>
+        </FormCell>
         <Advanced
           summary={t("notifications.credentials")}
           note={t("notifications.optionalWord")}
@@ -636,7 +638,7 @@ function ChannelForm({
             className={styles.service}
           />
         )}
-        <div className={styles.withNote}>
+        <FormCell>
           <Field label={t("notifications.webhookUrl")}>
             {/* The whole URL is the secret (ADR-0077): masked like a password. */}
             <input
@@ -669,7 +671,7 @@ function ChannelForm({
               {chatHelp(kind as ChatKind)}
             </p>
           )}
-        </div>
+        </FormCell>
         <Field label={t("notifications.name")} optional={t("notifications.optionalMark")} hint={t("notifications.nameNote")}>
           <input
             className={fieldClass}
@@ -699,7 +701,7 @@ function ChannelForm({
           />
         </Field>
         {/* Not a `Field`: the Generate button cannot sit inside the label. */}
-        <div className={styles.field}>
+        <FormCell>
           <label htmlFor={`${id}-secret`} className={styles.label}>
             {t("notifications.signingSecret")}{" "}
             <span className={styles.optional}>{t("notifications.optionalMark")}</span>
@@ -720,7 +722,7 @@ function ChannelForm({
           <p id={`${id}-signing`} className={styles.hint}>
             {t("notifications.signingNote")}
           </p>
-        </div>
+        </FormCell>
       </>
     );
   }
@@ -789,7 +791,7 @@ function ChannelForm({
         </div>
       </div>
       <FormActions>
-        <Button type="submit" variant="k" disabled={busy || !scope} className={styles.primary}>
+        <Button type="submit" variant="k" disabled={busy || !scope}>
           {busy ? t("notifications.saving") : t("notifications.saveAndTest")}
         </Button>
         <Button variant="ghost" onClick={onCancel} disabled={busy}>

@@ -32,19 +32,18 @@ interface FormCardProps extends Omit<ComponentProps<"form">, "title"> {
   title: ReactNode;
   /** A grey sentence under the title. */
   description?: ReactNode;
-  /** `wide` drops the 560 px limit, for forms with tables or long lists. */
-  wide?: boolean;
 }
 
 /**
  * A form in its card, as on every `Form*` screen of the mockup: the
  * title, fields 16 px apart, maybe an `Advanced` fold, then `FormActions`.
- * 560 px wide at most; put a `BackLink` above it.
+ * It takes the whole page, its `Field`s up to three a line and the rest a
+ * line each; put a `BackLink` above it.
  */
-export function FormCard({ title, description, wide, className, children, ...props }: FormCardProps) {
+export function FormCard({ title, description, className, children, ...props }: FormCardProps) {
   const titleId = useId();
   return (
-    <form aria-labelledby={titleId} className={cx(styles.card, wide && styles.wide, className)} {...props}>
+    <form aria-labelledby={titleId} className={cx(styles.card, className)} {...props}>
       <h2 id={titleId} className={styles.title}>
         {title}
       </h2>
@@ -101,6 +100,11 @@ export function FieldGroup({ label, hint, children, className }: Omit<FieldProps
       {hint !== undefined && <span className={styles.hint}>{hint}</span>}
     </fieldset>
   );
+}
+
+/** What takes one place on a line of a `FormCard` as a `Field` does, when it is more than a control. */
+export function FormCell({ children }: { children: ReactNode }) {
+  return <div className={styles.cell}>{children}</div>;
 }
 
 /**

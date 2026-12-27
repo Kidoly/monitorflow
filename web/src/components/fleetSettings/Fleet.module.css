@@ -12,11 +12,6 @@
   min-width: 0;
 }
 
-/* A form screen: its fields stay readable on a wide page. */
-.narrow {
-  max-width: 760px;
-}
-
 /* The grey sentence under a page title. */
 .description {
   margin: 0;

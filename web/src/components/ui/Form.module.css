@@ -9,22 +9,36 @@
   text-decoration: none;
 }
 
-.card {
+/* The whole page: up to three fields a line, level at the top as their hints
+   differ in height. Anything else takes the line. */
+.card,
+.advancedBody {
+  display: grid;
+  grid-template-columns: var(--form-columns);
+  gap: 16px;
+  align-items: start;
+}
+
+:is(.card, .advancedBody) > :not(.field):not(.cell),
+:is(.card, .advancedBody) > .group {
+  grid-column: 1 / -1;
+}
+
+.cell {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.card {
   width: 100%;
-  max-width: var(--form-max);
   min-width: 0;
   padding: 22px 24px;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--surface);
   box-shadow: var(--shadow-panel);
-}
-
-.wide {
-  max-width: none;
 }
 
 .title {
@@ -138,9 +152,6 @@
 }
 
 .advancedBody {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
   padding: 4px 12px 14px;
 }
 

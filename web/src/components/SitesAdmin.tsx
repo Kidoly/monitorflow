@@ -85,7 +85,7 @@ export function SitesAdmin({ me }: { me: Me }) {
 
   if (form === "site" && data) {
     return (
-      <div className={cx(fleet.page, fleet.narrow)}>
+      <div className={fleet.page}>
         <BackButton onClick={() => setForm(null)}>{t("settings.sites.label")}</BackButton>
         <CreateSite customers={creatable} multiCustomer={multi} onCreated={done} onCancel={() => setForm(null)} />
       </div>
@@ -93,7 +93,7 @@ export function SitesAdmin({ me }: { me: Me }) {
   }
   if (form === "customer" && data) {
     return (
-      <div className={cx(fleet.page, fleet.narrow)}>
+      <div className={fleet.page}>
         <BackButton onClick={() => setForm(null)}>{t("settings.sites.label")}</BackButton>
         <CreateCustomer own={multi ? undefined : data.customers[0]} onCreated={done} onCancel={() => setForm(null)} />
       </div>

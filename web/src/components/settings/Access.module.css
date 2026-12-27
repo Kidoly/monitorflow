@@ -294,11 +294,17 @@
   text-decoration: underline;
 }
 
-/* FormCard: a form in its card, 560 px at most. */
+/* FormCard: a form in its card, up to three fields a line and the rest a line each. */
 .form {
   composes: card;
+  display: grid;
+  grid-template-columns: var(--form-columns);
+  align-items: start;
   width: 100%;
-  max-width: 560px;
+}
+
+.form > :not(label) {
+  grid-column: 1 / -1;
 }
 
 .formTitle {
